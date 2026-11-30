@@ -40,7 +40,8 @@ private struct ModifierClickFocusRestorationContext {
     let priorWindow: UIAutomationTarget.ExactWindow?
     let targetWindow: UIAutomationTarget.ExactWindow
     let ownedTargetFocus: TargetFocusObservation
-    let inputActivityToken: SharedInputActivityToken
+    let ownsInput: @MainActor () -> Bool
+    let verifiesCursor: Bool
     let sequence: DesktopActionSequenceAccumulator
 }
 
@@ -98,6 +99,7 @@ final class ForegroundModifierClickExecutor {
         let sharedInputActivityToken: @MainActor () -> SharedInputActivityToken
         let restoreCursor: CursorRestoreExecutor
         let prepareClick: ClickPrepareExecutor
+        let foregroundClickPath: ForegroundClickMotion.PathProvider
         let validateExactWindow: @Sendable (WindowMutationIdentity, CGRect) -> Bool
         let exactWindowRouteAtPoint: @MainActor (
             CGPoint,
@@ -122,7 +124,9 @@ final class ForegroundModifierClickExecutor {
             restoreExactWindow: ExactWindowFocusExecutor? = nil,
             sharedInputActivityToken: @escaping @MainActor () -> SharedInputActivityToken = { .zero },
             restoreCursor: CursorRestoreExecutor? = nil,
-            prepareClick: ClickPrepareExecutor? = nil)
+            prepareClick: ClickPrepareExecutor? = nil,
+            foregroundClickPath: @escaping ForegroundClickMotion.PathProvider =
+                ForegroundClickMotion.systemPath)
         {
             self.focusExactWindow = focusExactWindow
             self.restoreExactWindow = restoreExactWindow ?? focusExactWindow
@@ -131,6 +135,7 @@ final class ForegroundModifierClickExecutor {
             self.activate = activate
             self.currentCursorLocation = currentCursorLocation
             self.moveCursor = moveCursor
+            self.foregroundClickPath = foregroundClickPath
             self.sharedInputActivityToken = sharedInputActivityToken
             self.restoreCursor = restoreCursor ?? { original, lastWritten, expectedActivity in
                 try CursorRestorationOwnership.restore(
@@ -230,10 +235,7 @@ final class ForegroundModifierClickExecutor {
         let initialInputActivityToken = try self.requireReleasedInputActivity()
         var sequence = DesktopActionSequenceAccumulator()
         var primaryFailure: (any Error)?
-        var cleanupFailures: [(phase: String, failure: DesktopActionFailure)] = []
-        var originalCursor: CGPoint?
         var inputActivityToken: SharedInputActivityToken? = initialInputActivityToken
-        var clickAttempted = false
         var cleanupAllowed = true
         let priorObservation = TargetFocusObservation(priorFrontmost, priorFocusedWindow)
         let targetObservation = TargetFocusObservation(exactWindow.identity.processIdentity, exactWindow)
@@ -280,32 +282,107 @@ final class ForegroundModifierClickExecutor {
             }
         }
 
-        if primaryFailure == nil {
-            let attempt = self.attemptClick(
+        let attempt: ClickAttempt = if primaryFailure == nil {
+            await self.attemptClick(
                 request,
                 exactWindow: exactWindow,
                 preparedClick: preparedClick,
                 inputActivityToken: inputActivityToken,
                 sequence: sequence)
-            sequence = attempt.sequence
-            inputActivityToken = attempt.inputActivityToken
-            primaryFailure = attempt.primaryFailure
-            originalCursor = attempt.originalCursor
-            clickAttempted = attempt.clickAttempted
-            cleanupAllowed = attempt.cleanupAllowed
+        } else {
+            ClickAttempt(
+                sequence: sequence,
+                inputActivityToken: inputActivityToken,
+                primaryFailure: primaryFailure,
+                originalCursor: nil,
+                lastWrittenCursor: nil,
+                cleanupAllowed: cleanupAllowed,
+                motion: nil)
         }
 
+        sequence = attempt.sequence
+        let restoration = try await self.restoreSharedDesktop(
+            after: attempt,
+            exactWindow: exactWindow,
+            priorFocus: priorObservation,
+            ownedTargetFocus: focusOwnership.expected,
+            sequence: &sequence)
+
+        let resolution = sequence.successResolution()
+        guard let outcome = resolution.outcome else {
+            throw DesktopActionFailure.indeterminate(
+                delivery: Self.globalForeground,
+                evidence: .completionUnknown,
+                unitCount: resolution.mutationDisposition.unitCount,
+                message: "Modifier-click completed without a composable action outcome.",
+                hint: "Observe the exact target before deciding whether to retry.")
+        }
+        return UIAutomationActionResult(
+            payload: restoration,
+            outcome: outcome,
+            targetIdentity: targetIdentity)
+    }
+}
+
+extension ForegroundModifierClickExecutor {
+    private func restoreSharedDesktop(
+        after attempt: ClickAttempt,
+        exactWindow: UIAutomationTarget.ExactWindow,
+        priorFocus: TargetFocusObservation,
+        ownedTargetFocus: TargetFocusObservation,
+        sequence: inout DesktopActionSequenceAccumulator) async throws -> ForegroundModifierClickResult
+    {
+        var cleanupFailures: [(phase: String, failure: DesktopActionFailure)] = []
+        var inputActivityToken = attempt.inputActivityToken
+        var cleanupAllowed = attempt.cleanupAllowed
+        var motion = attempt.motion
+        let originalCursor = attempt.originalCursor
+        let lastWrittenCursor = attempt.lastWrittenCursor
+        var expectedCursor = lastWrittenCursor ?? originalCursor
+        func ownsCurvedInput() -> Bool {
+            guard let motion, let expectedCursor,
+                  self.dependencies.currentCursorLocation().map({
+                      CursorRestorationOwnership.pointsMatch($0, expectedCursor)
+                  }) == true
+            else { return false }
+            return motion.contains(self.dependencies.sharedInputActivityToken())
+        }
+
+        if motion != nil {
+            cleanupAllowed = cleanupAllowed && ownsCurvedInput() &&
+                self.dependencies.currentFrontmostIdentity() == exactWindow.identity.processIdentity &&
+                self.dependencies.currentFocusedExactWindow() == exactWindow
+        }
         var cursorRestoration = SharedDesktopRestorationStatus.notNeeded
-        if cleanupAllowed, clickAttempted, let originalCursor, let ownedInputActivity = inputActivityToken {
+        if motion != nil, !cleanupAllowed, lastWrittenCursor != nil {
+            cursorRestoration = .preservedNewerState
+        }
+        if cleanupAllowed, let originalCursor, let lastWrittenCursor, let ownedInputActivity = inputActivityToken {
             let cursorRestorationPrefixCount = sequence.completedStepCount
             do {
-                cursorRestoration = try self.dependencies.restoreCursor(
-                    originalCursor,
-                    request.point,
-                    ownedInputActivity)
+                if motion != nil {
+                    cursorRestoration = try CursorRestorationOwnership.restore(
+                        original: originalCursor,
+                        lastWritten: lastWrittenCursor,
+                        ownsInput: {
+                            self.dependencies.currentFrontmostIdentity() == exactWindow.identity.processIdentity &&
+                                self.dependencies.currentFocusedExactWindow() == exactWindow &&
+                                ownsCurvedInput()
+                        },
+                        currentLocation: self.dependencies.currentCursorLocation,
+                        move: self.dependencies.moveCursor)
+                    cleanupAllowed = cursorRestoration != .preservedNewerState
+                    expectedCursor = originalCursor
+                } else {
+                    cursorRestoration = try self.dependencies.restoreCursor(
+                        originalCursor,
+                        lastWrittenCursor,
+                        ownedInputActivity)
+                }
                 if cursorRestoration == .restored {
                     sequence.record(.dispatched(route: .local, delivery: Self.globalForeground, unitCount: .one))
                     inputActivityToken = ownedInputActivity.afterMouseMove()
+                    motion?.postedMoves += 1
                 }
             } catch {
                 cleanupFailures.append((
@@ -318,17 +395,25 @@ final class ForegroundModifierClickExecutor {
             }
         }
 
+        let focusActivity = inputActivityToken
+        let verifiesCursor = motion != nil
+        func ownsFocusRestorationInput() -> Bool {
+            if verifiesCursor {
+                return ownsCurvedInput()
+            }
+            return self.dependencies.sharedInputActivityToken() == focusActivity
+        }
+
         var focusRestoration = SharedDesktopRestorationStatus.notNeeded
-        if cleanupAllowed, let inputActivityToken,
-           self.dependencies.sharedInputActivityToken() == inputActivityToken
-        {
+        if cleanupAllowed, focusActivity != nil, ownsFocusRestorationInput() {
             let focusRestorationPrefixCount = sequence.completedStepCount
             let attempt = await self.restoreFocusAcrossCancellationBoundary(.init(
-                priorProcess: priorFrontmost,
-                priorWindow: priorFocusedWindow,
+                priorProcess: priorFocus.frontmostProcess,
+                priorWindow: priorFocus.focusedWindow,
                 targetWindow: exactWindow,
-                ownedTargetFocus: focusOwnership.expected,
-                inputActivityToken: inputActivityToken,
+                ownedTargetFocus: ownedTargetFocus,
+                ownsInput: ownsFocusRestorationInput,
+                verifiesCursor: verifiesCursor,
                 sequence: sequence))
             sequence = attempt.sequence
             if let status = attempt.status {
@@ -342,41 +427,37 @@ final class ForegroundModifierClickExecutor {
                         delivery: Self.nativeForeground,
                         message: "Modifier-click could not restore the prior foreground window or application.")))
             }
-        } else if cleanupAllowed, clickAttempted {
+        } else if cleanupAllowed || verifiesCursor, lastWrittenCursor != nil {
             focusRestoration = .preservedNewerState
         }
 
         try self.requireSuccessfulCleanupAndAction(
             cleanupFailures: cleanupFailures,
-            primaryFailure: primaryFailure,
+            primaryFailure: attempt.primaryFailure,
             sequence: sequence)
 
-        let resolution = sequence.successResolution()
-        guard let outcome = resolution.outcome else {
-            throw DesktopActionFailure.indeterminate(
-                delivery: Self.globalForeground,
-                evidence: .completionUnknown,
-                unitCount: resolution.mutationDisposition.unitCount,
-                message: "Modifier-click completed without a composable action outcome.",
-                hint: "Observe the exact target before deciding whether to retry.")
-        }
-        return UIAutomationActionResult(
-            payload: ForegroundModifierClickResult(
-                cursorRestoration: cursorRestoration,
-                focusRestoration: focusRestoration),
-            outcome: outcome,
-            targetIdentity: targetIdentity)
+        return ForegroundModifierClickResult(
+            cursorRestoration: cursorRestoration,
+            focusRestoration: focusRestoration)
     }
-}
 
-extension ForegroundModifierClickExecutor {
+    private struct OwnedClickMotion {
+        var baseline: SharedInputActivityToken
+        var postedMoves: UInt32 = 0
+
+        func contains(_ current: SharedInputActivityToken) -> Bool {
+            current.matchesCursorMotion(since: self.baseline, postedMoves: self.postedMoves)
+        }
+    }
+
     private struct ClickAttempt {
         let sequence: DesktopActionSequenceAccumulator
         let inputActivityToken: SharedInputActivityToken?
         let primaryFailure: (any Error)?
         let originalCursor: CGPoint?
-        let clickAttempted: Bool
+        let lastWrittenCursor: CGPoint?
         let cleanupAllowed: Bool
+        let motion: OwnedClickMotion?
     }
 
     private func attemptClick(
@@ -384,14 +465,15 @@ extension ForegroundModifierClickExecutor {
         exactWindow: UIAutomationTarget.ExactWindow,
         preparedClick: PreparedClickExecutor,
         inputActivityToken: SharedInputActivityToken?,
-        sequence: DesktopActionSequenceAccumulator) -> ClickAttempt
+        sequence: DesktopActionSequenceAccumulator) async -> ClickAttempt
     {
         var sequence = sequence
         var inputActivityToken = inputActivityToken
         var primaryFailure: (any Error)?
         var originalCursor: CGPoint?
-        var clickAttempted = false
+        var lastWrittenCursor: CGPoint?
         var cleanupAllowed = true
+        var motion: OwnedClickMotion?
         let preClickInputActivity = self.dependencies.sharedInputActivityToken()
         if let ownedPreFocusActivity = inputActivityToken,
            preClickInputActivity == ownedPreFocusActivity
@@ -399,31 +481,65 @@ extension ForegroundModifierClickExecutor {
             if let currentCursor = self.dependencies.currentCursorLocation() {
                 originalCursor = currentCursor
                 do {
-                    guard self.dependencies.currentFrontmostIdentity() == request.windowIdentity.processIdentity,
-                          self.dependencies.currentFocusedExactWindow() == exactWindow
-                    else {
-                        throw DesktopActionFailure.preDispatchRefusal(
-                            reason: .targetUnavailable,
-                            message: "Modifier-click exact foreground ownership changed before click dispatch.")
-                    }
-                    guard self.dependencies.sharedInputActivityToken() == preClickInputActivity else {
-                        throw ModifierClickInputActivityLossFailure(failure: .preDispatchRefusal(
-                            reason: .targetUnavailable,
-                            message: "Modifier-click physical cursor activity changed before click dispatch."))
+                    try self.requireClickFocusOwnership(exactWindow)
+                    try self.requireClickInputOwnership(preClickInputActivity)
+                    let steps = self.dependencies.foregroundClickPath(request.point) { currentCursor }
+                    if !steps.isEmpty {
+                        motion = OwnedClickMotion(baseline: preClickInputActivity)
+                        try self.validateFinalPointerRoute(request)
+                        try await ForegroundClickMotion.follow(
+                            steps,
+                            currentLocation: self.dependencies.currentCursorLocation,
+                            startingAt: currentCursor,
+                            validateActivity: { postedMoves in
+                                inputActivityToken = try self.clickMotionActivity(
+                                    since: preClickInputActivity,
+                                    postedMoves: postedMoves)
+                            },
+                            onCursorLoss: { cleanupAllowed = false },
+                            validateBeforeMove: {
+                                do {
+                                    try self.requireClickFocusOwnership(exactWindow)
+                                } catch {
+                                    cleanupAllowed = false
+                                    throw error
+                                }
+                            },
+                            move: { point in
+                                try self.dependencies.moveCursor(point)
+                                lastWrittenCursor = point
+                                motion?.postedMoves += 1
+                            })
                     }
                     try self.validateFinalPointerRoute(request)
-                    guard self.dependencies.sharedInputActivityToken() == preClickInputActivity else {
+                    if let motion {
+                        try self.requireClickFocusOwnership(exactWindow)
+                        guard let cursor = self.dependencies.currentCursorLocation(),
+                              CursorRestorationOwnership.pointsMatch(cursor, request.point)
+                        else {
+                            throw ModifierClickInputActivityLossFailure(failure: .preDispatchRefusal(
+                                reason: .targetUnavailable,
+                                message: "Modifier-click lost cursor ownership during final route validation."))
+                        }
+                        inputActivityToken = try self.clickMotionActivity(
+                            since: preClickInputActivity,
+                            postedMoves: motion.postedMoves)
+                    }
+                    guard self.dependencies.sharedInputActivityToken() == inputActivityToken else {
                         throw ModifierClickInputActivityLossFailure(failure: .preDispatchRefusal(
                             reason: .targetUnavailable,
                             message: "Modifier-click physical input changed during final route validation."))
                     }
                     try Task.checkCancellation()
-                    clickAttempted = true
+                    lastWrittenCursor = request.point
                     let clickOutcome = try preparedClick()
                     sequence.record(.reportedOutcome(clickOutcome, defaultDispatchedUnitCount: .one))
-                    inputActivityToken = preClickInputActivity.afterModifierClick(
+                    inputActivityToken = inputActivityToken?.afterModifierClick(
                         request.clickType,
                         modifiers: request.modifiers)
+                    if let baseline = motion?.baseline {
+                        motion?.baseline = baseline.afterModifierClick(request.clickType, modifiers: request.modifiers)
+                    }
                 } catch let inputFailure as ModifierClickInputActivityLossFailure {
                     primaryFailure = inputFailure.failure
                     cleanupAllowed = false
@@ -455,8 +571,40 @@ extension ForegroundModifierClickExecutor {
             inputActivityToken: inputActivityToken,
             primaryFailure: primaryFailure,
             originalCursor: originalCursor,
-            clickAttempted: clickAttempted,
-            cleanupAllowed: cleanupAllowed)
+            lastWrittenCursor: lastWrittenCursor,
+            cleanupAllowed: cleanupAllowed,
+            motion: motion)
+    }
+
+    private func requireClickFocusOwnership(_ window: UIAutomationTarget.ExactWindow) throws {
+        guard self.dependencies.currentFrontmostIdentity() == window.identity.processIdentity,
+              self.dependencies.currentFocusedExactWindow() == window
+        else {
+            throw DesktopActionFailure.preDispatchRefusal(
+                reason: .targetUnavailable,
+                message: "Modifier-click exact foreground ownership changed before click dispatch.")
+        }
+    }
+
+    private func clickMotionActivity(
+        since baseline: SharedInputActivityToken,
+        postedMoves: UInt32) throws -> SharedInputActivityToken
+    {
+        let activity = self.dependencies.sharedInputActivityToken()
+        guard activity.matchesCursorMotion(since: baseline, postedMoves: postedMoves) else {
+            throw ModifierClickInputActivityLossFailure(failure: .preDispatchRefusal(
+                reason: .targetUnavailable,
+                message: "Modifier-click physical input changed during click motion."))
+        }
+        return activity
+    }
+
+    private func requireClickInputOwnership(_ expectedActivity: SharedInputActivityToken?) throws {
+        guard self.dependencies.sharedInputActivityToken() == expectedActivity else {
+            throw ModifierClickInputActivityLossFailure(failure: .preDispatchRefusal(
+                reason: .targetUnavailable,
+                message: "Modifier-click physical cursor activity changed before click dispatch."))
+        }
     }
 
     private func requireSuccessfulCleanupAndAction(
@@ -770,17 +918,16 @@ extension ForegroundModifierClickExecutor {
         ownership: FocusRestorationOwnershipState) -> FocusDispatchGuard
     {
         let priorProcess = context.priorProcess
-        let inputActivityToken = context.inputActivityToken
         return FocusDispatchGuard(
             requiresStrictDispatchOwnership: true,
             validateOwnership: { _ in
-                guard self.dependencies.sharedInputActivityToken() == inputActivityToken else {
+                guard context.ownsInput() else {
                     throw ForegroundModifierClickError.focusRestorationOwnershipLost
                 }
                 guard let current = self.currentFocusRestorationObservation() else {
                     throw ForegroundModifierClickError.focusRestorationOwnershipLost
                 }
-                guard self.dependencies.sharedInputActivityToken() == inputActivityToken else {
+                guard context.ownsInput() else {
                     throw ForegroundModifierClickError.focusRestorationOwnershipLost
                 }
                 if current == priorObservation {
@@ -791,9 +938,9 @@ extension ForegroundModifierClickExecutor {
                 }
             },
             validateAcceptedActivation: {
-                guard self.dependencies.sharedInputActivityToken() == inputActivityToken,
+                guard context.ownsInput(),
                       let current = self.currentFocusRestorationObservation(),
-                      self.dependencies.sharedInputActivityToken() == inputActivityToken
+                      context.ownsInput()
                 else {
                     throw ForegroundModifierClickError.focusRestorationOwnershipLost
                 }
@@ -824,14 +971,13 @@ extension ForegroundModifierClickExecutor {
         ownership: FocusRestorationOwnershipState) throws
     {
         let priorProcess = context.priorProcess
-        let inputActivityToken = context.inputActivityToken
-        guard self.dependencies.sharedInputActivityToken() == inputActivityToken else {
+        guard context.ownsInput() else {
             throw ForegroundModifierClickError.focusRestorationOwnershipLost
         }
         guard let current = self.currentFocusRestorationObservation() else {
             throw ForegroundModifierClickError.focusRestorationOwnershipLost
         }
-        guard self.dependencies.sharedInputActivityToken() == inputActivityToken else {
+        guard context.ownsInput() else {
             throw ForegroundModifierClickError.focusRestorationOwnershipLost
         }
         let isAllowed = switch stage {
@@ -860,12 +1006,11 @@ extension ForegroundModifierClickExecutor {
     {
         let priorProcess = context.priorProcess
         let targetWindow = context.targetWindow
-        let inputActivityToken = context.inputActivityToken
         var activationAccepted = false
         return FocusDispatchGuard(
             requiresStrictDispatchOwnership: false,
             validateOwnership: { _ in
-                guard self.dependencies.sharedInputActivityToken() == inputActivityToken else {
+                guard context.ownsInput() else {
                     throw ForegroundModifierClickError.focusRestorationOwnershipLost
                 }
                 let dispatchCurrent = self.dependencies.currentFrontmostIdentity()
@@ -875,7 +1020,10 @@ extension ForegroundModifierClickExecutor {
                     }
                     throw ForegroundModifierClickError.focusRestorationBecameUnnecessary
                 }
-                guard dispatchCurrent == targetWindow.identity.processIdentity else {
+                guard dispatchCurrent == targetWindow.identity.processIdentity,
+                      !context.verifiesCursor || self.dependencies.currentFocusedExactWindow() == targetWindow,
+                      !context.verifiesCursor || context.ownsInput()
+                else {
                     throw ForegroundModifierClickError.focusRestorationOwnershipLost
                 }
             },
@@ -885,7 +1033,7 @@ extension ForegroundModifierClickExecutor {
                 }
             },
             completeDispatch: { _ in
-                guard self.dependencies.sharedInputActivityToken() == inputActivityToken,
+                guard context.ownsInput(),
                       self.dependencies.currentFrontmostIdentity() == priorProcess
                 else {
                     throw ForegroundModifierClickError.focusRestorationOwnershipLost

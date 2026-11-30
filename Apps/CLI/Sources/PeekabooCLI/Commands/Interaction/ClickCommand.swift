@@ -1,6 +1,7 @@
 import Commander
 import CoreGraphics
 import Foundation
+@_spi(ForegroundInput) import PeekabooAutomationKit
 import PeekabooCore
 import PeekabooFoundation
 
@@ -698,12 +699,17 @@ struct ClickCommand: ActionOutputFormattable, ErrorHandlingCommand, OutputFormat
             } else {
                 effectiveSnapshotId
             }
-            return try await AutomationServiceBridge.click(
-                automation: self.services.automation,
-                target: foregroundTarget,
-                clickType: clickType,
-                snapshotId: foregroundSnapshotId
-            )
+            // Resolution discards the foreground snapshot and may turn selectors into screen
+            // points. Only the original unscoped coordinate selector can authorize motion.
+            let motionAuthorized = self.at != nil && !self.target.hasAnyTarget && self.snapshot == nil
+            return try await ForegroundClickMotionAuthorization.$isUnscopedCoordinate.withValue(motionAuthorized) {
+                try await AutomationServiceBridge.click(
+                    automation: self.services.automation,
+                    target: foregroundTarget,
+                    clickType: clickType,
+                    snapshotId: foregroundSnapshotId
+                )
+            }
         }
     }
 

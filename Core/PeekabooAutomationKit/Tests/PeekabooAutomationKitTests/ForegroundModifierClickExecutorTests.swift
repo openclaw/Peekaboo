@@ -6,8 +6,8 @@ import Testing
 
 @MainActor
 struct ForegroundModifierClickExecutorTests {
-    @Test
-    func `modifier click restores only its own cursor and foreground writes`() async throws {
+    @Test(arguments: [false, true])
+    func `modifier click restores only its own cursor and foreground writes`(curvedMotion: Bool) async throws {
         let target = ApplicationProcessIdentity(processIdentifier: 22, processStartIdentity: 220)
         let prior = ApplicationProcessIdentity(processIdentifier: 11, processStartIdentity: 110)
         let bounds = CGRect(x: 100, y: 100, width: 600, height: 400)
@@ -18,6 +18,8 @@ struct ForegroundModifierClickExecutorTests {
         var focusedWindow: UIAutomationTarget.ExactWindow? = priorWindow
         var cursor = originalCursor
         var clickedModifiers: [PointerModifier] = []
+        var moves: [CGPoint] = []
+        var activity = SharedInputActivityToken.trackedZero
         let root = self.temporaryRoot()
         defer { try? FileManager.default.removeItem(at: root) }
         let executor = ForegroundModifierClickExecutor(
@@ -40,16 +42,28 @@ struct ForegroundModifierClickExecutorTests {
                     return true
                 },
                 currentCursorLocation: { cursor },
-                moveCursor: { cursor = $0 },
-                click: { location, _, modifiers in
+                moveCursor: {
+                    moves.append($0)
+                    cursor = $0
+                    if $0 == originalCursor {
+                        activity = activity.afterMouseMove()
+                    }
+                },
+                click: { location, clickType, modifiers in
+                    #expect(moves.last == (curvedMotion ? location : nil))
                     clickedModifiers = modifiers
                     cursor = location
+                    activity = activity.afterModifierClick(clickType, modifiers: modifiers)
                     return .dispatchedUnverified(
                         delivery: .init(mechanism: .globalEvents, mode: .foreground),
                         evidence: .deliveryAccepted,
                         unitCount: .one)
                 },
-                validateExactWindow: { _, _ in true }))
+                validateExactWindow: { _, _ in true },
+                sharedInputActivityToken: { activity },
+                foregroundClickPath: { end, _ in
+                    curvedMotion ? [.init(point: CGPoint(x: 100, y: 160), delay: 0), .init(point: end, delay: 0)] : []
+                }))
 
         let result = try await executor.execute(ForegroundModifierClickRequest(
             point: point,
@@ -69,6 +83,150 @@ struct ForegroundModifierClickExecutorTests {
         #expect(frontmost == prior)
         #expect(cursor == originalCursor)
         #expect(clickedModifiers == [.command, .shift])
+    }
+
+    enum MotionInterruption: CaseIterable {
+        case drift, cancelled, cancelledWithDrift, cancelledWithKeyboard, cancelledWithNewFocus
+        case sameProcessWindowChange, driftBeforeFocusRestore, driftDuringFocusProbe, endpointReceiverChange
+    }
+
+    @Test(arguments: MotionInterruption.allCases)
+    func `interrupted modifier motion restores only owned state`(interruption: MotionInterruption) async throws {
+        let target = ApplicationProcessIdentity(processIdentifier: 22, processStartIdentity: 220)
+        let prior = ApplicationProcessIdentity(processIdentifier: 11, processStartIdentity: 110)
+        let newer = ApplicationProcessIdentity(processIdentifier: 33, processStartIdentity: 330)
+        let priorWindow = try Self.priorWindow(process: prior)
+        let otherTargetWindow = try Self.priorWindow(process: target)
+        let bounds = CGRect(x: 100, y: 100, width: 600, height: 400)
+        let originalCursor = CGPoint(x: 20, y: 30)
+        let partialPoint = CGPoint(x: 100, y: 160)
+        let endpoint = CGPoint(x: 220, y: 240)
+        let userCursor = CGPoint(x: 900, y: 700)
+        var cursor = originalCursor
+        var frontmost = prior
+        var focusedWindow: UIAutomationTarget.ExactWindow? = priorWindow
+        var activity = SharedInputActivityToken.trackedZero
+        var moves: [CGPoint] = []
+        let root = self.temporaryRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let executor = ForegroundModifierClickExecutor(
+            laneCoordinator: DesktopOperationLaneCoordinator(coordinationRootURL: root),
+            dependencies: .init(
+                focusExactWindow: { window, beforeDispatch in
+                    try beforeDispatch()
+                    frontmost = window.identity.processIdentity
+                    focusedWindow = window
+                    return .confirmedChange(
+                        delivery: .init(mechanism: .nativeFramework, mode: .foreground), unitCount: .one)
+                },
+                currentFrontmostIdentity: { frontmost },
+                currentFocusedExactWindow: {
+                    if interruption == .driftDuringFocusProbe, moves == [partialPoint] {
+                        cursor = userCursor // The focus probe returns the same window while Quartz counters lag.
+                    }
+                    return focusedWindow
+                },
+                activate: { _, _ in false },
+                currentCursorLocation: { cursor },
+                moveCursor: { point in
+                    moves.append(point)
+                    cursor = point
+                    guard point == partialPoint else { return }
+                    switch interruption {
+                    case .drift, .cancelledWithDrift:
+                        cursor = userCursor // Quartz has not published the user's move.
+                    case .cancelledWithKeyboard:
+                        activity = activity.afterKeyboardInput()
+                    case .cancelledWithNewFocus:
+                        frontmost = newer
+                        focusedWindow = nil
+                    case .sameProcessWindowChange:
+                        focusedWindow = otherTargetWindow
+                    case .cancelled, .driftBeforeFocusRestore:
+                        activity = activity.afterMouseMove() // Published since the last pre-move sample.
+                    case .driftDuringFocusProbe, .endpointReceiverChange:
+                        break
+                    }
+                    switch interruption {
+                    case .cancelled, .cancelledWithDrift, .cancelledWithKeyboard, .cancelledWithNewFocus,
+                         .driftBeforeFocusRestore:
+                        withUnsafeCurrentTask { $0?.cancel() }
+                    case .drift, .sameProcessWindowChange, .driftDuringFocusProbe, .endpointReceiverChange:
+                        break
+                    }
+                },
+                click: { _, _, _ in
+                    Issue.record("Interrupted motion must not dispatch the click")
+                    return .confirmedNoChange()
+                },
+                validateExactWindow: { _, _ in true },
+                pointerReceiverAtPoint: { _ in
+                    if interruption == .endpointReceiverChange, moves.last == endpoint {
+                        return .init(processIdentifier: newer.processIdentifier, windowID: 8)
+                    }
+                    return focusedWindow.map {
+                        .init(
+                            processIdentifier: $0.identity.ownerProcessIdentifier,
+                            windowID: CGWindowID($0.identity.windowID))
+                    }
+                },
+                restoreExactWindow: { window, beforeDispatch in
+                    if interruption == .driftBeforeFocusRestore {
+                        cursor = userCursor
+                    }
+                    if interruption == .cancelled {
+                        activity = activity.afterMouseMove() // The restoration move just reached the journal.
+                    }
+                    try beforeDispatch()
+                    frontmost = window.identity.processIdentity
+                    focusedWindow = window
+                    return .confirmedChange(
+                        delivery: .init(mechanism: .nativeFramework, mode: .foreground), unitCount: .one)
+                },
+                sharedInputActivityToken: { activity },
+                foregroundClickPath: { end, _ in
+                    [.init(point: partialPoint, delay: 0), .init(point: end, delay: 0)]
+                }))
+
+        let operation = Task {
+            try await executor.execute(.init(
+                point: endpoint,
+                clickType: .single,
+                modifiers: [.command],
+                windowIdentity: WindowMutationIdentity(
+                    windowID: 7,
+                    ownerProcessIdentifier: target.processIdentifier,
+                    ownerProcessStartIdentity: target.processStartIdentity,
+                    capturedBounds: bounds),
+                windowBounds: bounds))
+        }
+        await #expect(throws: DesktopActionFailure.self) { try await operation.value }
+        switch interruption {
+        case .cancelled:
+            #expect(moves == [partialPoint, originalCursor])
+            #expect(cursor == originalCursor)
+            #expect(frontmost == prior)
+        case .driftBeforeFocusRestore:
+            #expect(moves == [partialPoint, originalCursor])
+            #expect(cursor == userCursor)
+            #expect(frontmost == target)
+        case .drift, .cancelledWithDrift, .driftDuringFocusProbe:
+            #expect(moves == [partialPoint])
+            #expect(cursor == userCursor)
+            #expect(frontmost == target)
+        case .endpointReceiverChange:
+            #expect(moves == [partialPoint, endpoint])
+            #expect(cursor == endpoint)
+            #expect(focusedWindow?.identity.windowID == 7)
+        case .sameProcessWindowChange:
+            #expect(moves == [partialPoint])
+            #expect(cursor == partialPoint)
+            #expect(focusedWindow == otherTargetWindow)
+        case .cancelledWithKeyboard, .cancelledWithNewFocus:
+            #expect(moves == [partialPoint])
+            #expect(cursor == partialPoint)
+            #expect(frontmost == (interruption == .cancelledWithNewFocus ? newer : target))
+        }
     }
 
     @Test

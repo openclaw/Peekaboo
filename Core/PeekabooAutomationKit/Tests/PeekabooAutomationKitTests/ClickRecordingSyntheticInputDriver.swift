@@ -22,6 +22,7 @@ final class ClickRecordingSyntheticInputDriver: SyntheticInputDriving {
             count: Int,
             targetProcessIdentifier: pid_t,
             targetWindowID: CGWindowID?)
+        case hold(point: CGPoint, button: MouseButton, duration: TimeInterval)
         case move(CGPoint)
         case currentLocation
         case scroll(deltaX: Double, deltaY: Double, at: CGPoint?)
@@ -29,6 +30,9 @@ final class ClickRecordingSyntheticInputDriver: SyntheticInputDriving {
 
     private(set) var events: [Event] = []
     private(set) var targetedClickAttempts = 0
+    var location: CGPoint?
+    var activityToken: SharedInputActivityToken = .zero
+    var onMove: (() -> Void)?
     private var globalClickAttempts = 0
     private let targetedClickError: (any Error)?
     private let targetedClickOutcome: DesktopActionOutcome
@@ -90,15 +94,25 @@ final class ClickRecordingSyntheticInputDriver: SyntheticInputDriving {
     }
 
     func move(to point: CGPoint) throws {
+        if self.location != nil {
+            self.location = point
+        }
         self.events.append(.move(point))
+        self.onMove?()
+    }
+
+    func sharedInputActivityToken() -> SharedInputActivityToken {
+        self.activityToken
     }
 
     func currentLocation() -> CGPoint? {
         self.events.append(.currentLocation)
-        return nil
+        return self.location
     }
 
-    func pressHold(at _: CGPoint, button _: MouseButton, duration _: TimeInterval) async throws {}
+    func pressHold(at point: CGPoint, button: MouseButton, duration: TimeInterval) async throws {
+        self.events.append(.hold(point: point, button: button, duration: duration))
+    }
 
     func scroll(deltaX: Double, deltaY: Double, at point: CGPoint?) throws {
         self.events.append(.scroll(deltaX: deltaX, deltaY: deltaY, at: point))

@@ -142,6 +142,10 @@ struct SharedInputActivityToken: Equatable, Sendable {
             flagsChanged: mouseActivity.flagsChanged &+ (modifierCount &* 2))
     }
 
+    func matchesCursorMotion(since baseline: Self, postedMoves: UInt32) -> Bool {
+        self.moved &- baseline.moved <= postedMoves && self == baseline.with(moved: self.moved)
+    }
+
     func afterMouseMove() -> Self {
         guard self.tracksActivity else { return self }
         return self.with(moved: self.moved &+ 1)
@@ -247,10 +251,22 @@ enum CursorRestorationOwnership {
         currentLocation: () -> CGPoint?,
         move: (CGPoint) throws -> Void) throws -> SharedDesktopRestorationStatus
     {
-        let original = receipt.original
-        let lastWritten = receipt.lastWritten
-        let activityToken = receipt.activityToken
-        guard currentActivity() == activityToken else {
+        try self.restore(
+            original: receipt.original,
+            lastWritten: receipt.lastWritten,
+            ownsInput: { currentActivity() == receipt.activityToken },
+            currentLocation: currentLocation,
+            move: move)
+    }
+
+    static func restore(
+        original: CGPoint,
+        lastWritten: CGPoint,
+        ownsInput: () -> Bool,
+        currentLocation: () -> CGPoint?,
+        move: (CGPoint) throws -> Void) throws -> SharedDesktopRestorationStatus
+    {
+        guard ownsInput() else {
             return .preservedNewerState
         }
         guard let current = currentLocation() else {
@@ -264,7 +280,7 @@ enum CursorRestorationOwnership {
         }
         // Recheck the shared event-generation journal inside the synchronous restore primitive,
         // immediately before posting our move. Any intervening physical move/drag owns the cursor.
-        guard currentActivity() == activityToken else {
+        guard ownsInput() else {
             return .preservedNewerState
         }
         try move(original)
@@ -279,7 +295,7 @@ enum CursorRestorationOwnership {
         return .restored
     }
 
-    private static func pointsMatch(_ lhs: CGPoint, _ rhs: CGPoint) -> Bool {
+    static func pointsMatch(_ lhs: CGPoint, _ rhs: CGPoint) -> Bool {
         abs(lhs.x - rhs.x) <= 0.5 && abs(lhs.y - rhs.y) <= 0.5
     }
 }

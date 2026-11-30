@@ -1,5 +1,6 @@
 import CoreGraphics
 import Foundation
+@_spi(ForegroundInput) import PeekabooAutomationKit
 import PeekabooCore
 import PeekabooFoundation
 import Testing
@@ -134,6 +135,36 @@ struct ClickCommandActionResultTests {
         #expect(applications.listApplicationsCallCount == 0)
         #expect(applications.findApplicationRequests.isEmpty)
         #expect(applications.frontmostApplicationCallCount == 0)
+    }
+
+    @Test(arguments: ["element", "query", "pid", "snapshot", "global"])
+    func `only the original unscoped foreground coordinates authorize motion`(selector: String) async throws {
+        let automation = ForegroundClickRecordingAutomation()
+        let fixture = try await self.makeFixture(automation: automation)
+        let element = try #require(Self.detectionResult(snapshotID: fixture.snapshotID).elements.buttons.first)
+        let waitResult = WaitForElementResult(found: true, element: element, waitTime: 0)
+        automation.setWaitForElementResult(waitResult, for: .elementId("B1"))
+        automation.setWaitForElementResult(waitResult, for: .query("Save"))
+        let selection = switch selector {
+        case "element": ["--on", "B1", "--snapshot", fixture.snapshotID]
+        case "query": ["Save", "--snapshot", fixture.snapshotID]
+        case "pid": ["--at", "60,45", "--global", "--pid", String(Self.processIdentifier)]
+        case "snapshot": ["--at", "60,45", "--snapshot", fixture.snapshotID]
+        default: ["--at", "60,45", "--global"]
+        }
+
+        let arguments = ["click", "--foreground", "--no-auto-focus", "--no-remote", "--json"] + selection
+        let result = try await InProcessCommandRunner.run(arguments, services: fixture.services)
+        #expect(result.exitStatus == 0, Comment(rawValue: result.combinedOutput))
+        let call = try #require(automation.clickCalls.first)
+        #expect(automation.clickCalls.count == 1)
+        #expect(call.snapshotId == nil)
+        guard case let .coordinates(point) = call.target else {
+            Issue.record("Expected foreground coordinate synthesis")
+            return
+        }
+        #expect(point == CGPoint(x: 60, y: 45))
+        #expect(automation.motionAuthorization == [selector == "global"])
     }
 
     @Test
@@ -297,5 +328,15 @@ struct ClickCommandActionResultTests {
 
     private static func jsonObject(_ output: String) throws -> [String: Any] {
         try #require(JSONSerialization.jsonObject(with: Data(output.utf8)) as? [String: Any])
+    }
+}
+
+@MainActor
+private final class ForegroundClickRecordingAutomation: StubAutomationService {
+    private(set) var motionAuthorization: [Bool] = []
+
+    override func click(target: ClickTarget, clickType: ClickType, snapshotId: String?) async throws {
+        self.motionAuthorization.append(ForegroundClickMotionAuthorization.isUnscopedCoordinate)
+        try await super.click(target: target, clickType: clickType, snapshotId: snapshotId)
     }
 }

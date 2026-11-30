@@ -115,6 +115,7 @@ public final class ClickService {
     private let operationFinalizer: @MainActor () -> Void
     private let tabSelectionVerifier: TabSelectionVerifier
     private let exactWindowPixelFocusExecutor: ExactWindowPixelFocusExecutor
+    private let foregroundClickPath: ForegroundClickMotion.PathProvider
 
     public convenience init(
         snapshotManager: (any SnapshotManagerProtocol)? = nil,
@@ -143,7 +144,9 @@ public final class ClickService {
         tabSelectionVerifier: @escaping TabSelectionVerifier = ClickService.verifyTabSelection,
         exactWindowPixelFocusExecutor: @escaping ExactWindowPixelFocusExecutor = { point, exactWindow in
             try await BackgroundInputDriver.focus(at: point, exactWindow: exactWindow)
-        })
+        },
+        foregroundClickPath: @escaping ForegroundClickMotion.PathProvider =
+            ForegroundClickMotion.systemPath)
     {
         self.snapshotManager = snapshotManager ?? SnapshotManager()
         self.inputPolicy = inputPolicy
@@ -156,6 +159,7 @@ public final class ClickService {
         self.operationFinalizer = operationFinalizer
         self.tabSelectionVerifier = tabSelectionVerifier
         self.exactWindowPixelFocusExecutor = exactWindowPixelFocusExecutor
+        self.foregroundClickPath = foregroundClickPath
     }
 
     private static func verifyTabSelection(_ element: AutomationElement, valueBefore: Int?) async throws -> Bool {
@@ -283,30 +287,32 @@ public final class ClickService {
     }
 
     private func performSyntheticClick(
-        target: ClickTarget,
-        clickType: ClickType,
-        snapshotId: String?,
+        request: ClickExecutionRequest,
         destination: SyntheticClickDestination) async throws -> DesktopActionOutcome
     {
-        switch target {
+        switch request.target {
         case let .elementId(id):
             try await self.clickElementById(
                 id: id,
-                clickType: clickType,
-                snapshotId: snapshotId,
+                clickType: request.clickType,
+                snapshotId: request.snapshotID,
                 destination: destination)
 
         case let .coordinates(point):
             try await self.performClick(
                 at: point,
-                clickType: clickType,
-                destination: destination)
+                clickType: request.clickType,
+                destination: destination,
+                // A caller-owned click is setup for a composite operation such as typing.
+                allowsCurvedMotion: request.acquireLane && request.snapshotID == nil &&
+                    request.automationTarget == .foreground &&
+                    ForegroundClickMotionAuthorization.isUnscopedCoordinate)
 
         case let .query(query):
             try await self.clickElementByQuery(
                 query: query,
-                clickType: clickType,
-                snapshotId: snapshotId,
+                clickType: request.clickType,
+                snapshotId: request.snapshotID,
                 destination: destination)
         }
     }
@@ -873,7 +879,8 @@ public final class ClickService {
     private func performClick(
         at point: CGPoint,
         clickType: ClickType,
-        destination: SyntheticClickDestination) async throws -> DesktopActionOutcome
+        destination: SyntheticClickDestination,
+        allowsCurvedMotion: Bool = false) async throws -> DesktopActionOutcome
     {
         self.logger.debug("Performing \(clickType) click at (\(point.x), \(point.y))")
 
@@ -882,6 +889,9 @@ public final class ClickService {
             afterDispatch: false,
             validateProcessIdentity: destination.validatesProcessIdentity,
             validateExactWindow: clickType != .longPress)
+        if allowsCurvedMotion, clickType != .longPress, destination.captureReceipt.target == .foreground {
+            try await self.moveBeforePositionedClick(at: point, clickType: clickType, destination: destination)
+        }
         switch clickType {
         case .single:
             return try await self.performSyntheticClick(
@@ -962,6 +972,43 @@ public final class ClickService {
 }
 
 extension ClickService {
+    private func moveBeforePositionedClick(
+        at point: CGPoint,
+        clickType: ClickType,
+        destination: SyntheticClickDestination) async throws
+    {
+        let steps = self.foregroundClickPath(point, self.syntheticInputDriver.currentLocation)
+        guard !steps.isEmpty else { return }
+        let activity = self.syntheticInputDriver.sharedInputActivityToken()
+        guard activity.heldMouseButtons == 0 else { return }
+        let frontmost = NSWorkspace.shared.frontmostApplication
+        func validateActivity(_ postedMoves: UInt32) throws {
+            guard self.syntheticInputDriver.sharedInputActivityToken()
+                .matchesCursorMotion(since: activity, postedMoves: postedMoves)
+            else {
+                throw DesktopActionFailure.preDispatchRefusal(
+                    reason: .targetUnavailable,
+                    message: "Shared input changed during click motion.")
+            }
+        }
+        try await ForegroundClickMotion.follow(
+            steps,
+            currentLocation: self.syntheticInputDriver.currentLocation,
+            validateActivity: validateActivity,
+            move: self.syntheticInputDriver.move)
+        try self.requireCurrentTarget(
+            destination.captureReceipt,
+            afterDispatch: false,
+            validateProcessIdentity: destination.validatesProcessIdentity,
+            validateExactWindow: clickType != .longPress)
+        guard NSWorkspace.shared.frontmostApplication == frontmost else {
+            throw DesktopActionFailure.preDispatchRefusal(
+                reason: .targetUnavailable,
+                message: "The frontmost application changed during click motion.")
+        }
+        try validateActivity(UInt32(steps.count))
+    }
+
     /// Establishes one exact-window focused-element receipt while the caller owns the process lane.
     ///
     /// This is intentionally separate from `clickOwned`: normal click resolution may press buttons
@@ -1460,11 +1507,7 @@ extension ClickService {
                     guard let syntheticDestination else {
                         throw PeekabooError.operationError(message: "Click destination was not prepared")
                     }
-                    return try await self.performSyntheticClick(
-                        target: target,
-                        clickType: clickType,
-                        snapshotId: snapshotID,
-                        destination: syntheticDestination)
+                    return try await self.performSyntheticClick(request: request, destination: syntheticDestination)
                 },
                 postvalidate: { result in
                     do {
