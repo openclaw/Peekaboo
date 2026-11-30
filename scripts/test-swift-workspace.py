@@ -55,6 +55,9 @@ else:
 
 class WorkspaceFixture(unittest.TestCase):
     def setUp(self):
+        # Fixture paths must satisfy ownership checks regardless of the caller's umask.
+        original_umask = os.umask(0o077)
+        self.addCleanup(os.umask, original_umask)
         self.temporary = tempfile.TemporaryDirectory(prefix="peekaboo workspace contracts ")
         self.addCleanup(self.temporary.cleanup)
         self.base = Path(self.temporary.name).resolve()
