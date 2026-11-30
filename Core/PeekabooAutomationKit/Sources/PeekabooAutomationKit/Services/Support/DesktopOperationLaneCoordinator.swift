@@ -103,9 +103,12 @@ public actor DesktopOperationLaneCoordinator {
         self.retrySleep = retrySleep
     }
 
-    public nonisolated func run<T: Sendable>(
+    /// The defaulted isolation parameter carries the caller's actor through the lane
+    /// boundary so an inferred MainActor operation body keeps its isolation.
+    public func run<T: Sendable>(
         scope: DesktopOperationScope,
         access: DesktopOperationAccess,
+        isolation: isolated (any Actor)? = #isolation,
         operation: () async throws -> T) async throws -> T
     {
         guard !Self.activeCoordinationDomains.contains(self.coordinationDomain) else {
@@ -113,13 +116,18 @@ public actor DesktopOperationLaneCoordinator {
         }
         let activeDomains = Self.activeCoordinationDomains.union([self.coordinationDomain])
         return try await Self.$activeCoordinationDomains.withValue(activeDomains) {
-            try await self.runOutermost(scope: scope, access: access, operation: operation)
+            try await self.runOutermost(
+                scope: scope,
+                access: access,
+                isolation: isolation,
+                operation: operation)
         }
     }
 
-    private nonisolated func runOutermost<T: Sendable>(
+    private func runOutermost<T: Sendable>(
         scope: DesktopOperationScope,
         access: DesktopOperationAccess,
+        isolation: isolated (any Actor)? = #isolation,
         operation: () async throws -> T) async throws -> T
     {
         let deadline = self.now().advanced(by: self.lockWait)
