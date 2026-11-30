@@ -5,6 +5,7 @@
 
 import Commander
 import Darwin
+import Foundation
 import Logging
 import PeekabooCore
 
@@ -55,6 +56,11 @@ extension MCPCommand {
         @MainActor
         mutating func run(using runtime: CommandRuntime) async throws {
             var localDaemon: PeekabooDaemon?
+            let signalState = MCPServeSignalState()
+            let signalRegistration = CaptureActionSignalCoordinator.shared.register { signalNumber in
+                signalState.cancelServeTaskForSignal(signalNumber)
+            }
+            defer { CaptureActionSignalCoordinator.shared.unregister(signalRegistration) }
             do {
                 guard let transportType = Self.transportType(named: self.transport) else {
                     runtime.logger.setJsonOutputMode(runtime.configuration.jsonOutput)
@@ -104,11 +110,22 @@ extension MCPCommand {
                     toolContext: toolContext,
                     browserHandoff: browserHandoff
                 )
-                try await server.serve(transport: transportType, port: self.port)
+                try await Self.serveWithSignalCancellation(
+                    state: signalState,
+                    server: server,
+                    transportType: transportType,
+                    port: self.port
+                )
                 await Self.stopLocalDaemon(localDaemon)
             } catch let exitCode as ExitCode {
                 await Self.stopLocalDaemon(localDaemon)
                 throw exitCode
+            } catch is CancellationError {
+                await Self.stopLocalDaemon(localDaemon)
+                if signalState.receivedSignalNumber != nil {
+                    return
+                }
+                throw CancellationError()
             } catch {
                 await Self.stopLocalDaemon(localDaemon)
                 runtime.logger.error("Failed to start MCP server: \(error)")
@@ -133,6 +150,24 @@ extension MCPCommand {
         private static func stopLocalDaemon(_ daemon: PeekabooDaemon?) async {
             guard let daemon, await daemon.requestStop() else { return }
             await daemon.waitUntilStopped()
+        }
+
+        private static func serveWithSignalCancellation(
+            state: MCPServeSignalState,
+            server: PeekabooMCPServer,
+            transportType: TransportType,
+            port: Int
+        ) async throws {
+            let serveTask = Task {
+                try await server.serve(transport: transportType, port: port)
+            }
+            state.store(serveTask)
+            defer { state.clear() }
+            try await withTaskCancellationHandler {
+                try await serveTask.value
+            } onCancel: {
+                serveTask.cancel()
+            }
         }
 
         static func makeToolContext(
@@ -167,6 +202,51 @@ extension MCPCommand {
             default: nil
             }
         }
+    }
+}
+
+/// Holds the in-flight MCP serve task so a termination signal can cancel it.
+///
+/// The coordinator delivers signals on its own queue while the registration is
+/// active, which replaces the default terminate disposition. Cancelling the
+/// serve task drives the existing serving cancellation path: the server stops
+/// accepting calls, cancels active tool tasks, awaits their cleanup, and
+/// releases the tool context before the caller stops the local daemon.
+final class MCPServeSignalState: @unchecked Sendable {
+    private let lock = NSLock()
+    private nonisolated(unsafe) var serveTask: Task<Void, any Error>?
+    private nonisolated(unsafe) var signalNumber: Int32?
+
+    nonisolated var receivedSignalNumber: Int32? {
+        self.lock.lock()
+        defer { self.lock.unlock() }
+        return self.signalNumber
+    }
+
+    nonisolated func cancelServeTaskForSignal(_ number: Int32) {
+        self.lock.lock()
+        if self.signalNumber == nil {
+            self.signalNumber = number
+        }
+        let task = self.serveTask
+        self.lock.unlock()
+        task?.cancel()
+    }
+
+    func store(_ task: Task<Void, any Error>) {
+        self.lock.lock()
+        self.serveTask = task
+        let pending = self.signalNumber
+        self.lock.unlock()
+        if pending != nil {
+            task.cancel()
+        }
+    }
+
+    func clear() {
+        self.lock.lock()
+        self.serveTask = nil
+        self.lock.unlock()
     }
 }
 
