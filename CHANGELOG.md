@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Let MCP `press` continue a chord sequence after accepted but unverified dispatches with the opt-in `accept_dispatched: true`, matching the CLI's `type --accept-dispatched`. The strict default is unchanged, refused, partial or indeterminate delivery still stops the sequence, and `_meta.total_presses` reports the accepted prefix. Thanks @ibreakshit! #1195.
+
 ## 4.9.10 - 2026-11-20
 
 **Highlights:** Start the MCP server's native tools inside embedded Bridges that offer no browser handoff, such as OpenClaw.app; move browser automation to the audited Chrome DevTools MCP 1.13.0, keeping its new tools unavailable and making full-page captures foreground-only; stop Tachikoma's realtime calculator from crashing on malformed input; and refresh the submodules, Swift package locks, Node 26.13.1 and pnpm 11.28.13.
