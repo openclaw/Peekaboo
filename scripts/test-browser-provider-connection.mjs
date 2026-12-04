@@ -119,7 +119,7 @@ try {
   const initialized = await request('initialize', {
     protocolVersion: '2025-03-26', capabilities: {}, clientInfo: { name: 'peekaboo-contract', version: '1.0.0' },
   });
-  assert.equal(initialized.serverInfo.version, '1.13.0');
+  assert.equal(initialized.serverInfo.version, '1.15.0');
   child.stdin.write(JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' }) + '\n');
   const catalog = await request('tools/list', {});
   assert.ok(catalog.tools.some(tool => tool.name === 'peekaboo_browser_connect'));
