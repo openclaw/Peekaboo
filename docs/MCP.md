@@ -342,7 +342,23 @@ moved-window, owner-changed, or process-generation-changed references fail befor
 coordinates remain snapshot-free only with explicit `foreground: true` (or the deprecated `background: false` inverse
 alias); either reference opts into capture-context and live-target validation even when `coordinate_space` is omitted.
 
-The `double`, `triple`, `right`, and `middle` click booleans are mutually exclusive; conflicts are rejected before snapshot lookup or dispatch. Background right-, double-, middle-, and triple-clicks use exact PID/window-routed native events without activating the app or moving the physical cursor. Middle/triple require a fresh exact-window snapshot, Event Synthesizing permission, Bridge protocol 1.30, and the `statelessClickVariants` capability; older hosts are refused before the request is encoded. Every event revalidates the normal-layer window owner, process generation, bounds, and point. Since macOS provides no application-level acknowledgment for routed pointer events, successful dispatch responses include `verified: false` and `effect: "unverifiable"`; canonical metadata retains `click_type`, exact target identity/receipt, and three dispatched units for middle or seven for triple. An unprovable or changed route is refused rather than redirected through the desktop-global event tap.
+Without `modifiers`, `click` by default returns an error when the automation host reports `dispatched_unverified`:
+the input was dispatched, but its effect is unknown.
+The receipt's `evidence` is `delivery_accepted`, or `operation_still_running` when an Accessibility action had not
+returned within its grace period; that action's eventual result is not reported.
+Set `accept_dispatched: true` (boolean; default `false`) to receive that one outcome as a normal response instead.
+The response keeps the same canonical metadata and target receipt, including `effect: "unverifiable"`,
+`mutation_dispatched: true`, `retry_safe: false`, and `requires_fresh_observation: true`.
+It does not confirm that anything changed, adds no wait, and consumes the snapshot exactly as the error does,
+so observe the target before another input.
+The option changes nothing else: refused, partial, suspected no-op, and indeterminate outcomes, thrown dispatch
+failures, cancellation, and background-only policy violations behave as without it, and a host that reports no
+outcome gains no dispatch claim.
+Modifier-click already returns accepted dispatch as a normal response, so the option has no effect there.
+A value that is not a boolean is refused as `invalid_request` before target authorization.
+Only the MCP tool offers this option; the built-in Agent `click` does not accept it.
+
+The `double`, `triple`, `right`, and `middle` click booleans are mutually exclusive; conflicts are rejected before snapshot lookup or dispatch. Background right-, double-, middle-, and triple-clicks use exact PID/window-routed native events without activating the app or moving the physical cursor. Middle/triple require a fresh exact-window snapshot, Event Synthesizing permission, Bridge protocol 1.30, and the `statelessClickVariants` capability; older hosts are refused before the request is encoded. Every event revalidates the normal-layer window owner, process generation, bounds, and point. Since macOS provides no application-level acknowledgment for routed pointer events, a complete dispatch reports `dispatched_unverified` with `effect: "unverifiable"`, which `click` returns as an error unless `accept_dispatched` is true; either way canonical metadata retains the exact target identity/receipt and three dispatched units for middle or seven for triple. An unprovable or changed route is refused rather than redirected through the desktop-global event tap.
 
 For `click.query`, `wait_for` is a maximum wait in milliseconds (default 5000, maximum 60000). If the current snapshot
 has no match, Peekaboo reads a fresh Accessibility tree for that exact window without taking screenshots or focusing
