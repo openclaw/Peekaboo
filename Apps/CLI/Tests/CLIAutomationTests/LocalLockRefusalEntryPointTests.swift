@@ -1,6 +1,7 @@
 import Commander
 import Foundation
 import PeekabooAutomationKit
+import PeekabooAutomationKitTestSupport
 import PeekabooFoundation
 import Testing
 @testable import PeekabooCLI
@@ -56,6 +57,60 @@ struct LocalLockRefusalEntryPointTests {
         #expect(fixture.automation.clickCalls.isEmpty)
     }
 
+    @Test
+    func `a Bridge paste refused by another session's lock never touches the clipboard`() async throws {
+        let fixture = Fixture()
+        defer { fixture.remove() }
+        try await fixture.holdLockAsAnotherSession()
+
+        let report = try await fixture.run(Self.temporaryPaste, bridge: true)
+
+        Self.expectLockRefusal(report)
+        #expect(fixture.clipboard.getCallCount == 0)
+        #expect(fixture.clipboard.saveCallCount == 0)
+        #expect(fixture.clipboard.setCallCount == 0)
+        #expect(fixture.clipboard.restoreCallCount == 0)
+        #expect(fixture.clipboard.clearCallCount == 0)
+        #expect(fixture.automation.hotkeyCalls.isEmpty)
+        #expect(try fixture.pendingMutationCount() == 0)
+    }
+
+    @Test(arguments: [false, true])
+    func `an unleased Bridge paste holds back a grant from the clipboard write through restoration`(
+        hotkeyFails: Bool
+    ) async throws {
+        let automation = HotkeyObservingAutomationService()
+        let fixture = Fixture(automation: automation)
+        defer { fixture.remove() }
+        if hotkeyFails {
+            automation.hotkeyError = PeekabooError.operationError(message: "Fixture hotkey failed")
+        }
+        var pendingAtClipboardChanges: [Int] = []
+        fixture.clipboard.beforeMutation = {
+            pendingAtClipboardChanges.append((try? fixture.pendingMutationCount()) ?? -1)
+        }
+        automation.competitor = (
+            DesktopMutationWatermarkStore(directoryURL: fixture.coordinationDirectory),
+            Self.otherSession
+        )
+
+        let report = try await fixture.run(Self.temporaryPaste, bridge: true)
+
+        #expect((report.exitStatus == 0) == !hotkeyFails)
+        #expect(automation.hotkeyCalls.map(\.keys) == ["cmd,v"])
+        #expect(automation.competingAcquisition == .busy(.draining))
+        // The temporary write and the restoration that follows it.
+        #expect(pendingAtClipboardChanges == [1, 1])
+        #expect(fixture.clipboard.current?.data == Fixture.priorClipboard)
+        #expect(try fixture.pendingMutationCount() == 0)
+        try await fixture.holdLockAsAnotherSession()
+    }
+
+    private static let temporaryPaste = [
+        "paste", "fixture payload", "--foreground", "--no-auto-focus", "--restore-delay", "0", "--json",
+    ]
+    private static let otherSession = DesktopLockSession(processIdentifier: 1, processStartIdentity: 1)
+
     private static func expectLockRefusal(_ report: Report) {
         #expect(report.exitStatus == 1)
         #expect(report.code == "INTERACTION_FAILED")
@@ -81,20 +136,30 @@ struct LocalLockRefusalEntryPointTests {
         let coordinationDirectory: URL
         let automation: StubAutomationService
         let dialogs: StubDialogService
+        let clipboard: StubClipboardService
 
-        init() {
+        static let priorClipboard = Data("prior".utf8)
+
+        init(automation: StubAutomationService = StubAutomationService()) {
             self.root = FileManager.default.temporaryDirectory
                 .appendingPathComponent("peekaboo-lock-entry-\(UUID().uuidString)", isDirectory: true)
             self.coordinationDirectory = self.root.appendingPathComponent("coordination", isDirectory: true)
             try? FileManager.default.createDirectory(at: self.root, withIntermediateDirectories: true)
-            self.automation = StubAutomationService()
+            self.automation = automation
             self.dialogs = StubDialogService()
+            self.clipboard = StubClipboardService(current: ClipboardReadResult(
+                utiIdentifier: "public.utf8-plain-text",
+                data: Self.priorClipboard,
+                textPreview: "prior"
+            ))
         }
 
         func holdLockAsAnotherSession() async throws {
             let store = DesktopMutationWatermarkStore(directoryURL: self.coordinationDirectory)
-            let other = DesktopLockSession(processIdentifier: 1, processStartIdentity: 1)
-            let result = try await store.acquireDesktopLock(session: other, ttlSeconds: 60)
+            let result = try await store.acquireDesktopLock(
+                session: LocalLockRefusalEntryPointTests.otherSession,
+                ttlSeconds: 60
+            )
             guard case .granted = result else {
                 throw PeekabooError.operationError(message: "Fixture lock was not granted: \(result)")
             }
@@ -104,7 +169,11 @@ struct LocalLockRefusalEntryPointTests {
         func run(_ arguments: [String], bridge: Bool = false) async throws -> Report {
             let services = InputExecutionHostServices(
                 host: bridge ? .remote : .local,
-                base: TestServicesFactory.makePeekabooServices(dialogs: self.dialogs, automation: self.automation)
+                base: TestServicesFactory.makePeekabooServices(
+                    dialogs: self.dialogs,
+                    clipboard: self.clipboard,
+                    automation: self.automation
+                )
             )
             let socketPath = bridge ? self.root.appendingPathComponent("absent.sock").path : nil
             let coordinationDirectory = self.coordinationDirectory
@@ -120,7 +189,8 @@ struct LocalLockRefusalEntryPointTests {
                             interactionMutationTracker: InteractionMutationTracker(
                                 desktopMutationWatermarkStore: DesktopMutationWatermarkStore(
                                     directoryURL: coordinationDirectory
-                                )
+                                ),
+                                makeLocalSnapshotManager: { StubSnapshotManager() }
                             )
                         )
                     }
@@ -133,15 +203,15 @@ struct LocalLockRefusalEntryPointTests {
             let object = try #require(
                 JSONSerialization.jsonObject(with: Data(result.stdout.utf8)) as? [String: Any]
             )
-            let error = try #require(object["error"] as? [String: Any])
+            let error = object["error"] as? [String: Any]
             return Report(
                 exitStatus: result.exitStatus,
                 effect: object["effect"] as? String,
-                code: error["code"] as? String,
-                message: error["message"] as? String,
-                details: error["details"] as? String,
-                retrySafe: error["retry_safe"] as? Bool,
-                mutationDispatched: error["mutation_dispatched"] as? Bool
+                code: error?["code"] as? String,
+                message: error?["message"] as? String,
+                details: error?["details"] as? String,
+                retrySafe: error?["retry_safe"] as? Bool,
+                mutationDispatched: error?["mutation_dispatched"] as? Bool
             )
         }
 
@@ -154,5 +224,22 @@ struct LocalLockRefusalEntryPointTests {
         func remove() {
             try? FileManager.default.removeItem(at: self.root)
         }
+    }
+}
+
+@MainActor
+private final class HotkeyObservingAutomationService: StubAutomationService {
+    /// Another session that asks for the lock while the paste keystroke is in flight.
+    var competitor: (store: DesktopMutationWatermarkStore, session: DesktopLockSession)?
+    private(set) var competingAcquisition: DesktopLockAcquisition?
+
+    override func hotkey(keys: String, holdDuration: Int) async throws {
+        if let competitor {
+            self.competingAcquisition = try await competitor.store.acquireDesktopLock(
+                session: competitor.session,
+                ttlSeconds: 60
+            )
+        }
+        try await super.hotkey(keys: keys, holdDuration: holdDuration)
     }
 }

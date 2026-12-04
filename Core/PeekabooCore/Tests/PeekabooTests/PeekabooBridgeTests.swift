@@ -2235,6 +2235,7 @@ final class StubServices: PeekabooBridgeServiceProviding {
     var browserConnectFailure: DesktopActionFailure?
     var browserConnectError: (any Error)?
     var browserConnectResultCallCount = 0
+    private(set) var browserDisconnectCallCount = 0
     var browserConnectOutcome = DesktopActionOutcome.dispatchedUnverified(
         delivery: .init(mechanism: .browserProtocol, mode: .foreground),
         evidence: .deliveryAccepted,
@@ -2290,6 +2291,10 @@ final class StubServices: PeekabooBridgeServiceProviding {
 
     func ownsDesktopOperationLane(for operation: PeekabooBridgeOperation) -> Bool {
         self.ownedDesktopOperationLanes.contains(operation)
+    }
+
+    func browserDisconnect() async throws {
+        self.browserDisconnectCallCount += 1
     }
 
     func browserStatus(channel: String?) async throws -> PeekabooBridgeBrowserStatus {

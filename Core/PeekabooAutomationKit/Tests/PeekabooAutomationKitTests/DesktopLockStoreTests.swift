@@ -403,6 +403,45 @@ struct DesktopLockStoreTests {
         #expect(!fixture.recordExists)
     }
 
+    @Test(.timeLimit(.minutes(1)))
+    func `a deadline passed on the continuous clock ends a wait for a still contended file lock`() async throws {
+        let fixture = Fixture()
+        defer { fixture.remove() }
+        let holder = try fixture.holdFileLock()
+        defer { close(holder) }
+        let started = ContinuousClock.now
+        // As across sleep: the continuous clock passes the deadline while the waiter's uptime barely moves.
+        let wake = Task { [fixture] in
+            try await Task.sleep(for: .milliseconds(100))
+            fixture.clock.advance(.seconds(31))
+        }
+
+        await Fixture.expectUnavailable {
+            _ = try await fixture.store().acquireDesktopLock(session: .first, ttlSeconds: 60, waitSeconds: 30)
+        }
+
+        try await wake.value
+        #expect(ContinuousClock.now - started < .seconds(5))
+        #expect(!fixture.recordExists)
+    }
+
+    @Test(.timeLimit(.minutes(1)))
+    func `cancellation ends a wait for a contended file lock before its deadline`() async throws {
+        let fixture = Fixture()
+        defer { fixture.remove() }
+        let holder = try fixture.holdFileLock()
+        defer { close(holder) }
+        let request = Task {
+            try await fixture.store().acquireDesktopLock(session: .first, ttlSeconds: 60, waitSeconds: 30)
+        }
+        try await Task.sleep(for: .milliseconds(100))
+
+        request.cancel()
+
+        await #expect(throws: CancellationError.self) { _ = try await request.value }
+        #expect(!fixture.recordExists)
+    }
+
     @Test
     func `zero wait still rides out a brief file lock`() async throws {
         let fixture = Fixture()

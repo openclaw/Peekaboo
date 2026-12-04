@@ -405,6 +405,63 @@ struct DesktopLockToolTests {
         #expect(fields["desktop_lock"]?.objectValue?["state"] == .string("held_by_other"))
         #expect(fields["mutation_dispatched"] == .bool(false))
     }
+
+    // MARK: - Implicit browser connections
+
+    /// `console` is classified as a read, so it reaches the browser session without a mutation barrier.
+    @Test
+    func `a browser read that would start the provider is refused past another session's lock`() async throws {
+        let root = LockRoot()
+        defer { root.remove() }
+        _ = try await root.store().acquireDesktopLock(session: .beta, ttlSeconds: 60)
+        let browser = LockBrowser(root: root)
+
+        let response = try await browser.run(["action": "console", "page_id": 1])
+
+        #expect(response.isError)
+        #expect(response.meta?.objectValue?["error_code"] == .string("DESKTOP_LOCK_REFUSAL"))
+        #expect(browser.provider.starts == 0)
+        #expect(browser.provider.calls.isEmpty)
+        #expect(root.pendingCount == 0)
+    }
+
+    @Test
+    func `page discovery is already a mutation and starts no provider past a foreign lock`() async throws {
+        let root = LockRoot()
+        defer { root.remove() }
+        _ = try await root.store().acquireDesktopLock(session: .beta, ttlSeconds: 60)
+        let browser = LockBrowser(root: root)
+
+        let response = try await browser.run(["action": "list_pages"])
+
+        #expect(response.meta?.objectValue?["error_code"] == .string("DESKTOP_LOCK_REFUSAL"))
+        #expect(browser.provider.starts == 0)
+    }
+
+    @Test
+    func `an implicit connection holds back a grant only while it connects and live reads stay free`()
+        async throws
+    {
+        let root = LockRoot()
+        defer { root.remove() }
+        let browser = LockBrowser(root: root)
+        var pendingAtStart: Int?
+        browser.provider.onStart = { pendingAtStart = root.pendingCount }
+
+        let first = try await browser.run(["action": "console", "page_id": 1])
+
+        #expect(!first.isError)
+        #expect(pendingAtStart == 1)
+        #expect(root.pendingCount == 0)
+        #expect(browser.coordinator.prepareCount == 1)
+
+        _ = try await root.store().acquireDesktopLock(session: .beta, ttlSeconds: 60)
+        let second = try await browser.run(["action": "console", "page_id": 1])
+
+        #expect(!second.isError)
+        #expect(browser.coordinator.prepareCount == 1)
+        #expect(browser.provider.starts == 1)
+    }
 }
 
 extension DesktopLockSession {
@@ -558,6 +615,71 @@ private struct LockResult: Sendable {
 
     var errorCode: String? {
         self.metadata["error_code"] as? String
+    }
+}
+
+/// A standalone browser command with foreground authority and no connection yet. The provider is in memory; starting
+/// it stands for the connection that can open Chrome UI.
+@MainActor
+private struct LockBrowser {
+    let provider: LockBrowserProvider
+    let coordinator: LockCoordinator
+    let service: BrowserMCPService
+
+    init(root: LockRoot) {
+        let provider = LockBrowserProvider()
+        self.provider = provider
+        self.coordinator = LockCoordinator(store: root.store(), session: .alpha)
+        self.service = BrowserMCPService(sessionManager: BrowserMCPSessionManager(
+            serverName: "lock-browser",
+            manager: provider,
+            detectedBrowsers: { _ in [] },
+            processStartIdentity: { _ in nil },
+            environment: ["PEEKABOO_BROWSER_MCP_ISOLATED": "1"]))
+    }
+
+    func run(_ arguments: [String: Any]) async throws -> ToolResponse {
+        let context = await MCPToolTestHelpers.makeContext(
+            snapshotMutationCoordinator: self.coordinator,
+            executionPolicy: .foregroundAllowed)
+        return try await context.execute(
+            tool: BrowserTool(context: context, client: self.service, instructionAudience: .commandLine),
+            arguments: ToolArguments(raw: arguments.merging(["channel": "stable"]) { value, _ in value }))
+    }
+}
+
+@MainActor
+private final class LockBrowserProvider: BrowserMCPManaging {
+    private(set) var starts = 0
+    private(set) var calls: [String] = []
+    var onStart: (() -> Void)?
+    private var connected = false
+
+    func hasServer(name _: String) -> Bool {
+        self.connected
+    }
+
+    func isServerConnected(name _: String) async -> Bool {
+        self.connected
+    }
+
+    func serverToolCount(name _: String) async -> Int {
+        self.connected ? 1 : 0
+    }
+
+    func addServer(name _: String, config _: MCPServerConfig) async throws {
+        self.starts += 1
+        self.onStart?()
+        self.connected = true
+    }
+
+    func removeServer(name _: String) async {
+        self.connected = false
+    }
+
+    func executeTool(serverName _: String, toolName: String, arguments _: [String: Any]) async throws -> ToolResponse {
+        self.calls.append(toolName)
+        return .text("ok")
     }
 }
 

@@ -593,7 +593,10 @@ test("hosted mocked interaction CI enables only its exact injected-service suite
   );
   assert.equal(entryPointSource.match(/executePeekabooCLI\(/g)?.length, 1);
   assert.match(entryPointSource, /executePeekabooCLI\(\s*arguments: \["peekaboo"\] \+ arguments,\s*runtimeFactory: \.init/);
-  assert.match(entryPointSource, /TestServicesFactory\.makePeekabooServices\(dialogs: self\.dialogs, automation: self\.automation\)/);
+  assert.match(entryPointSource, /TestServicesFactory\.makePeekabooServices\(\s*dialogs: self\.dialogs,\s*clipboard: self\.clipboard,\s*automation: self\.automation\s*\)/);
+  // A Bridge-route paste reaches the clipboard and local snapshot invalidation, so both must stay in memory.
+  assert.match(entryPointSource, /self\.clipboard = StubClipboardService\(/);
+  assert.match(entryPointSource, /makeLocalSnapshotManager: \{ StubSnapshotManager\(\) \}/);
   assert.doesNotMatch(entryPointSource, /\.live\b|runShared|NSWorkspace|NSApplication|NSPasteboard|AXUIElement|CGEvent/);
 });
 

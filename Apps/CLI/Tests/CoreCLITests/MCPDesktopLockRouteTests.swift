@@ -132,6 +132,59 @@ struct MCPDesktopLockRouteTests {
     }
 
     @Test
+    func `a fresh observation through a host without lease admission holds back every grant`() async throws {
+        let root = Root()
+        defer { root.remove() }
+        let coordinator = root.runtime(tracker: root.tracker(), remoteSocketPath: "/tmp/selected.sock")
+            .toolSnapshotMutationCoordinator
+        var scope = MCPToolSnapshotMutationScope(toolName: "see", effect: .mutationProducingFreshObservation)
+        scope.desktopLockAdmission = try await coordinator.captureDesktopLockAdmission()
+
+        try await coordinator.prepareMutation(scope)
+
+        #expect(try await root.store().acquireDesktopLock(session: Self.foreign, ttlSeconds: 60) == .busy(.draining))
+        // That host takes the barrier without checking leases. It must still see no other mutation, or it would
+        // forbid preserving the observation it produces.
+        let hostMutation = try await root.store().beginMutationCancellable()
+        #expect(try root.store().completeMutation(hostMutation).allowsObservationPreservation)
+
+        #expect(await coordinator.cancelMutation(scope))
+        try await root.grant(Self.foreign)
+    }
+
+    @Test
+    func `a fresh observation through a host that admits leases leaves other sessions to that host`() async throws {
+        let root = Root()
+        defer { root.remove() }
+        let client = PeekabooBridgeClient(socketPath: root.url.appendingPathComponent("absent.sock").path)
+        let coordinator = root.runtime(
+            services: RemotePeekabooServices(client: client, supportsDesktopLockAdmission: true),
+            tracker: root.tracker(),
+            remoteSocketPath: "/tmp/selected.sock"
+        ).toolSnapshotMutationCoordinator
+        var scope = MCPToolSnapshotMutationScope(toolName: "see", effect: .mutationProducingFreshObservation)
+        scope.desktopLockAdmission = try await coordinator.captureDesktopLockAdmission()
+
+        try await coordinator.prepareMutation(scope)
+
+        try await root.grant(Self.foreign)
+        #expect(await coordinator.cancelMutation(scope))
+    }
+
+    @Test
+    func `a read only observation through any remote host reserves nothing`() async throws {
+        let root = Root()
+        defer { root.remove() }
+        let coordinator = root.runtime(tracker: root.tracker(), remoteSocketPath: "/tmp/selected.sock")
+            .toolSnapshotMutationCoordinator
+        let scope = MCPToolSnapshotMutationScope(toolName: "see", effect: .freshObservation)
+
+        try await coordinator.prepareMutation(scope)
+
+        try await root.grant(Self.foreign)
+    }
+
+    @Test
     func `a remote fresh observation is refused before dispatch past a foreign lease`() async throws {
         let root = Root()
         defer { root.remove() }
@@ -163,7 +216,7 @@ struct MCPDesktopLockRouteTests {
 
         @MainActor
         func runtime(
-            services: PeekabooServices? = nil,
+            services: (any PeekabooServiceProviding)? = nil,
             tracker: InteractionMutationTracker,
             remoteSocketPath: String? = nil
         ) -> CommandRuntime {

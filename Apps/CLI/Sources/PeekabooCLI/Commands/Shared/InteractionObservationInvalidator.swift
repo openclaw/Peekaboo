@@ -9,6 +9,8 @@ final class InteractionMutationTracker {
     let desktopMutationWatermarkStore: DesktopMutationWatermarkStore
     /// This process generation, as the desktop lease knows it.
     private let desktopLockSession: DesktopLockSession?
+    /// A remote-selected command also invalidates this user's local snapshots through a manager from here.
+    let makeLocalSnapshotManager: () -> any SnapshotManagerProtocol
     private var pendingDesktopMutation: DesktopMutationWatermarkStore.PendingMutation?
     private var pendingConcurrentDesktopMutations: [UUID: DesktopMutationWatermarkStore.PendingMutation] = [:]
     private var concurrentMutationAcquisitionsInFlight: Set<UUID> = []
@@ -23,10 +25,14 @@ final class InteractionMutationTracker {
 
     init(
         desktopMutationWatermarkStore: DesktopMutationWatermarkStore = DesktopMutationWatermarkStore(),
-        desktopLockSession: DesktopLockSession? = .currentProcess()
+        desktopLockSession: DesktopLockSession? = .currentProcess(),
+        makeLocalSnapshotManager: @escaping () -> any SnapshotManagerProtocol = {
+            SnapshotManager(desktopMutationWatermarkStore: DesktopMutationWatermarkStore())
+        }
     ) {
         self.desktopMutationWatermarkStore = desktopMutationWatermarkStore
         self.desktopLockSession = desktopLockSession
+        self.makeLocalSnapshotManager = makeLocalSnapshotManager
     }
 
     /// Authority over the lease in the same store, and for the same session, that these barriers check.
@@ -678,6 +684,7 @@ extension CommandRuntime {
             snapshots: services.snapshots,
             selectedRemoteSocketPath: selectedRemoteSocketPath,
             remoteSocketPaths: snapshotInvalidationRemoteSocketPaths,
+            makeLocalSnapshotManager: interactionMutationTracker.makeLocalSnapshotManager,
             mutationTracker: interactionMutationTracker
         )
     }

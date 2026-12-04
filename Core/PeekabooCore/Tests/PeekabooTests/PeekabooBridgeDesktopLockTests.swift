@@ -75,6 +75,41 @@ struct PeekabooBridgeDesktopLockTests {
         }
     }
 
+    @Test
+    func `a foreign lease refuses an explicit disconnect of the shared browser connection`() async throws {
+        try await BridgeLockHost.run { host in
+            _ = try await host.root.grant(Self.foreign)
+
+            do {
+                try await host.client.browserDisconnect()
+                Issue.record("Expected a lease refusal")
+            } catch let failure as DesktopActionFailure {
+                #expect(failure.outcome.dispatchState == .none)
+                #expect(failure.outcome.retrySafety == .safe)
+                #expect(DesktopLockError.refusalState(causeDescription: failure.causeDescription) == "held_by_other")
+            }
+            #expect(await host.services.browserDisconnectCallCount == 0)
+            #expect(host.root.pendingCount == 0)
+        }
+    }
+
+    @Test(arguments: [true, false])
+    func `the shared browser connection still disconnects without a foreign lease`(ownLease: Bool) async throws {
+        try await BridgeLockHost.run { host in
+            if ownLease {
+                let session = try #require(DesktopLockSession.currentProcess())
+                _ = try await host.root.grant(session)
+            }
+
+            try await host.client.browserDisconnect()
+
+            #expect(await host.services.browserDisconnectCallCount == 1)
+            #expect(host.root.pendingCount == 0)
+            // Ending a browser session is not a desktop change, so it publishes no snapshot boundary.
+            #expect(host.root.store().effectiveWatermark() == nil)
+        }
+    }
+
     @Test(.timeLimit(.minutes(1)), arguments: [true, false])
     func `a request queued behind a lane cannot use a lease granted after it arrived`(ownLease: Bool)
         async throws

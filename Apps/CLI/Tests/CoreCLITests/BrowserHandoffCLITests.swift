@@ -215,6 +215,47 @@ struct BrowserHandoffCLITests {
 
     @Test(Self.cleanMetadataFixture)
     @MainActor
+    func `a handoff rollback holds back a grant until it has ended its own connection`() async throws {
+        let receipt = try await Self.canonicalHandoffData()
+        let directory = try Self.privateDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let destination = directory.appendingPathComponent("handoff.json")
+        let coordinationDirectory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("peekaboo-handoff-lock-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: coordinationDirectory) }
+        let store = DesktopMutationWatermarkStore(directoryURL: coordinationDirectory)
+        let competitor = DesktopLockSession(processIdentifier: 6002, processStartIdentity: 62)
+        let provider = HandoffToolFixtureBrowser(handoffPayload: receipt)
+        provider.competitor = (store, competitor)
+        var command = try Self.browserCommand(
+            action: "connect",
+            handoffValues: [destination.path],
+            socketValues: ["/private/tmp/peekaboo-handoff.sock"],
+            flags: ["foreground"]
+        )
+        try command.validateBeforeRuntime()
+        try Data("occupied".utf8).write(to: destination)
+        let runtime = CommandRuntime(
+            configuration: command.runtimeOptions.makeConfiguration(),
+            services: Self.services(browser: provider),
+            interactionMutationTracker: InteractionMutationTracker(desktopMutationWatermarkStore: store)
+        )
+
+        await #expect(throws: ExitCode.self) {
+            try await command.run(using: runtime)
+        }
+
+        #expect(provider.disconnectResultCount == 1)
+        #expect(provider.competingAcquisition == .busy(.draining))
+        let afterwards = try await store.acquireDesktopLock(session: competitor, ttlSeconds: 60)
+        guard case .granted = afterwards else {
+            Issue.record("Expected the desktop to be free after the rollback, got \(afterwards)")
+            return
+        }
+    }
+
+    @Test(Self.cleanMetadataFixture)
+    @MainActor
     func `store atomically publishes and stably reloads canonical mode 0600 bytes`() async throws {
         let fixture = try await Self.canonicalHandoffData()
         let directory = try Self.privateDirectory()
@@ -1121,6 +1162,9 @@ private final class HandoffToolFixtureBrowser: BrowserMCPConnectionHandoffProvid
 BrowserMCPScopedSessionOpening, BrowserMCPScopedSessionEnding, @unchecked Sendable {
     private(set) var handoffConnectCount = 0
     private(set) var disconnectResultCount = 0
+    /// Another session that asks for the lock while this provider is being disconnected.
+    var competitor: (store: DesktopMutationWatermarkStore, session: DesktopLockSession)?
+    private(set) var competingAcquisition: DesktopLockAcquisition?
     private let handoffPayload: Data
     private var handoffData: Data?
     private(set) var openedReceiptData: Data?
@@ -1199,6 +1243,12 @@ BrowserMCPScopedSessionOpening, BrowserMCPScopedSessionEnding, @unchecked Sendab
     func disconnect() async {}
 
     func disconnectWithResult() async throws -> BrowserMCPStatus {
+        if let competitor {
+            self.competingAcquisition = try await competitor.store.acquireDesktopLock(
+                session: competitor.session,
+                ttlSeconds: 60
+            )
+        }
         self.disconnectResultCount += 1
         self.handoffData = nil
         return BrowserMCPStatus(isConnected: false, toolCount: 0, detectedBrowsers: [])
