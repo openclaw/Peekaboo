@@ -186,7 +186,8 @@ those app-only services are injected separately; moving them into the embedded r
 
 ## Desktop lock admission
 
-A host that coordinates the default per-user directory advertises the `desktopLockAdmission` capability and applies the [timed desktop lock](MCP.md#timed-desktop-lock) to every request that changes the desktop.
+A host that coordinates the default per-user directory advertises the `desktopLockAdmission` capability and applies the [timed desktop lock](MCP.md#timed-desktop-lock) to every request that changes the desktop, and to an explicit `browserDisconnect` of its shared browser connection.
+That disconnect changes no desktop state: the host refuses it past another session's lock, holds back a grant while it runs, and publishes no snapshot boundary.
 The host owns no lock itself.
 It identifies each caller by the process generation in the connection's kernel audit token, never by request fields, and refuses a peer without one while any lock is live.
 It observes the lock when the request arrives, before any lane wait, and rechecks it in the same step that records the mutation.
@@ -198,7 +199,8 @@ Every other request, including a new hold, is an ordinary mutation.
 
 A client offers `desktop_lock` over a Bridge only to a host with this capability.
 A host without it ignores the lock.
-MCP servers, `peekaboo agent`, `peekaboo browser`, and a few standalone commands still check it in the client.
+MCP servers, `peekaboo agent`, `peekaboo browser` except `browser disconnect`, and a few standalone commands still check it in the client.
+While such a host runs an MCP or Agent observation with `web_focus`, the client keeps every session from being granted the lock.
 Most standalone commands do not, so such a host performs their changes during a live lock; [MCP.md](MCP.md#timed-desktop-lock) lists both groups.
 The Agent child launched by `bridge agent-trace` is its own session and does not inherit the requesting process's identity.
 

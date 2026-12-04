@@ -109,6 +109,7 @@ While one session holds the lock:
 
 - Observation keeps working for every session.
 - Another session's call that would change UI, focus, clipboard, browser, or shell state is refused before dispatch with `error_code: "DESKTOP_LOCK_REFUSAL"`, `desktop_lock.state: "held_by_other"`, and a retry-safe refusal outcome.
+  So is a browser read that would first have to start a browser connection; reads served by a live connection are not.
 - A call is admitted against the lock observed when it arrived.
   A lock granted after that, even to the same session, refuses the call with state `lease_changed`, so send actions after the `acquire` response instead of alongside it.
 - A change admitted before a grant finishes first.
@@ -136,8 +137,10 @@ It is not a security boundary: every session offered the tool, including a backg
 Older Peekaboo binaries, manual input, KVM devices, other automation tools, the Peekaboo.app built-in agent, and applications that drive automation services without a mutation coordinator are not blocked.
 Standalone `peekaboo` commands and `peekaboo agent` runs are separate sessions.
 Run locally, or through a Bridge host with `desktopLockAdmission`, their changes are refused while another session holds the lock.
-A Bridge host without that capability checks nothing, so through it only calls that check the lock in the client are refused: MCP servers, `peekaboo agent`, `peekaboo browser`, `space switch`, `space move-window`, `clipboard set`, `clipboard clear`, `clipboard restore`, `capture action`, and `dialog file`.
-Other standalone commands change the desktop through such a host during a live lock: `click`, `type`, `press`, `paste`, `scroll`, `drag`, `move`, `set-value`, `select-text`, `action`, `app launch|relaunch|quit|hide|unhide|switch|focus`, `window focus|close|minimize|restore|maximize|move|resize|set-bounds`, `menu click`, `menu list --foreground`, `menubar click`, `dialog click|dismiss|input`, `dock launch|right-click|hide|show`, `capture live` with window focus, `see --web-focus`, `see --menubar`, and `permissions request`.
+Through such a host, `peekaboo browser disconnect`, which ends the connection every session of the host shares, is refused too; ending a scoped browser session and the host's own cleanup are not.
+A Bridge host without that capability checks nothing, so through it only calls that check the lock in the client are refused: MCP servers, `peekaboo agent`, `peekaboo browser` except `browser disconnect`, `space switch`, `space move-window`, `clipboard set`, `clipboard clear`, `clipboard restore`, a `paste` that writes a temporary clipboard, `capture action`, and `dialog file`.
+An MCP or `agent` observation with `web_focus` through such a host keeps every session from being granted the lock until the host replies.
+Other standalone commands change the desktop through such a host during a live lock: `click`, `type`, `press`, `paste` of the current clipboard or of plain text to a background target, `scroll`, `drag`, `move`, `set-value`, `select-text`, `action`, `app launch|relaunch|quit|hide|unhide|switch|focus`, `window focus|close|minimize|restore|maximize|move|resize|set-bounds`, `menu click`, `menu list --foreground`, `menubar click`, `dialog click|dismiss|input`, `dock launch|right-click|hide|show`, `capture live` with window focus, `see --web-focus`, `see --menubar`, and `permissions request`.
 The `agent` tool inside the owning server acts under its owner's lock and cannot administer it.
 
 ## Analyzing existing image files
