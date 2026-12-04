@@ -2,7 +2,7 @@ import { createServer } from 'node:http';
 import { createHash } from 'node:crypto';
 
 // Minimal, synthetic CDP peer: never launches or discovers a real browser.
-export async function devtoolsFixture({ refuse = false, redirectURL } = {}) {
+export async function devtoolsFixture({ refuse = false, reset = false, redirectURL } = {}) {
   const sockets = new Set();
   const commands = [];
   let attaches = 0;
@@ -16,6 +16,10 @@ export async function devtoolsFixture({ refuse = false, redirectURL } = {}) {
     sockets.add(socket);
     socket.on('close', () => sockets.delete(socket));
     socket.on('error', () => {});
+    if (reset) {
+      socket.destroy();
+      return;
+    }
     if (redirectURL) {
       socket.end('HTTP/1.1 302 Found\r\nLocation: ' + redirectURL + '\r\nContent-Length: 0\r\n\r\n');
       return;

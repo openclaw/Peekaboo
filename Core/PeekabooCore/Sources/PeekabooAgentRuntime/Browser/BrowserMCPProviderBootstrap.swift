@@ -20,7 +20,7 @@ enum BrowserMCPProviderBootstrap {
     }
     if (!root) throw new Error('Peekaboo: pinned Chrome DevTools MCP package missing');
     const metadata = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
-    if (metadata.name !== 'chrome-devtools-mcp' || metadata.version !== '1.13.0') {
+    if (metadata.name !== 'chrome-devtools-mcp' || metadata.version !== '1.15.0') {
       throw new Error('Peekaboo: unexpected Chrome DevTools MCP package');
     }
     // Ambient provider configuration must never change the owner's audited options or filesystem boundary.
@@ -29,33 +29,42 @@ enum BrowserMCPProviderBootstrap {
     const entry = join(modules, 'bin/chrome-devtools-mcp.js');
     const target = pathToFileURL(join(modules, 'ToolHandler.js')).href;
     const browserTarget = pathToFileURL(join(modules, 'BrowserManager.js')).href;
-    const transportTarget = pathToFileURL(join(modules, 'third_party/index.js')).href;
+    const dependenciesTarget = pathToFileURL(join(modules, 'third_party/index.js')).href;
+    const transportTarget = pathToFileURL(join(modules, 'third_party/browser.js')).href;
     const loader = `
       import {createHash} from 'node:crypto';
-      let target, browserTarget, transportTarget;
-      export function initialize(data) { ({target, browserTarget, transportTarget} = data); }
+      let target, browserTarget, dependenciesTarget, transportTarget;
+      export function initialize(data) { ({target, browserTarget, dependenciesTarget, transportTarget} = data); }
       function replaceOnce(source, before, after) {
         if (source.split(before).length !== 2) throw new Error('Peekaboo: audited provider patch target changed');
         return source.replace(before, after);
       }
       export async function load(url, context, nextLoad) {
         const result = await nextLoad(url, context);
+        if (url === dependenciesTarget) {
+          const source = Buffer.from(result.source);
+          if (createHash('sha256').update(source).digest('hex') !==
+              'd701e58ca421bfdcc219fbd3e5e27af8a6fe533cba81858c1595f03fcc7c2062') {
+            throw new Error('Peekaboo: unaudited Chrome DevTools MCP dependencies');
+          }
+          return result;
+        }
         if (url === transportTarget) {
           const source = Buffer.from(result.source);
           if (createHash('sha256').update(source).digest('hex') !==
-              'cc8c7a4ae5436cd0a4199e00f22527e6ff012397090e3122f429c9e1613477b4') {
-            throw new Error('Peekaboo: unaudited Chrome DevTools MCP dependencies');
+              '348c001337b4c3d5baa8de48f2124df1d7a06fc896e2eb3af914570e1c01ea06') {
+            throw new Error('Peekaboo: unaudited Chrome DevTools MCP browser dependencies');
           }
           let patched = replaceOnce(source.toString('utf8'),
-            'const ws2 = new wrapper_default(url2, [], {\\n            followRedirects: true,',
-            'const ws2 = new wrapper_default(url2, [], {\\n            followRedirects: false,');
-          patched = replaceOnce(patched, 'handshakeTimeout: options.handshakeTimeout,', 'handshakeTimeout: 60000,');
+            'let a=new dQ(e,[],{followRedirects:!0,',
+            'let a=new dQ(e,[],{followRedirects:!1,');
+          patched = replaceOnce(patched, 'handshakeTimeout:o.handshakeTimeout,', 'handshakeTimeout:60000,');
           return {...result, source: patched};
         }
         if (url === browserTarget) {
           const source = Buffer.from(result.source);
           if (createHash('sha256').update(source).digest('hex') !==
-              '0bab07f29d0ac272c7ae0994b331863119470c4d58b24d36d50397fc1de07709') {
+              '8667fa36062c40feac71c7e9db1c3969ee8f56dd159a3e7040c5d3a44c8aa8b0') {
             throw new Error('Peekaboo: unaudited Chrome DevTools MCP browser transport');
           }
           const before = 'const connectOptions = {';
@@ -63,14 +72,15 @@ enum BrowserMCPProviderBootstrap {
             "'Peekaboo: Chrome connection was already attempted; reconnect explicitly');\\n" +
             'this.#peekabooConnectionAttempted = true;\\n' +
             before;
-          const patched = replaceOnce(source.toString('utf8'),
+          let patched = replaceOnce(source.toString('utf8'),
             '\\n    #browser;\\n', '\\n    #browser;\\n    #peekabooConnectionAttempted = false;\\n');
+          patched = replaceOnce(patched, 'const CONNECT_RETRY_ATTEMPTS = 3;', 'const CONNECT_RETRY_ATTEMPTS = 1;');
           return {...result, source: replaceOnce(patched, before, after)};
         }
         if (url !== target) return result;
         const source = Buffer.from(result.source);
         if (createHash('sha256').update(source).digest('hex') !==
-            '0950de43850c6645815bdb5be99b560e1584cf8f6040694233678dfdca8f1dfa') {
+            'fe299a8c2b33b4870f27298509b44e711a0a42ccfa38e69731e1983ef415c128') {
           throw new Error('Peekaboo: unaudited Chrome DevTools MCP ToolHandler');
         }
         const before = 'const devToolsData = await context.getDevToolsData(page);\\n' +
@@ -80,10 +90,13 @@ enum BrowserMCPProviderBootstrap {
         return {...result, source: replaceOnce(source.toString('utf8'), before, after)};
       }
     `;
-    register('data:text/javascript,' + encodeURIComponent(loader), {data: {target, browserTarget, transportTarget}});
+    register('data:text/javascript,' + encodeURIComponent(loader), {
+      data: {target, browserTarget, dependenciesTarget, transportTarget},
+    });
     // Fail before starting the server (and before any browser connection) if the patch cannot load.
     await import(target);
     await import(browserTarget);
+    await import(transportTarget);
     const {McpServer} = await import(pathToFileURL(join(modules, 'index.js')).href);
     const createServer = McpServer.from;
     McpServer.from = async function(config, options) {

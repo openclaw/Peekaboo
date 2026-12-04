@@ -38,6 +38,9 @@ struct NativeWindowFocusProofTests {
             allowlistedTeams: [],
             allowlistedBundles: [],
             allowedOperations: [.focusWindow],
+            permissionStatusEvaluator: { _ in
+                PermissionsStatus(screenRecording: false, accessibility: true, postEvent: false)
+            },
             windowOwnerProcessIdentifierProvider: { _ in 420 },
             windowBoundsProvider: { _ in NativeFocusProofWindows.bounds },
             processStartIdentityProvider: { _ in 9001 })
