@@ -11,6 +11,7 @@
 - Draw `capture live` and `capture action` `--highlight-changes` boxes on saved PNG frames again: frames with straight alpha or no alpha no longer come out unannotated, boxes now sit over the region that changed instead of the vertically mirrored one, and a failed annotation reports an error instead of silently saving an unmarked frame. Thanks @ferdy252! #1199.
 - Stop `dialog file` from reporting a save as verified when it found only the untouched file that already existed at the target path; saving over an existing file now waits for the confirmed Replace and verifies the rewritten file. Thanks @ferdy252! #1200.
 - Re-minimize a formerly minimized window when `window close --foreground` fails after restoring it, instead of leaving it on screen; a window whose close raised a save prompt stays visible so you can answer it, and any cleanup failure is reported alongside the close error. Thanks @ferdy252! #1201.
+- Pick up Tachikoma's realtime wire-format fixes: preserve outgoing event fields, beta session notifications and controls, response usage/status, and function-call identifiers. Thanks @SebTardif! [Tachikoma#128](https://github.com/openclaw/Tachikoma/pull/128).
 
 ## 4.9.10 - 2026-11-20
 
