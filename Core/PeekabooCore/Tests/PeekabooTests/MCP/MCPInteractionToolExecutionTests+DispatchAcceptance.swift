@@ -153,6 +153,46 @@ extension MCPToolExecutionTests {
         #expect(automation.clickCalls.count == 1)
     }
 
+    /// The response text is rendered after dispatch, so a coordinate `Int` cannot hold must not trap there.
+    /// The scripted host only records the point; nothing reaches a desktop.
+    @MainActor
+    @Test(arguments: [
+        ("40.9,-0.5", "(40, 0)"),
+        ("-40.9,12", "(-40, 12)"),
+        ("9223372036854774784,-9223372036854775808", "(9223372036854774784, -9223372036854775808)"),
+        ("9223372036854775808,-9223372036854777856", "(9.223372036854776e+18, -9.223372036854778e+18)"),
+        ("1e20,-1e308", "(1e+20, -1e+308)"),
+    ])
+    func `Opted in foreground click renders coordinates without trapping`(
+        coords: String,
+        rendered: String) async throws
+    {
+        let automation = OutcomeMockAutomationService(
+            accessibilityGranted: true,
+            outcome: .dispatchedUnverified(
+                delivery: .init(mechanism: .globalEvents, mode: .foreground),
+                evidence: .deliveryAccepted))
+        let context = await MCPToolTestHelpers.makeContext(
+            automation: automation,
+            snapshotOwner: self.uiSnapshots.owner)
+        let tool = try context.catalogClickTool()
+        let click: [String: Any] = ["coords": coords, "foreground": true]
+
+        let omitted = try await tool.execute(arguments: ToolArguments(raw: click))
+        let accepted = try await tool.execute(
+            arguments: ToolArguments(raw: click.merging(["accept_dispatched": true]) { $1 }))
+
+        #expect(omitted.isError)
+        #expect(Self.text(of: omitted).contains("Click did not return a confirmed outcome."))
+        #expect(!accepted.isError)
+        #expect(Self.text(of: accepted).contains(" at \(rendered) in "))
+        #expect(Self.wireReceipt(accepted) == Self.wireReceipt(omitted))
+        #expect(Self.wireReceipt(accepted)["state"] == .string("dispatched_unverified"))
+        let point = coords.split(separator: ",").compactMap { Double($0) }.map(Value.double)
+        #expect(accepted.meta?.objectValue?["click_location"] == .object(["x": point[0], "y": point[1]]))
+        #expect(automation.clickCalls.count == 2)
+    }
+
     @MainActor
     @Test(arguments: ClickUnacceptedResult.allCases)
     func `Click opt in preserves every other unconfirmed result`(result: ClickUnacceptedResult) async throws {
