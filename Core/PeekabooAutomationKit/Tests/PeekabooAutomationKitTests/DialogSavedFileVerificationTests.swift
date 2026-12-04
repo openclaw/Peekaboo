@@ -271,18 +271,110 @@ struct DialogSavedFileVerificationTests {
     }
 
     @Test
+    func `expected path rejects a stale pre-existing file older than save start`() async throws {
+        let directory = try Self.temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let existingFile = directory.appendingPathComponent("report.txt")
+        try Data("stale fixture".utf8).write(to: existingFile, options: .withoutOverwriting)
+        let startedAt = Date()
+        try FileManager.default.setAttributes(
+            [.modificationDate: startedAt.addingTimeInterval(-60)],
+            ofItemAtPath: existingFile.path)
+        let fixture = SavedFileVerificationFixture()
+        let request = try fixture.request(
+            expectedPath: existingFile.path,
+            expectedBaseName: "report",
+            startedAt: startedAt,
+            timeout: 0.2)
+
+        do {
+            _ = try await fixture.service().verifySavedFile(request)
+            Issue.record("Expected stale pre-existing expected_path to fail verification")
+        } catch let error as DialogError {
+            guard case let .fileVerificationFailed(expectedPath) = error else { throw error }
+            #expect(expectedPath == existingFile.path)
+        }
+    }
+
+    @Test
+    func `pre-save snapshot rejects untouched recent file across expected path and directory scan`() async throws {
+        let directory = try Self.temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let existingFile = directory.appendingPathComponent("report.txt")
+        try Data("prior content".utf8).write(to: existingFile, options: .withoutOverwriting)
+        let priorSnapshot = try #require(DialogService.PreSaveFileSnapshot.capture(atPath: existingFile.path))
+        let startedAt = Date()
+        let fixture = SavedFileVerificationFixture(parentDocument: existingFile.absoluteString)
+        let request = try fixture.request(
+            expectedPath: existingFile.path,
+            expectedBaseName: "report",
+            startedAt: startedAt,
+            timeout: 0.2,
+            priorExpectedFile: priorSnapshot)
+
+        do {
+            _ = try await fixture.service().verifySavedFile(request)
+            Issue.record("Expected untouched pre-existing file within grace window to fail verification")
+        } catch let error as DialogError {
+            guard case let .fileVerificationFailed(expectedPath) = error else { throw error }
+            #expect(expectedPath == existingFile.path)
+        }
+
+        // Overwrite the file atomically (simulating Replace confirmation) and re-verify.
+        try Data("replacement content".utf8).write(to: existingFile, options: .atomic)
+        let verified = try await fixture.service().verifySavedFile(request)
+        #expect(URL(fileURLWithPath: verified.path).resolvingSymlinksInPath() == existingFile.resolvingSymlinksInPath())
+    }
+
+    @Test
+    func `replacement that keeps the old modification time verifies against the pre-save snapshot`() async throws {
+        let directory = try Self.temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let existingFile = directory.appendingPathComponent("report.txt")
+        try Data("prior content".utf8).write(to: existingFile, options: .withoutOverwriting)
+        let oldModificationDate = Date().addingTimeInterval(-60)
+        try FileManager.default.setAttributes(
+            [.modificationDate: oldModificationDate],
+            ofItemAtPath: existingFile.path)
+        let priorSnapshot = try #require(DialogService.PreSaveFileSnapshot.capture(atPath: existingFile.path))
+        let startedAt = Date()
+
+        // Replace confirmed: the writer swaps in a new file but restores the original modification time.
+        try Data("replacement content".utf8).write(to: existingFile, options: .atomic)
+        try FileManager.default.setAttributes(
+            [.modificationDate: oldModificationDate],
+            ofItemAtPath: existingFile.path)
+        let fixture = SavedFileVerificationFixture()
+        let request = try fixture.request(
+            expectedPath: existingFile.path,
+            expectedBaseName: "report",
+            startedAt: startedAt,
+            timeout: 0.5,
+            priorExpectedFile: priorSnapshot)
+
+        let verified = try await fixture.service().verifySavedFile(request)
+        #expect(verified.foundVia == "expected_path")
+    }
+
+    @Test
     func `overwrite retry preserves the original parent and save start`() throws {
+        let directory = try Self.temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let existingFile = directory.appendingPathComponent("report.txt")
+        try Data("prior".utf8).write(to: existingFile, options: .withoutOverwriting)
+        let priorSnapshot = try #require(DialogService.PreSaveFileSnapshot.capture(atPath: existingFile.path))
         let fixture = SavedFileVerificationFixture(parentDocument: "/prior/report.txt")
         let startedAt = Date(timeIntervalSince1970: 1234)
         let request = try DialogService.SavedFileVerificationRequest(
             appName: "Editor",
             priorDocumentPath: "/prior/report.txt",
-            expectedPath: "/owned/report.txt",
+            expectedPath: existingFile.path,
             expectedBaseName: "report",
             startedAt: startedAt,
             timeout: 5,
             retainedTarget: fixture.target(),
-            retainedParentWindow: fixture.parent)
+            retainedParentWindow: fixture.parent,
+            priorExpectedFile: priorSnapshot)
         let refreshedTarget = try UIAutomationTarget.ExactWindow(
             identity: request.retainedTarget.identity.withMinimizedState(true),
             bounds: request.retainedTarget.bounds)
@@ -297,6 +389,7 @@ struct DialogSavedFileVerificationTests {
         #expect(retry.timeout == request.timeout)
         #expect(retry.retainedTarget.identity == refreshedTarget.identity)
         #expect(retry.retainedTarget.bounds == refreshedTarget.bounds)
+        #expect(retry.priorExpectedFile == priorSnapshot)
         let retainedParent = try #require(retry.retainedParentWindow)
         #expect(DialogService.sameElement(retainedParent, fixture.parent))
     }
@@ -529,7 +622,9 @@ private final class SavedFileVerificationFixture {
         expectedPath: String? = nil,
         expectedBaseName: String? = "report",
         startedAt: Date = Date(),
-        timeout: TimeInterval = 1) throws -> DialogService.SavedFileVerificationRequest
+        timeout: TimeInterval = 1,
+        priorExpectedFile: DialogService.PreSaveFileSnapshot? = nil) throws
+        -> DialogService.SavedFileVerificationRequest
     {
         try DialogService.SavedFileVerificationRequest(
             appName: nil,
@@ -539,7 +634,8 @@ private final class SavedFileVerificationFixture {
             startedAt: startedAt,
             timeout: timeout,
             retainedTarget: self.target(),
-            retainedParentWindow: self.parent)
+            retainedParentWindow: self.parent,
+            priorExpectedFile: priorExpectedFile)
     }
 
     func refreshedParent(document: String) -> Element {

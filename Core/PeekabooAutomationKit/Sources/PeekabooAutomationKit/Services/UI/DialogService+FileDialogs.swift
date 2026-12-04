@@ -156,6 +156,8 @@ extension DialogService {
                 details["found_via"] = resolution.foundVia
 
                 let resolvedActionButton = self.fileDialogActionButton(options.actionButton)
+                let expectedPath = self.expectedSavedPath(path: options.path, filename: options.filename)
+                let priorExpectedFile = expectedPath.flatMap(PreSaveFileSnapshot.capture(atPath:))
                 let clickResult = try await self.confirmFileDialog(
                     in: dialog,
                     buttonText: resolvedActionButton,
@@ -171,7 +173,6 @@ extension DialogService {
 
                 let clickedTitle = clickResult.details["button"] ?? resolvedActionButton
                 if self.isSaveLikeAction(clickedTitle) {
-                    let expectedPath = self.expectedSavedPath(path: options.path, filename: options.filename)
                     let expectedBaseName = self.expectedSavedBaseName(
                         filename: options.filename,
                         expectedPath: expectedPath)
@@ -184,7 +185,8 @@ extension DialogService {
                             startedAt: saveStartTime,
                             timeout: 5.0,
                             retainedTarget: retainedTarget,
-                            retainedParentWindow: execution?.window),
+                            retainedParentWindow: execution?.window,
+                            priorExpectedFile: priorExpectedFile),
                         actionSequence: &actionSequence)
                     retainedTarget = completed.target
                     failureTarget = retainedTarget
