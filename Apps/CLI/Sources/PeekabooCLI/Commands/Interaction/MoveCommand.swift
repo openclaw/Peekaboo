@@ -87,12 +87,14 @@ struct MoveCommand: ActionOutputFormattable, ErrorHandlingCommand, OutputFormatt
         self.runtime = runtime
         let startTime = Date()
         self.logger.setJsonOutputMode(self.jsonOutput)
+        let focusSequence = CommandActionSequenceAccumulator()
 
         do {
             try self.validate()
             let targetResolution = try await self.resolveTarget()
             let resolvedTarget = targetResolution.target
             let focusResult = targetResolution.focusResult
+            try focusSequence.record(focusResult, operation: "Cursor move setup focus")
             let targetLocation = resolvedTarget.location
             let targetDescription = resolvedTarget.description
 
@@ -173,7 +175,11 @@ struct MoveCommand: ActionOutputFormattable, ErrorHandlingCommand, OutputFormatt
             }
 
         } catch {
-            self.handleError(error)
+            self.handleError(focusSequence.preservingSetupBeforeRefusal(
+                error,
+                fallbackRoute: commandActionRoute(for: self.services),
+                action: "Cursor move"
+            ))
             throw ExitCode.failure
         }
     }

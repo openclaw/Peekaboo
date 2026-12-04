@@ -93,6 +93,7 @@ struct ClickCommand: ActionOutputFormattable, ErrorHandlingCommand, OutputFormat
         self.runtime = runtime
         self.logger.setJsonOutputMode(self.jsonOutput)
         let startTime = Date()
+        let focusSequence = CommandActionSequenceAccumulator()
 
         do {
             try validate()
@@ -133,7 +134,7 @@ struct ClickCommand: ActionOutputFormattable, ErrorHandlingCommand, OutputFormat
                 coordinateResolution = resolvedCoordinates
                 clickTarget = .coordinates(resolvedCoordinates.screenPoint)
                 waitResult = WaitForElementResult(found: true, element: nil, waitTime: 0)
-                try await self.focusAndVerifyCoordinateClick(resolvedCoordinates)
+                try await self.focusAndVerifyCoordinateClick(resolvedCoordinates, recording: focusSequence)
 
             } else {
                 // `click` keeps using the latest observation for element lookup even when
@@ -152,7 +153,10 @@ struct ClickCommand: ActionOutputFormattable, ErrorHandlingCommand, OutputFormat
                     self.resolvedRuntime.beginInteractionMutation()
                 }
                 if !self.usesModifierClick {
-                    try await self.focusApplicationIfNeeded(snapshotId: observation.focusSnapshotId(for: self.target))
+                    try await self.focusApplicationIfNeeded(
+                        snapshotId: observation.focusSnapshotId(for: self.target),
+                        recording: focusSequence
+                    )
                 }
 
                 // Use whichever element ID parameter was provided
@@ -256,7 +260,7 @@ struct ClickCommand: ActionOutputFormattable, ErrorHandlingCommand, OutputFormat
             ))
 
         } catch {
-            handleError(error)
+            handleError(self.preservingSetupFocus(error, in: focusSequence))
             throw ExitCode.failure
         }
     }
@@ -796,14 +800,18 @@ struct ClickCommand: ActionOutputFormattable, ErrorHandlingCommand, OutputFormat
         }
     }
 
-    private func focusAndVerifyCoordinateClick(_ resolution: InteractionCoordinateResolution) async throws {
+    private func focusAndVerifyCoordinateClick(
+        _ resolution: InteractionCoordinateResolution,
+        recording focusSequence: CommandActionSequenceAccumulator
+    ) async throws {
         guard !self.usesModifierClick else { return }
         if !self.usesBackgroundDelivery {
             self.resolvedRuntime.beginInteractionMutation()
         }
         try await self.focusApplicationIfNeeded(
             snapshotId: nil,
-            coordinateResolution: resolution
+            coordinateResolution: resolution,
+            recording: focusSequence
         )
         if !self.usesBackgroundDelivery {
             try await self.verifyFocusForCoordinateClick(coordinateResolution: resolution)
@@ -812,7 +820,8 @@ struct ClickCommand: ActionOutputFormattable, ErrorHandlingCommand, OutputFormat
 
     private func focusApplicationIfNeeded(
         snapshotId: String?,
-        coordinateResolution: InteractionCoordinateResolution? = nil
+        coordinateResolution: InteractionCoordinateResolution? = nil,
+        recording focusSequence: CommandActionSequenceAccumulator
     ) async throws {
         if self.usesBackgroundDelivery {
             try self.validateBackgroundClickOptions()
@@ -828,26 +837,56 @@ struct ClickCommand: ActionOutputFormattable, ErrorHandlingCommand, OutputFormat
         }
 
         if let targetWindowID = coordinateResolution?.targetWindowID {
-            try await ensureFocused(
+            let focusResult = try await ensureFocused(
                 windowID: CGWindowID(targetWindowID),
                 applicationName: coordinateResolution?.targetApplicationIdentifier,
                 windowTitle: coordinateResolution?.targetWindowTitle,
                 options: self.focusOptions,
                 services: self.services
             )
+            try self.recordSetupFocus(focusResult, in: focusSequence)
             try await Task.sleep(nanoseconds: 100_000_000)
             return
         }
 
-        try await ensureFocused(
+        let focusResult = try await ensureFocused(
             snapshotId: snapshotId,
             target: self.target,
             options: self.focusOptions,
             services: self.services
         )
+        try self.recordSetupFocus(focusResult, in: focusSequence)
 
         // Brief delay to ensure focus is complete before interacting
         try await Task.sleep(nanoseconds: 100_000_000)
+    }
+
+    private func recordSetupFocus(
+        _ focusResult: UIAutomationActionResult<Void>,
+        in focusSequence: CommandActionSequenceAccumulator
+    ) throws {
+        try focusSequence.record(
+            focusResult,
+            operation: "Click setup focus",
+            receiptlessStep: self.target.hasAnyTarget
+                ? .dispatched(
+                    route: commandActionRoute(for: self.services),
+                    delivery: .init(mechanism: .accessibilityAction, mode: .foreground),
+                    unitCount: .one
+                )
+                : nil
+        )
+    }
+
+    private func preservingSetupFocus(
+        _ error: any Error,
+        in focusSequence: CommandActionSequenceAccumulator
+    ) -> any Error {
+        focusSequence.preservingSetupBeforeRefusal(
+            error,
+            fallbackRoute: commandActionRoute(for: self.services),
+            action: "Click"
+        )
     }
 
     private func validateBackgroundClickOptions() throws {

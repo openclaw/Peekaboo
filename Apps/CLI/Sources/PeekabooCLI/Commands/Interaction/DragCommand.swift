@@ -45,6 +45,7 @@ struct DragCommand: ActionOutputFormattable, ErrorHandlingCommand, OutputFormatt
         self.runtime = runtime
         self.logger.setJsonOutputMode(self.jsonOutput)
         let startTime = Date()
+        let focusSequence = CommandActionSequenceAccumulator()
 
         do {
             try self.validateInputs()
@@ -78,6 +79,7 @@ struct DragCommand: ActionOutputFormattable, ErrorHandlingCommand, OutputFormatt
 
             self.resolvedRuntime.beginInteractionMutation()
             let focusResult = try await self.setupFocus(observation: observation)
+            try focusSequence.record(focusResult, operation: "Drag setup focus")
 
             let startResolution = try await self.resolvePoint(
                 elementId: fromInput.element,
@@ -193,7 +195,11 @@ struct DragCommand: ActionOutputFormattable, ErrorHandlingCommand, OutputFormatt
                 }
             }
         } catch {
-            self.handleError(error)
+            self.handleError(focusSequence.preservingSetupBeforeRefusal(
+                error,
+                fallbackRoute: commandActionRoute(for: self.services),
+                action: "Drag"
+            ))
             throw ExitCode.failure
         }
     }

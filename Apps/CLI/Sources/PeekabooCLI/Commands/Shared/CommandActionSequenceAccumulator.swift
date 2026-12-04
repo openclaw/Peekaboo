@@ -140,6 +140,22 @@ final class CommandActionSequenceAccumulator {
         )
     }
 
+    /// A refusal that reports nothing dispatched speaks only for its own request, such as one a Bridge host admits
+    /// separately from this command's setup. Combine it with the setup already performed; other errors are unchanged.
+    func preservingSetupBeforeRefusal(
+        _ error: any Error,
+        fallbackRoute: DesktopActionOutcome.Route,
+        action: String
+    ) -> any Error {
+        guard let refusal = error as? DesktopActionFailure, refusal.outcome.dispatchState == .none else { return error }
+        return self.preservingFailure(
+            refusal,
+            fallbackRoute: fallbackRoute,
+            message: "\(action) was refused after its setup focus had already run.",
+            hint: "Observe the target before deciding whether to retry."
+        )
+    }
+
     func result<Payload: Sendable>(payload: Payload) -> UIAutomationActionResult<Payload> {
         UIAutomationActionResult(
             payload: payload,
