@@ -851,7 +851,9 @@ public final class PeekabooBridgeServer {
     {
         let request = plan.request
         guard plan.result.completion.mutatesDesktop else {
-            return try await self.handleAuthorized(request, peer: peer, permissions: permissions)
+            return try await self.withNonMutatingRequestAdmission(admission) {
+                try await self.handleAuthorized(request, peer: peer, permissions: permissions)
+            }
         }
 
         guard let desktopMutationWatermarkStore else {

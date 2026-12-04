@@ -289,7 +289,8 @@ extension PeekabooBridgeClient {
     }
 
     public func browserDisconnect() async throws {
-        try await self.sendExpectOK(.browserDisconnect)
+        // A host can refuse this before disconnecting, so surface its canonical refusal rather than the envelope.
+        _ = try await self.sendExpectOKCarryingActionOutcome(.browserDisconnect)
     }
 
     public func browserExecute(_ request: PeekabooBridgeBrowserExecuteRequest) async throws

@@ -1,5 +1,6 @@
 import Commander
 import Foundation
+import PeekabooAutomationKit
 import PeekabooCore
 import PeekabooFoundation
 import TachikomaMCP
@@ -136,6 +137,8 @@ InjectedRuntimeBackedCommand {
                 capturePreflightRefusal: runtime.toolCapturePreflightRefusal
             )
             let tool = BrowserTool(context: context, instructionAudience: .commandLine)
+            let rollbackBarrier = try await self.admitHandoffRollback(using: runtime)
+            defer { self.endHandoffRollback(rollbackBarrier, using: runtime) }
             let response = try await context.execute(
                 tool: tool,
                 arguments: ToolArguments(raw: arguments)
@@ -181,6 +184,29 @@ InjectedRuntimeBackedCommand {
         } catch {
             self.handleError(error)
             throw ExitCode(1)
+        }
+    }
+
+    /// A handoff connect that cannot be published is rolled back through the explicit disconnect a desktop lock can
+    /// refuse. Take the caller's barrier from before the connect, so no grant lands between the two.
+    private func admitHandoffRollback(using runtime: CommandRuntime) async throws -> UUID? {
+        guard self.handoffFile != nil else { return nil }
+        let barrier = UUID()
+        do {
+            try await runtime.interactionMutationTracker.beginConcurrentDurableMutation(id: barrier)
+        } catch let error as DesktopLockError {
+            throw error.preDispatchRefusal(route: .local)
+        }
+        return barrier
+    }
+
+    /// Connecting changes no page or window, so the barrier is withdrawn without publishing a snapshot boundary.
+    private func endHandoffRollback(_ barrier: UUID?, using runtime: CommandRuntime) {
+        guard let barrier else { return }
+        do {
+            try runtime.interactionMutationTracker.cancelConcurrentDurableMutation(id: barrier)
+        } catch {
+            self.logger.error("Failed to withdraw the browser handoff barrier: \(error.localizedDescription)")
         }
     }
 
