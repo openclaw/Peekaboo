@@ -292,7 +292,7 @@ extension DesktopMutationWatermarkStore {
 
     private func writeDesktopLockReservationUnlocked(_ hold: DesktopLockDispatchHold) throws {
         let processIdentifier = getpid()
-        guard let startIdentity = self.processStartIdentityProvider(processIdentifier) else {
+        guard let startIdentity = self.processStartIdentity(of: processIdentifier) else {
             throw DesktopLockError.unavailable(reason: "this process's start identity cannot be read")
         }
         do {
@@ -332,7 +332,7 @@ extension DesktopMutationWatermarkStore {
                 found = found || FileManager.default.fileExists(atPath: url.path)
                 continue
             }
-            if self.processStartIdentityProvider(record.ownerProcessIdentifier) == record.ownerProcessStartIdentity {
+            if self.processStartIdentity(of: record.ownerProcessIdentifier) == record.ownerProcessStartIdentity {
                 found = true
             } else {
                 try? FileManager.default.removeItem(at: url)

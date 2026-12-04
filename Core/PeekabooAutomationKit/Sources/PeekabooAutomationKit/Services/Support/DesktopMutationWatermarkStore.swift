@@ -150,6 +150,11 @@ public final class DesktopMutationWatermarkStore: @unchecked Sendable {
         self.pendingRecordRemover = pendingRecordRemover
     }
 
+    /// The start identity of a running process as a new record would carry it, or `nil` if it cannot be read.
+    func processStartIdentity(of processIdentifier: pid_t) -> UInt64? {
+        self.processStartIdentityProvider(processIdentifier)
+    }
+
     /// Keeps one caller-owned pre-dispatch barrier visible to every other task and process while
     /// allowing that caller to resolve the snapshot it is about to act on.
     public static func withPendingMutationVisible<T>(
