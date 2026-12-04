@@ -598,6 +598,30 @@ struct DesktopOperationLaneCoordinatorTests {
             })
     }
 
+    @Test
+    func `Operation preserves inferred MainActor isolation across suspension`() async throws {
+        let root = Self.temporaryDirectory(named: "actor-isolation")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let coordinator = DesktopOperationLaneCoordinator(coordinationRootURL: root)
+        try await Task.detached {
+            try await Self.runLaneFromMainActor(coordinator: coordinator)
+        }.value
+    }
+
+    /// The unannotated closure below inherits MainActor isolation by inference, mirroring
+    /// production callers such as DesktopOperationExecutor. An explicit @MainActor
+    /// annotation would add a thunk that can hide the inference bug, so it is avoided here.
+    /// MainActor work runs on the main thread; checking that records a test failure instead of
+    /// trapping like `MainActor.assertIsolated()`, which would take down the whole test process.
+    @MainActor
+    static func runLaneFromMainActor(coordinator: DesktopOperationLaneCoordinator) async throws {
+        try await coordinator.run(scope: .global, access: .write) {
+            #expect(pthread_main_np() != 0, "lane operation started off the MainActor")
+            try await Task.sleep(for: .milliseconds(10))
+            #expect(pthread_main_np() != 0, "lane operation resumed off the MainActor after suspension")
+        }
+    }
+
     static func window(
         windowID: Int,
         process: ApplicationProcessIdentity = .init(processIdentifier: 600, processStartIdentity: 10),

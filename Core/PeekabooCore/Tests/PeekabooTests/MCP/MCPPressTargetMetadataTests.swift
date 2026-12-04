@@ -46,25 +46,105 @@ struct MCPPressTargetMetadataTests {
         }
     }
 
-    @Test
-    func `unverified press stays an error with one leaf receipt and no replay`() async throws {
+    @Test(arguments: [nil, false] as [Bool?])
+    func `unverified press stays an error with one leaf receipt and no replay`(acceptDispatched: Bool?) async throws {
         let identity = try Self.identity()
         let automation = PressMetadataAutomation(replies: [
             .success(Self.result(identity, outcome: Self.unverified)),
             .success(Self.result(identity)),
         ])
-        let response = try await Self.execute(automation, count: 2)
+        var arguments: [String: Any] = ["keys": ["cmd+a"], "foreground": true, "count": 2, "delay": 0]
+        arguments["accept_dispatched"] = acceptDispatched
+        let context = await MCPToolTestHelpers.makeContext(automation: automation)
+        let response = try await PressTool(context: context).execute(arguments: ToolArguments(raw: arguments))
 
         #expect(response.isError)
         #expect(automation.calls == 1)
         #expect(response.meta?.objectValue?["emitted_units"] == .int(1))
         for metadata in try Self.metadata(response) {
+            #expect(metadata["total_presses"] == .int(0))
             #expect(metadata["state"] == .string("dispatched_unverified"))
             #expect(metadata["dispatched_unit_count"] == .int(1))
             #expect(metadata["retry_safe"] == .bool(false))
             #expect(metadata["target_identity"] == nil)
             #expect(try metadata["target_receipt"] == Value(identity.actionTargetReceipt))
         }
+    }
+
+    @Test
+    func `accept dispatched completes a repeated sequence and keeps the unverified outcome`() async throws {
+        let identity = try Self.identity()
+        let automation = PressMetadataAutomation(replies: [
+            .success(Self.result(identity, outcome: Self.unverified)),
+            .success(Self.result(identity)),
+            .success(Self.result(identity, outcome: Self.unverified)),
+            .success(Self.result(identity)),
+        ])
+        let context = await MCPToolTestHelpers.makeContext(automation: automation, executionPolicy: .foregroundAllowed)
+        let response = try await context.execute(
+            tool: PressTool(context: context),
+            arguments: ToolArguments(raw: [
+                "keys": ["a", "b"], "foreground": true, "count": 2, "delay": 0, "accept_dispatched": true,
+            ]))
+
+        #expect(!response.isError)
+        #expect(automation.calls == 4)
+        guard case let .text(message, _, _)? = response.content.first else {
+            Issue.record("Missing press response text")
+            return
+        }
+        #expect(message.contains("dispatched but not verified"))
+        #expect(message.contains("observe the target before retrying"))
+        for metadata in try Self.metadata(response) {
+            #expect(metadata["total_presses"] == .int(4))
+            #expect(metadata["state"] == .string("dispatched_unverified"))
+            #expect(metadata["effect"] == .string("unverifiable"))
+            #expect(metadata["retry_safe"] == .bool(false))
+            #expect(metadata["requires_fresh_observation"] == .bool(true))
+            #expect(try metadata["target_receipt"] == Value(identity.actionTargetReceipt))
+        }
+    }
+
+    @Test(arguments: [
+        DesktopActionOutcome.indeterminate(delivery: delivery, evidence: .completionUnknown, unitCount: .one),
+        .partial(delivery: delivery, unitCount: .one),
+        .refused(reason: .targetUnavailable),
+    ])
+    func `accept dispatched stops on an unacceptable outcome`(rejected: DesktopActionOutcome) async throws {
+        let identity = try Self.identity()
+        let automation = PressMetadataAutomation(replies: [
+            .success(Self.result(identity, outcome: Self.unverified)),
+            .success(Self.result(identity, outcome: rejected)),
+            .success(Self.result(identity, outcome: Self.unverified)),
+        ])
+        let context = await MCPToolTestHelpers.makeContext(automation: automation)
+        let response = try await PressTool(context: context).execute(arguments: ToolArguments(raw: [
+            "keys": ["a", "b", "c"], "foreground": true, "delay": 0, "accept_dispatched": true,
+        ]))
+
+        #expect(response.isError)
+        #expect(automation.calls == 2)
+        let requiresRecovery = rejected.state == .partial
+        let escalation = requiresRecovery ? "recover_side_effect" : "observe_before_retry"
+        for metadata in try Self.metadata(response) {
+            #expect(metadata["total_presses"] == .int(1))
+            #expect(metadata["state"] == .string(requiresRecovery ? "partial" : "indeterminate"))
+            #expect(metadata["retry_safe"] == .bool(false))
+            #expect(metadata["requires_fresh_observation"] == .bool(!requiresRecovery))
+            #expect(metadata["escalation"] == .string(escalation))
+        }
+    }
+
+    @Test
+    func `accept dispatched must be a boolean before any chord is sent`() async throws {
+        let automation = PressMetadataAutomation(replies: [.success(Self.result(nil))])
+        let context = await MCPToolTestHelpers.makeContext(automation: automation)
+        let response = try await PressTool(context: context).execute(arguments: ToolArguments(raw: [
+            "key": "a", "foreground": true, "accept_dispatched": "true",
+        ]))
+
+        #expect(response.isError)
+        #expect(automation.calls == 0)
     }
 
     @Test(arguments: [false, true])
@@ -113,7 +193,7 @@ struct MCPPressTargetMetadataTests {
         }
     }
 
-    private static let delivery = DesktopActionOutcome.Delivery(mechanism: .globalEvents, mode: .foreground)
+    private nonisolated static let delivery = DesktopActionOutcome.Delivery(mechanism: .globalEvents, mode: .foreground)
     private static let unverified = DesktopActionOutcome.dispatchedUnverified(
         delivery: delivery, evidence: .deliveryAccepted, unitCount: .one)
 

@@ -36,6 +36,13 @@ Action-oriented UI tools include:
 - `select_text` for literal text selection or caret placement without changing the text value.
 - `action` for invoking a named accessibility action such as `AXPress`, `AXShowMenu`, or `AXIncrement`, or a UIKit/Catalyst custom action by its title (for example "More Controls" in Apple's Home app); custom actions need a foreground-authorised server (`peekaboo mcp --allow-foreground`).
 
+By default, MCP `press` stops when a chord reports unverified dispatch. Set `accept_dispatched: true` to continue after
+confirmed chords and accepted, unverified dispatches. Refused, partial, and indeterminate outcomes still stop the sequence.
+When present, `_meta.total_presses` counts accepted chords in the prefix, including repetitions. The field may be absent
+on errors. The count measures chord acceptance, so it cannot establish which effects the application applied or where
+it is safe to resume. Unverified dispatch remains retry-unsafe. Observe the target before deciding whether to continue
+or retry.
+
 Inventory is exposed on the nouns: use `app` with `action: "list"` for running applications and `window` with
 `action: "list"` plus `app` for window IDs, bounds, off-screen state, and combined-observation eligibility. Each
 window line and the response `_meta.windows` row reports `observation_capability`: `combined_eligible` means the exact
