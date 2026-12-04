@@ -186,8 +186,11 @@ those app-only services are injected separately; moving them into the embedded r
 
 ## Desktop lock admission
 
-A host that coordinates the default per-user directory advertises the `desktopLockAdmission` capability and applies the [timed desktop lock](MCP.md#timed-desktop-lock) to every request that changes the desktop, and to an explicit `browserDisconnect` of its shared browser connection.
-That disconnect changes no desktop state: the host refuses it past another session's lock, holds back a grant while it runs, and publishes no snapshot boundary.
+A host that coordinates the default per-user directory advertises the `desktopLockAdmission` capability and applies the [timed desktop lock](MCP.md#timed-desktop-lock) to every request that changes the desktop, and to the two that take its shared browser connection: an explicit `browserDisconnect`, and a `browserSessionBootstrap` that carries a handoff receipt.
+Those two change no desktop state: the host refuses them past another session's lock, holds back a grant until the connection has been taken, and publishes no snapshot boundary.
+A handoff holds back that grant until its transfer settles, even if its reply has already timed out or been cancelled.
+Neither starts once its caller has disconnected.
+An empty bootstrap and scoped browser session cleanup are not checked.
 The host owns no lock itself.
 It identifies each caller by the process generation in the connection's kernel audit token, never by request fields, and refuses a peer without one while any lock is live.
 It observes the lock when the request arrives, before any lane wait, and rechecks it in the same step that records the mutation.
