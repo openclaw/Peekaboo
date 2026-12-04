@@ -855,6 +855,31 @@ struct WindowStateMutationPolicyTests {
             candidateWindowID: 924,
             candidateBounds: minimizedIdentity.capturedBounds,
             candidateIsMinimized: nil) == .invalid)
+
+        // A close that raised a Save/Don't Save sheet keeps its window visible for the user to answer.
+        #expect(exactMinimizedRecoveryCandidateDisposition(
+            expectedIdentity: minimizedIdentity,
+            liveProcessStartIdentity: 7,
+            candidateWindowID: 924,
+            candidateBounds: minimizedIdentity.capturedBounds,
+            candidateIsMinimized: false,
+            candidateHasAttachedSheet: true) == .awaitingSheetResponse)
+
+        #expect(exactMinimizedRecoveryCandidateDisposition(
+            expectedIdentity: minimizedIdentity,
+            liveProcessStartIdentity: 7,
+            candidateWindowID: 924,
+            candidateBounds: minimizedIdentity.capturedBounds,
+            candidateIsMinimized: true,
+            candidateHasAttachedSheet: true) == .alreadyMinimized)
+
+        #expect(exactMinimizedRecoveryCandidateDisposition(
+            expectedIdentity: minimizedIdentity,
+            liveProcessStartIdentity: 99,
+            candidateWindowID: 924,
+            candidateBounds: minimizedIdentity.capturedBounds,
+            candidateIsMinimized: false,
+            candidateHasAttachedSheet: true) == .invalid)
     }
 
     @Test

@@ -1326,12 +1326,15 @@ private enum BoundedBackgroundWindowAX {
                     candidateBounds: self.bounds(of: childWindow),
                     candidateIsMinimized: self.boolAttribute(
                         kAXMinimizedAttribute as String,
-                        of: childWindow))
+                        of: childWindow),
+                    candidateHasAttachedSheet: self.hasAttachedSheet(childWindow))
                 switch disposition {
                 case .alreadyMinimized:
                     return .alreadyMinimized
                 case .invalid:
                     return .refused(reason: "exact window identity or bounds changed")
+                case .awaitingSheetResponse:
+                    return .refused(reason: "the window shows a sheet awaiting a response, so it was left visible")
                 case .readyToMinimize:
                     guard AXUIElementSetAttributeValue(
                         childWindow,
@@ -1718,6 +1721,28 @@ private enum BoundedBackgroundWindowAX {
         guard AXUIElementCopyAttributeValue(element, name as CFString, &value) == .success else { return nil }
         return (value as? NSNumber)?.boolValue
     }
+
+    /// Some apps omit `AXSheets`, so also accept a direct child with the sheet role.
+    private static func hasAttachedSheet(_ window: AXUIElement) -> Bool {
+        var sheetsValue: CFTypeRef?
+        if AXUIElementCopyAttributeValue(window, "AXSheets" as CFString, &sheetsValue) == .success,
+           let sheets = sheetsValue as? [AXUIElement],
+           !sheets.isEmpty
+        {
+            return true
+        }
+        var childrenValue: CFTypeRef?
+        guard AXUIElementCopyAttributeValue(window, kAXChildrenAttribute as CFString, &childrenValue) == .success,
+              let children = childrenValue as? [AXUIElement]
+        else {
+            return false
+        }
+        return children.contains { child in
+            var roleValue: CFTypeRef?
+            return AXUIElementCopyAttributeValue(child, kAXRoleAttribute as CFString, &roleValue) == .success &&
+                (roleValue as? String) == (kAXSheetRole as String)
+        }
+    }
 }
 
 func exactMinimizedRestoreCandidateIsValid(
@@ -1748,6 +1773,7 @@ enum PinnedMinimizedRecoveryDispatch: Equatable, Sendable {
 enum PinnedMinimizedRecoveryCandidateDisposition: Equatable, Sendable {
     case alreadyMinimized
     case readyToMinimize
+    case awaitingSheetResponse
     case invalid
 }
 
@@ -1756,7 +1782,8 @@ func exactMinimizedRecoveryCandidateDisposition(
     liveProcessStartIdentity: UInt64?,
     candidateWindowID: CGWindowID?,
     candidateBounds: CGRect?,
-    candidateIsMinimized: Bool?) -> PinnedMinimizedRecoveryCandidateDisposition
+    candidateIsMinimized: Bool?,
+    candidateHasAttachedSheet: Bool = false) -> PinnedMinimizedRecoveryCandidateDisposition
 {
     guard expectedIdentity.isMinimized == true,
           let expectedBounds = expectedIdentity.capturedBounds,
@@ -1767,7 +1794,12 @@ func exactMinimizedRecoveryCandidateDisposition(
     else {
         return .invalid
     }
-    return candidateIsMinimized ? .alreadyMinimized : .readyToMinimize
+    if candidateIsMinimized {
+        return .alreadyMinimized
+    }
+    // A dispatched close can raise a Save/Don't Save or similar sheet. Minimizing its parent would hide the
+    // app's pending question, so leave that window visible for the user to answer.
+    return candidateHasAttachedSheet ? .awaitingSheetResponse : .readyToMinimize
 }
 
 private enum BoundedBackgroundWindowCloseAction: Sendable {
