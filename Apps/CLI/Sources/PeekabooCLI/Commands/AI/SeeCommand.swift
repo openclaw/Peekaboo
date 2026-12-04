@@ -184,6 +184,8 @@ RuntimeBackedCommand {
         let commandCopy = self
         let mayMutateDuringObservation = commandCopy.mayMutateDuringObservation
         let actionProgress = mayMutateDuringObservation ? DesktopObservationActionProgress() : nil
+        // Taken before this command marks anything, so a refused observation takes back only its own mark.
+        let mutationMark = PreDispatchMutationMark(tracker: runtime.interactionMutationTracker)
 
         do {
             if mayMutateDuringObservation {
@@ -291,17 +293,14 @@ RuntimeBackedCommand {
                     .shouldPreserveReservation(after: error) {
                     try? await self.services.snapshots.cleanSnapshot(snapshotId: snapshotID)
                 }
-                if let scope {
-                    _ = await mutationCoordinator.completeMutation(
-                        scope.completed(at: Date(), preserving: nil),
-                        succeeded: false
-                    )
-                }
-                let projected = commandCopy.failurePreservingConditionalTimeout(
+                throw await commandCopy.settledFailure(
                     error,
-                    progress: actionProgress?.latestReceipt
+                    receipt: executionReceipt,
+                    progress: actionProgress?.latestReceipt,
+                    settling: scope.map {
+                        SeeFailedMutation(scope: $0, coordinator: mutationCoordinator, mark: mutationMark)
+                    }
                 )
-                throw executionReceipt.preservingFailure(projected, operation: "see result publication")
             }
         } catch {
             logger.operationComplete(

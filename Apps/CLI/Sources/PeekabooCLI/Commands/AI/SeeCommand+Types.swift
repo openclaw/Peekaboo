@@ -152,6 +152,29 @@ struct SeeExecutionReceipt: Equatable, Sendable {
 
 @MainActor
 extension SeeCommand {
+    /// The failure to report for an observation that failed, after settling its mutation scope. A refusal that proves
+    /// nothing was dispatched, with no step reporting a dispatch, leaves every published snapshot standing. Anything
+    /// else invalidates them.
+    func settledFailure(
+        _ error: any Error,
+        receipt: SeeExecutionReceipt,
+        progress: DesktopObservationActionProgressReceipt?,
+        settling mutation: SeeFailedMutation?
+    ) async -> any Error {
+        let projected = self.failurePreservingConditionalTimeout(error, progress: progress)
+        let reported = receipt.preservingFailure(projected, operation: "see result publication")
+        guard let mutation else { return reported }
+        if InteractionMutationTracker.provesNothingWasDispatched(reported),
+           progress?.outcome.dispatchState.mutationDispatched != true {
+            _ = await mutation.coordinator.cancelMutation(mutation.scope)
+            mutation.mark.withdraw(refusedBy: reported)
+        } else {
+            let failed = mutation.scope.completed(at: Date(), preserving: nil)
+            _ = await mutation.coordinator.completeMutation(failed, succeeded: false)
+        }
+        return reported
+    }
+
     func failurePreservingConditionalTimeout(
         _ error: any Error,
         progress: DesktopObservationActionProgressReceipt?
@@ -183,6 +206,14 @@ extension SeeCommand {
         .attributed(to: progress?.targetReceipt)
         return failure.selectingLeaves(progress?.selectedLeafEvidence)
     }
+}
+
+/// The mutation scope of a failed observation, with what settles it.
+@MainActor
+struct SeeFailedMutation {
+    let scope: MCPToolSnapshotMutationScope
+    let coordinator: any MCPToolSnapshotMutationCoordinating
+    let mark: PreDispatchMutationMark
 }
 
 struct SeeObservationActionResult: Sendable {

@@ -120,6 +120,7 @@ While one session holds the lock:
   `click`, `drag`, `move`, `scroll`, `set-value`, `action`, and `select-text` then report that an earlier step of theirs, a setup focus or an element refresh that may focus web content, may have changed the desktop and is not safe to retry.
   When a refresh is refused, or reports that it changed nothing and a later step is refused, `click`, `drag`, and `move` leave the published snapshots in place, the refreshed one included; the other commands may still discard the latest one after a refusal that dispatched nothing.
   A `capture live` or `capture action` whose setup focus is refused reports that nothing was dispatched and leaves snapshots alone.
+  A `see --web-focus` whose observation is refused before dispatch also leaves snapshots alone.
   Observe before retrying any command that changes the desktop in more than one step.
 
 The lock is never renewed automatically and ends only by release, expiry, or reboot.
