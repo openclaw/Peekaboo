@@ -533,6 +533,27 @@ test("initial observed focus probe reserves the existing traversal deadline thro
   assert.doesNotMatch(proof, /DetachedAXObservationWorker\.inspect\(|AXUIElement|Task\.sleep|Thread\.sleep|NSWorkspace|NSApplication|executePeekabooCLI/);
 });
 
+test("hosted desktop lock admission contracts select every lease suite with pass guards", () => {
+  const workflow = readFileSync(`${repositoryRoot}/.github/workflows/macos-ci.yml`, "utf8");
+  const body = workflow.split("      - name: Run desktop lock MCP and Bridge admission contracts\n")[1];
+  assert.ok(body, "Missing desktop lock admission CI step");
+  const step = body.split("\n      - name:")[0];
+  assert.match(step, /working-directory: Core\/PeekabooCore/);
+  const suites = [
+    ["DesktopLockToolTests", "MCP/DesktopLockToolTests.swift"],
+    ["PeekabooBridgeDesktopLockTests", "PeekabooBridgeDesktopLockTests.swift"],
+    ["PeekabooBridgeBrowserLockTests", "PeekabooBridgeBrowserLockTests.swift"],
+    ["PeekabooBridgeHeldPointerLifecycleTests", "PeekabooBridgeHeldPointerLifecycleTests.swift"],
+  ];
+  assert.ok(step.includes(`--filter '${suites.map(([suite]) => suite).join("|")}'`));
+  for (const [suite, file] of suites) {
+    assert.ok(step.includes(`grep -Fq 'Suite ${suite} passed after ' "$test_log"`), suite);
+    const source = readFileSync(`${repositoryRoot}/Core/PeekabooCore/Tests/PeekabooTests/${file}`, "utf8");
+    assert.match(source, new RegExp(`struct ${suite}\\b`));
+  }
+  assert.ok(step.includes("grep -Eq 'Test run with [1-9][0-9]* tests?( in [0-9]+ suites?)? passed after '"));
+});
+
 test("hosted mocked interaction CI enables only its exact injected-service suites", () => {
   const workflow = readFileSync(`${repositoryRoot}/.github/workflows/macos-ci.yml`, "utf8");
   const body = workflow.split("      - name: Run mocked interaction receipt regressions\n")[1];
@@ -596,7 +617,8 @@ test("hosted mocked interaction CI enables only its exact injected-service suite
   assert.match(entryPointSource, /TestServicesFactory\.makePeekabooServices\(\s*dialogs: self\.dialogs,\s*clipboard: self\.clipboard,\s*automation: self\.automation\s*\)/);
   // A Bridge-route paste reaches the clipboard and local snapshot invalidation, so both must stay in memory.
   assert.match(entryPointSource, /self\.clipboard = StubClipboardService\(/);
-  assert.match(entryPointSource, /makeLocalSnapshotManager: \{ StubSnapshotManager\(\) \}/);
+  assert.match(entryPointSource, /let localSnapshots = StubSnapshotManager\(\)/);
+  assert.match(entryPointSource, /makeLocalSnapshotManager: \{ localSnapshots \}/);
   assert.doesNotMatch(entryPointSource, /\.live\b|runShared|NSWorkspace|NSApplication|NSPasteboard|AXUIElement|CGEvent/);
 });
 

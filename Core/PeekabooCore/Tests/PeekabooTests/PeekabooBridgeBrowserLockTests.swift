@@ -28,6 +28,7 @@ struct PeekabooBridgeBrowserLockTests {
         #expect(host.provider.bootstrapCount == 0)
         #expect(host.provider.discardCount == 0)
         #expect(host.pendingCount == 0)
+        #expect(host.reservationCount == 0)
 
         try await host.store.releaseDesktopLock(session: Self.foreign, token: lease.token)
         let accepted = try await host.bootstrapHandoff()
@@ -60,6 +61,7 @@ struct PeekabooBridgeBrowserLockTests {
         }
         #expect(host.provider.invalidatedSessionIDs == [session.sessionID])
         #expect(host.pendingCount == 0)
+        #expect(host.reservationCount == 0)
     }
 
     @Test(.timeLimit(.minutes(1)), arguments: [true, false])
@@ -68,6 +70,7 @@ struct PeekabooBridgeBrowserLockTests {
             blocksTransfer: true,
             lifetimeMilliseconds: replyTimesOut ? 100 : 60000)
         defer { host.remove() }
+        let boundary = host.store.effectiveWatermark()
 
         let request = Task { @MainActor in try await host.bootstrapHandoff() }
         #expect(await Self.waitUntil { host.provider.bootstrapCount == 1 })
@@ -78,12 +81,41 @@ struct PeekabooBridgeBrowserLockTests {
             request.cancel()
         }
 
-        #expect(host.pendingCount == 1)
+        // A reservation holds back grants without making anyone's observation stale, as a pending mutation would.
+        #expect(host.reservationCount == 1)
+        #expect(host.pendingCount == 0)
+        #expect(host.store.effectiveWatermark() == boundary)
         #expect(try await host.store.acquireDesktopLock(session: Self.foreign, ttlSeconds: 60) == .busy(.draining))
 
         host.provider.releaseTransfer()
         _ = await request.result
-        #expect(await Self.waitUntil { host.pendingCount == 0 })
+        #expect(await Self.waitUntil { host.reservationCount == 0 })
+        #expect(host.store.effectiveWatermark() == boundary)
+        _ = try await host.grant(Self.foreign)
+    }
+
+    @Test
+    func `an explicit disconnect holds back a grant without hiding anyone's snapshots`() async throws {
+        let host = try await BrowserLockHost.make()
+        defer { host.remove() }
+        let boundary = host.store.effectiveWatermark()
+        host.services.duringBrowserDisconnect = {
+            #expect(host.reservationCount == 1)
+            #expect(host.pendingCount == 0)
+            #expect(host.store.effectiveWatermark() == boundary)
+            let competing = try await host.store.acquireDesktopLock(session: Self.foreign, ttlSeconds: 60)
+            #expect(competing == .busy(.draining))
+        }
+
+        let response = try await host.send(.browserDisconnect)
+
+        guard case .ok = response else {
+            Issue.record("Expected the disconnect to succeed, got \(response)")
+            return
+        }
+        #expect(host.services.browserDisconnectCallCount == 1)
+        #expect(host.reservationCount == 0)
+        #expect(host.store.effectiveWatermark() == boundary)
         _ = try await host.grant(Self.foreign)
     }
 
@@ -92,11 +124,12 @@ struct PeekabooBridgeBrowserLockTests {
         let host = try await BrowserLockHost.make()
         defer { host.remove() }
         let store = host.store
-        let pendingDirectory = host.pendingDirectory
+        let records = [host.pendingDirectory, host.reservationDirectory]
         let boundary = store.effectiveWatermark()
-        // Connected until the host has recorded its barrier, as for a client that closes during that wait.
+        // Connected until the host has recorded what it takes for the request, as for a client that closes during
+        // that wait.
         let connected: @Sendable () -> Bool = {
-            (try? FileManager.default.contentsOfDirectory(atPath: pendingDirectory.path))?.isEmpty ?? true
+            records.allSatisfy { (try? FileManager.default.contentsOfDirectory(atPath: $0.path))?.isEmpty ?? true }
         }
 
         let request = handoff ? host.handoffRequest : .browserDisconnect
@@ -107,6 +140,7 @@ struct PeekabooBridgeBrowserLockTests {
         #expect(host.provider.bootstrapCount == 0)
         #expect(host.services.browserDisconnectCallCount == 0)
         #expect(host.pendingCount == 0)
+        #expect(host.reservationCount == 0)
         #expect(store.effectiveWatermark() == boundary)
     }
 
@@ -161,8 +195,20 @@ private final class BrowserLockHost {
         self.root.appendingPathComponent("state/desktop-mutation-pending", isDirectory: true)
     }
 
+    var reservationDirectory: URL {
+        self.root.appendingPathComponent("state/desktop-lock-reservations", isDirectory: true)
+    }
+
     var pendingCount: Int {
-        (try? FileManager.default.contentsOfDirectory(atPath: self.pendingDirectory.path).count) ?? 0
+        Self.entryCount(self.pendingDirectory)
+    }
+
+    var reservationCount: Int {
+        Self.entryCount(self.reservationDirectory)
+    }
+
+    private static func entryCount(_ directory: URL) -> Int {
+        (try? FileManager.default.contentsOfDirectory(atPath: directory.path).count) ?? 0
     }
 
     private init(

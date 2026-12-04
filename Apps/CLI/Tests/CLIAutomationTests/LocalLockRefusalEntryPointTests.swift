@@ -106,6 +106,30 @@ struct LocalLockRefusalEntryPointTests {
         try await fixture.holdLockAsAnotherSession()
     }
 
+    @Test(arguments: [
+        ["click", "--at", "30,40", "--foreground", "--json"],
+        ["drag", "--from", "10,20", "--to", "30,40", "--foreground", "--json"],
+        ["move", "--at", "30,40", "--foreground", "--json"],
+    ])
+    func `a Bridge host's refusal of a targetless input leaves every snapshot alone`(
+        arguments: [String]
+    ) async throws {
+        let automation = RefusingInputAutomationService(
+            refusal: DesktopLockError.heldByAnotherSession(remaining: .seconds(30))
+                .preDispatchRefusal(route: .bridge)
+        )
+        let fixture = Fixture(automation: automation)
+        defer { fixture.remove() }
+
+        let report = try await fixture.run(arguments, bridge: true)
+
+        Self.expectLockRefusal(report)
+        #expect(automation.refusedInputCount == 1)
+        // Nothing was dispatched, so neither the host's snapshots nor this user's local ones are stale.
+        #expect(report.hostInvalidations == 0)
+        #expect(fixture.localSnapshots.invalidationCutoffs.isEmpty)
+    }
+
     private static let temporaryPaste = [
         "paste", "fixture payload", "--foreground", "--no-auto-focus", "--restore-delay", "0", "--json",
     ]
@@ -128,6 +152,7 @@ struct LocalLockRefusalEntryPointTests {
         let details: String?
         let retrySafe: Bool?
         let mutationDispatched: Bool?
+        let hostInvalidations: Int
     }
 
     @MainActor
@@ -137,6 +162,7 @@ struct LocalLockRefusalEntryPointTests {
         let automation: StubAutomationService
         let dialogs: StubDialogService
         let clipboard: StubClipboardService
+        let localSnapshots = StubSnapshotManager()
 
         static let priorClipboard = Data("prior".utf8)
 
@@ -177,6 +203,8 @@ struct LocalLockRefusalEntryPointTests {
             )
             let socketPath = bridge ? self.root.appendingPathComponent("absent.sock").path : nil
             let coordinationDirectory = self.coordinationDirectory
+            let localSnapshots = self.localSnapshots
+            let hostSnapshots = try #require(services.snapshots as? StubSnapshotManager)
 
             let result = try await InProcessCommandRunner.captureCommandOutput {
                 let status = await executePeekabooCLI(
@@ -190,7 +218,7 @@ struct LocalLockRefusalEntryPointTests {
                                 desktopMutationWatermarkStore: DesktopMutationWatermarkStore(
                                     directoryURL: coordinationDirectory
                                 ),
-                                makeLocalSnapshotManager: { StubSnapshotManager() }
+                                makeLocalSnapshotManager: { localSnapshots }
                             )
                         )
                     }
@@ -211,7 +239,8 @@ struct LocalLockRefusalEntryPointTests {
                 message: error?["message"] as? String,
                 details: error?["details"] as? String,
                 retrySafe: error?["retry_safe"] as? Bool,
-                mutationDispatched: error?["mutation_dispatched"] as? Bool
+                mutationDispatched: error?["mutation_dispatched"] as? Bool,
+                hostInvalidations: hostSnapshots.invalidationCutoffs.count
             )
         }
 

@@ -35,6 +35,8 @@ struct SetupFocusRefusalReceiptTests {
         #expect(report.state == DesktopActionOutcome.State.indeterminate.rawValue)
         #expect(report.effect == "unverifiable")
         #expect(report.details == Self.lockCause)
+        // The focus changed the desktop, so observations taken before it are stale.
+        #expect(!fixture.snapshots.invalidationCutoffs.isEmpty)
     }
 
     @Test(arguments: Scenario.allCases)
@@ -52,6 +54,7 @@ struct SetupFocusRefusalReceiptTests {
         #expect(report.retrySafe == true)
         #expect(report.effect == "refused")
         #expect(report.details == Self.lockCause)
+        #expect(fixture.snapshots.invalidationCutoffs.isEmpty)
     }
 
     @Test(arguments: Scenario.allCases)
@@ -70,6 +73,7 @@ struct SetupFocusRefusalReceiptTests {
         #expect(report.retrySafe == true)
         #expect(report.effect == "refused")
         #expect(report.details == Self.lockCause)
+        #expect(fixture.snapshots.invalidationCutoffs.isEmpty)
     }
 
     private struct Report {
@@ -154,7 +158,7 @@ struct SetupFocusRefusalReceiptTests {
 
 /// Refuses every input the way a Bridge client reports a host's pre-dispatch refusal.
 @MainActor
-private final class RefusingInputAutomationService: StubAutomationService {
+final class RefusingInputAutomationService: StubAutomationService {
     private let refusal: DesktopActionFailure
     private(set) var refusedInputCount = 0
 

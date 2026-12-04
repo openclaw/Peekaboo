@@ -2293,8 +2293,12 @@ final class StubServices: PeekabooBridgeServiceProviding {
         self.ownedDesktopOperationLanes.contains(operation)
     }
 
+    /// Runs inside the disconnect, while the host still holds whatever it took for it.
+    var duringBrowserDisconnect: (@MainActor () async throws -> Void)?
+
     func browserDisconnect() async throws {
         self.browserDisconnectCallCount += 1
+        try await self.duringBrowserDisconnect?()
     }
 
     func browserStatus(channel: String?) async throws -> PeekabooBridgeBrowserStatus {
