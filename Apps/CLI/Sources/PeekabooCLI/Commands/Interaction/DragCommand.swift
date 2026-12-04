@@ -59,19 +59,11 @@ struct DragCommand: ActionOutputFormattable, ErrorHandlingCommand, OutputFormatt
                 fallbackToLatest: needsSnapshot,
                 snapshots: self.services.snapshots
             )
-            if self.focusOptions.foreground {
-                observation = try await InteractionObservationRefresher.refreshForMissingElementsIfNeeded(
-                    observation,
-                    elementIds: [fromInput.element, toInput.element],
-                    target: self.target,
-                    services: self.services,
-                    logger: self.logger,
-                    beforeRefresh: { startedAt in
-                        mutationMark.beginRefresh(at: startedAt)
-                    }
-                )
-                mutationMark.endRefresh()
-            }
+            observation = try await self.refreshForForegroundDrag(
+                observation,
+                elementIds: [fromInput.element, toInput.element],
+                mark: mutationMark
+            )
             if needsSnapshot {
                 _ = try await observation.requireDetectionResult(using: self.services.snapshots)
             } else {
@@ -206,6 +198,27 @@ struct DragCommand: ActionOutputFormattable, ErrorHandlingCommand, OutputFormatt
             self.handleError(reported)
             throw ExitCode.failure
         }
+    }
+
+    /// A foreground drag observes again for an endpoint its latest observation lacks.
+    private func refreshForForegroundDrag(
+        _ observation: InteractionObservationContext,
+        elementIds: [String?],
+        mark: PreDispatchMutationMark
+    ) async throws -> InteractionObservationContext {
+        guard self.focusOptions.foreground else { return observation }
+        let refreshed = try await InteractionObservationRefresher.refreshForMissingElementsIfNeeded(
+            observation,
+            elementIds: elementIds,
+            target: self.target,
+            services: self.services,
+            logger: self.logger,
+            beforeRefresh: { startedAt in
+                mark.beginRefresh(at: startedAt)
+            }
+        )
+        mark.endRefresh()
+        return refreshed
     }
 
     private func setupFocus(

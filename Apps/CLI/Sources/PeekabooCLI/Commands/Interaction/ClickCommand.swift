@@ -135,11 +135,7 @@ struct ClickCommand: ActionOutputFormattable, ErrorHandlingCommand, OutputFormat
                 coordinateResolution = resolvedCoordinates
                 clickTarget = .coordinates(resolvedCoordinates.screenPoint)
                 waitResult = WaitForElementResult(found: true, element: nil, waitTime: 0)
-                try await self.focusAndVerifyCoordinateClick(
-                    resolvedCoordinates,
-                    recording: focusSequence,
-                    mark: mutationMark
-                )
+                try await self.focusAndVerifyCoordinateClick(resolvedCoordinates, focusSequence, mark: mutationMark)
 
             } else {
                 // `click` keeps using the latest observation for element lookup even when
@@ -170,17 +166,11 @@ struct ClickCommand: ActionOutputFormattable, ErrorHandlingCommand, OutputFormat
 
                 if let elementId {
                     if !self.usesBackgroundDelivery, !self.usesModifierClick {
-                        observation = try await InteractionObservationRefresher.refreshForMissingElementsIfNeeded(
+                        observation = try await self.refreshObservationIfElementMissing(
                             observation,
-                            elementIds: [elementId],
-                            target: self.target,
-                            services: self.services,
-                            logger: self.logger,
-                            beforeRefresh: { startedAt in
-                                mutationMark.beginRefresh(at: startedAt)
-                            }
+                            elementId: elementId,
+                            mark: mutationMark
                         )
-                        mutationMark.endRefresh()
                     }
                     activeSnapshotId = observation.snapshotId ?? ""
 
@@ -210,7 +200,6 @@ struct ClickCommand: ActionOutputFormattable, ErrorHandlingCommand, OutputFormat
                             query: searchQuery,
                             mark: mutationMark
                         )
-                        mutationMark.endRefresh()
                     }
                     activeSnapshotId = observation.snapshotId ?? ""
 
@@ -272,9 +261,7 @@ struct ClickCommand: ActionOutputFormattable, ErrorHandlingCommand, OutputFormat
             ))
 
         } catch {
-            let reported = self.preservingSetupFocus(error, in: focusSequence)
-            mutationMark.withdraw(refusedBy: reported)
-            handleError(reported)
+            handleError(self.preservingSetupFocus(error, in: focusSequence, withdrawing: mutationMark))
             throw ExitCode.failure
         }
     }
@@ -287,23 +274,6 @@ struct ClickCommand: ActionOutputFormattable, ErrorHandlingCommand, OutputFormat
         case .coordinates:
             return .unverifiable
         }
-    }
-
-    private func refreshObservationIfQueryMissing(
-        _ observation: InteractionObservationContext,
-        query: String,
-        mark: PreDispatchMutationMark
-    ) async throws -> InteractionObservationContext {
-        try await InteractionObservationRefresher.refreshForMissingQueryIfNeeded(
-            observation,
-            query: query,
-            target: self.target,
-            services: self.services,
-            logger: self.logger,
-            beforeRefresh: { startedAt in
-                mark.beginRefresh(at: startedAt)
-            }
-        )
     }
 
     private func resolveExplicitWindowSelection(
@@ -817,7 +787,7 @@ struct ClickCommand: ActionOutputFormattable, ErrorHandlingCommand, OutputFormat
 
     private func focusAndVerifyCoordinateClick(
         _ resolution: InteractionCoordinateResolution,
-        recording focusSequence: CommandActionSequenceAccumulator,
+        _ focusSequence: CommandActionSequenceAccumulator,
         mark: PreDispatchMutationMark
     ) async throws {
         guard !self.usesModifierClick else { return }
@@ -898,15 +868,19 @@ struct ClickCommand: ActionOutputFormattable, ErrorHandlingCommand, OutputFormat
         )
     }
 
+    /// The failure to report after setup focus. A report that proves nothing was dispatched withdraws `mark`.
     private func preservingSetupFocus(
         _ error: any Error,
-        in focusSequence: CommandActionSequenceAccumulator
+        in focusSequence: CommandActionSequenceAccumulator,
+        withdrawing mark: PreDispatchMutationMark
     ) -> any Error {
-        focusSequence.preservingSetupBeforeRefusal(
+        let reported = focusSequence.preservingSetupBeforeRefusal(
             error,
             fallbackRoute: commandActionRoute(for: self.services),
             action: "Click"
         )
+        mark.withdraw(refusedBy: reported)
+        return reported
     }
 
     private func validateBackgroundClickOptions() throws {
@@ -925,6 +899,48 @@ struct ClickCommand: ActionOutputFormattable, ErrorHandlingCommand, OutputFormat
     }
 
     // Error handling is provided by ErrorHandlingCommand protocol
+}
+
+// MARK: - Observation refresh
+
+extension ClickCommand {
+    private func refreshObservationIfElementMissing(
+        _ observation: InteractionObservationContext,
+        elementId: String,
+        mark: PreDispatchMutationMark
+    ) async throws -> InteractionObservationContext {
+        let refreshed = try await InteractionObservationRefresher.refreshForMissingElementsIfNeeded(
+            observation,
+            elementIds: [elementId],
+            target: self.target,
+            services: self.services,
+            logger: self.logger,
+            beforeRefresh: { startedAt in
+                mark.beginRefresh(at: startedAt)
+            }
+        )
+        mark.endRefresh()
+        return refreshed
+    }
+
+    private func refreshObservationIfQueryMissing(
+        _ observation: InteractionObservationContext,
+        query: String,
+        mark: PreDispatchMutationMark
+    ) async throws -> InteractionObservationContext {
+        let refreshed = try await InteractionObservationRefresher.refreshForMissingQueryIfNeeded(
+            observation,
+            query: query,
+            target: self.target,
+            services: self.services,
+            logger: self.logger,
+            beforeRefresh: { startedAt in
+                mark.beginRefresh(at: startedAt)
+            }
+        )
+        mark.endRefresh()
+        return refreshed
+    }
 }
 
 // MARK: - Click result presentation

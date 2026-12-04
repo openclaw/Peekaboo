@@ -151,8 +151,10 @@ struct PeekabooBridgeBrowserLockTests {
         let authority = try BrowserLockHost.authority()
         let caller = try BrowserLockHost.approvedPeer().browserSessionCaller(clientInstanceID: UUID())
 
+        let disconnected: @Sendable () -> Bool = { false }
+
         await #expect(throws: CancellationError.self) {
-            _ = try await PeekabooBridgeRequestContext.$clientConnectionProbe.withValue({ false }) {
+            _ = try await PeekabooBridgeRequestContext.$clientConnectionProbe.withValue(disconnected) {
                 try await registry.bootstrap(request: .init(claimID: UUID()), authority: authority, caller: caller)
             }
         }

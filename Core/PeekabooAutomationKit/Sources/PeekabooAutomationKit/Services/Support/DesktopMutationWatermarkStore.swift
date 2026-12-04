@@ -156,11 +156,6 @@ public final class DesktopMutationWatermarkStore: @unchecked Sendable {
         self.pendingRecordRemover = pendingRecordRemover
     }
 
-    /// The start identity of a running process as a new record would carry it, or `nil` if it cannot be read.
-    func processStartIdentity(of processIdentifier: pid_t) -> UInt64? {
-        self.processStartIdentityProvider(processIdentifier)
-    }
-
     /// Keeps one caller-owned pre-dispatch barrier visible to every other task and process while
     /// allowing that caller to resolve the snapshot it is about to act on.
     public static func withPendingMutationVisible<T>(
@@ -858,29 +853,6 @@ public final class DesktopMutationWatermarkStore: @unchecked Sendable {
         self.pendingDirectoryURL.appendingPathComponent("\(mutation.id.uuidString).json", isDirectory: false)
     }
 
-    static func processExists(_ processIdentifier: pid_t) -> Bool {
-        guard processIdentifier > 0 else { return false }
-        if kill(processIdentifier, 0) == 0 {
-            return true
-        }
-        return errno == EPERM
-    }
-
-    /// Whether the process generation named by a record may still be running. Only a confirmed exit or a different
-    /// generation says otherwise: a record without an identity, and a live process that cannot be inspected for the
-    /// moment, stay fail-closed.
-    func mayStillBeRunning(_ processIdentifier: pid_t, startIdentity: UInt64?) -> Bool {
-        guard self.processExistsProvider(processIdentifier) else { return false }
-        guard let startIdentity,
-              let currentIdentity = self.processStartIdentityProvider(processIdentifier)
-        else { return true }
-        return currentIdentity == startIdentity
-    }
-
-    private func processMatches(_ record: PendingMutationRecord) -> Bool {
-        self.mayStillBeRunning(record.ownerProcessIdentifier, startIdentity: record.ownerProcessStartIdentity)
-    }
-
     private func withLock<T>(operation: Int32, _ body: () throws -> T) throws -> T {
         let descriptor = try self.openLockDescriptor()
         defer { close(descriptor) }
@@ -933,6 +905,37 @@ public final class DesktopMutationWatermarkStore: @unchecked Sendable {
             domain: NSPOSIXErrorDomain,
             code: Int(code),
             userInfo: [NSFilePathErrorKey: self.lockURL.path])
+    }
+}
+
+/// Whether the process that owns a record may still be running, shared by pending mutations and lock reservations.
+extension DesktopMutationWatermarkStore {
+    /// The start identity of a running process as a new record would carry it, or `nil` if it cannot be read.
+    func processStartIdentity(of processIdentifier: pid_t) -> UInt64? {
+        self.processStartIdentityProvider(processIdentifier)
+    }
+
+    static func processExists(_ processIdentifier: pid_t) -> Bool {
+        guard processIdentifier > 0 else { return false }
+        if kill(processIdentifier, 0) == 0 {
+            return true
+        }
+        return errno == EPERM
+    }
+
+    /// Whether the process generation named by a record may still be running. Only a confirmed exit or a different
+    /// generation says otherwise: a record without an identity, and a live process that cannot be inspected for the
+    /// moment, stay fail-closed.
+    func mayStillBeRunning(_ processIdentifier: pid_t, startIdentity: UInt64?) -> Bool {
+        guard self.processExistsProvider(processIdentifier) else { return false }
+        guard let startIdentity,
+              let currentIdentity = self.processStartIdentityProvider(processIdentifier)
+        else { return true }
+        return currentIdentity == startIdentity
+    }
+
+    private func processMatches(_ record: PendingMutationRecord) -> Bool {
+        self.mayStillBeRunning(record.ownerProcessIdentifier, startIdentity: record.ownerProcessStartIdentity)
     }
 }
 
