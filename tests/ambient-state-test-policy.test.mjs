@@ -545,7 +545,8 @@ test("hosted mocked interaction CI enables only its exact injected-service suite
   for (const name of ["RUN_AUTOMATION_TESTS", "RUN_AUTOMATION_ACTIONS", "RUN_LOCAL_TESTS"]) {
     assert.ok(step.includes(`${name}: "false"`));
   }
-  const suites = ["PressCommandTests", "ClickCommandTests", "ClickCommandActionResultTests", "ClickSnapshotWindowSelectionTests", "SelectTextCommandTests", "DialogCommandTests"];
+  const suites = ["PressCommandTests", "ClickCommandTests", "ClickCommandActionResultTests", "ClickSnapshotWindowSelectionTests", "SelectTextCommandTests", "DialogCommandTests",
+    "SetupFocusRefusalReceiptTests"];
   const filter = `^CLIAutomationTests[.](${suites.join("|")})/`;
   assert.ok(step.includes(`--filter '${filter}'`));
   assert.equal(step.match(/--filter/g)?.length, 2);
@@ -580,6 +581,12 @@ test("hosted mocked interaction CI enables only its exact injected-service suite
   assert.match(dialogSource, /TestServicesFactory\.makePeekabooServices\(/);
   assert.doesNotMatch(dialogSource, /executePeekabooCLI|runShared|NSWorkspace|NSApplication|NSPasteboard|AXUIElement|CGEvent/);
   assert.match(dialogSource, /\.enabled\(if: CLITestEnvironment\.runAutomationActions\)\n\)$/);
+  const setupFocusSource = readFileSync(
+    `${repositoryRoot}/Apps/CLI/Tests/CLIAutomationTests/SetupFocusRefusalReceiptTests.swift`, "utf8",
+  );
+  assert.match(setupFocusSource, /RefusingInputAutomationService: StubAutomationService/);
+  assert.match(setupFocusSource, /InProcessCommandRunner\.runWithOwnedRuntime\(/);
+  assert.doesNotMatch(setupFocusSource, /executePeekabooCLI|runShared|NSWorkspace|NSApplication|NSPasteboard|AXUIElement|CGEvent/);
 });
 
 test("hosted coordinate scroll CLI proof enters skip-automation mode without ambient input opt-ins", () => {
