@@ -115,9 +115,14 @@ While one session holds the lock:
   Until it does, `acquire` reports `draining`.
 - A waiting `acquire` does not hold back new changes while the desktop is still free, so continuous activity from other sessions can keep it `draining` until its wait ends.
 - A standalone command sent through a Bridge is admitted one host request at a time.
-  A lock granted between two of its requests refuses the later one, so observe before retrying a command that changes the desktop in more than one step.
+  A lock granted between two of its requests refuses the later one.
+  `click`, `drag`, and `move` then report that their setup focus may have changed the desktop and is not safe to retry.
+  Observe before retrying any command that changes the desktop in more than one step.
 
 The lock is never renewed automatically and ends only by release, expiry, or reboot.
+A lock record written by a newer Peekaboo is never rewritten.
+While its expiry is from the current boot and at most 300 seconds away, this build reports the desktop as `unreadable` until then.
+A newer record that this build cannot interpret makes the lock state `unavailable`, which refuses changes until you update Peekaboo, or remove `~/.peekaboo/desktop-lock.json` after confirming that no newer session holds the desktop.
 Closing or restarting the MCP server does not release it, and a new process cannot take it over.
 If an `acquire` reply is lost, `status` from the same running server returns the `lease_id`.
 `wait_seconds` bounds one call, waiting sessions have no ordering, and the value should stay well below the client's tool-call timeout.
@@ -129,7 +134,10 @@ Older hosts and applications that embed `PeekabooMCPServer` without a mutation c
 The lock coordinates Peekaboo builds that support it under one macOS user account.
 It is not a security boundary: every session offered the tool, including a background-only server, can hold back the others' changes, and any process of that user can alter the lock's files.
 Older Peekaboo binaries, manual input, KVM devices, other automation tools, the Peekaboo.app built-in agent, and applications that drive automation services without a mutation coordinator are not blocked.
-Standalone `peekaboo` commands and `peekaboo agent` runs are separate sessions and are refused while another session holds the lock.
+Standalone `peekaboo` commands and `peekaboo agent` runs are separate sessions.
+Run locally, or through a Bridge host with `desktopLockAdmission`, their changes are refused while another session holds the lock.
+A Bridge host without that capability checks nothing, so through it only calls that check the lock in the client are refused: MCP servers, `peekaboo agent`, `peekaboo browser`, `space switch`, `space move-window`, `clipboard set`, `clipboard clear`, `clipboard restore`, `capture action`, and `dialog file`.
+Other standalone commands change the desktop through such a host during a live lock: `click`, `type`, `press`, `paste`, `scroll`, `drag`, `move`, `set-value`, `select-text`, `action`, `app launch|relaunch|quit|hide|unhide|switch|focus`, `window focus|close|minimize|restore|maximize|move|resize|set-bounds`, `menu click`, `menu list --foreground`, `menubar click`, `dialog click|dismiss|input`, `dock launch|right-click|hide|show`, `capture live` with window focus, `see --web-focus`, `see --menubar`, and `permissions request`.
 The `agent` tool inside the owning server acts under its owner's lock and cannot administer it.
 
 ## Analyzing existing image files

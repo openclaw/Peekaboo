@@ -197,7 +197,9 @@ An open held pointer does not delay that grant; its bounded expiry still release
 Every other request, including a new hold, is an ordinary mutation.
 
 A client offers `desktop_lock` over a Bridge only to a host with this capability.
-A host without it ignores the lock, although current clients still check it before dispatching their own mutations.
+A host without it ignores the lock.
+MCP servers, `peekaboo agent`, `peekaboo browser`, and a few standalone commands still check it in the client.
+Most standalone commands do not, so such a host performs their changes during a live lock; [MCP.md](MCP.md#timed-desktop-lock) lists both groups.
 The Agent child launched by `bridge agent-trace` is its own session and does not inherit the requesting process's identity.
 
 ## Transport
