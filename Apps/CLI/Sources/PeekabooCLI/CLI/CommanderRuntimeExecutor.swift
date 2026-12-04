@@ -151,6 +151,9 @@ enum CommanderRuntimeExecutor {
                 createdDurableMutation = try await runtime.interactionMutationTracker.beginDurableMutation()
             } catch let error as CancellationError {
                 throw error
+            } catch let error as DesktopLockError {
+                // Nothing was admitted. Report the same refusal a Bridge host returns for this lock.
+                throw error.preDispatchRefusal(route: .local)
             } catch {
                 throw CommanderRuntimeExecutorError.mutationBarrierFailed(error)
             }

@@ -98,7 +98,8 @@ func printGenericError(_ error: any Error, jsonOutput: Bool) {
     } else {
         .UNKNOWN_ERROR
     }
-    let failureCode = ((error as? DesktopActionFailure) ?? envelopeError?.envelopeActionFailure)
+    let thrownFailure = error as? DesktopActionFailure
+    let failureCode = (thrownFailure ?? envelopeError?.envelopeActionFailure)
         .map(desktopActionFailureErrorCode)
     let code = captureOwnershipErrorCode(for: error) ?? envelopeError?.envelopeCode ?? failureCode ?? fallbackCode
     let actionMetadata = actionErrorEnvelopeMetadata(
@@ -120,7 +121,8 @@ func printGenericError(_ error: any Error, jsonOutput: Bool) {
         outputError(
             message: error.localizedDescription,
             code: code,
-            hint: envelopeError?.envelopeHint,
+            hint: envelopeError?.envelopeHint ?? thrownFailure?.hint,
+            details: thrownFailure?.causeDescription,
             effect: actionMetadata.effect,
             retrySafe: actionMetadata.retrySafe,
             mutationDispatched: actionMetadata.mutationDispatched,
