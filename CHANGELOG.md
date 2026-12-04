@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Update the audited Chrome DevTools MCP browser provider to 1.15.0 (Puppeteer 26.0.0, MCP SDK 2.4.0). Browser page actions now report console errors raised while they ran, and raw `take_screenshot` accepts `omitBackground` for transparent viewport captures. No new tools become available: Peekaboo verifies both of the provider's split dependency bundles, keeps one connection attempt by disabling its new transient retries, and leaves idle disconnect, network mocking and DevTools comment tools off.
+- Refresh Swift package locks to Swift Crypto 5.2.0, SwiftNIO 2.105.3, Swift Configuration 1.5.2, Swift ASN.1 1.7.6 and EventSource 1.6.1, still keeping Swift Collections 1.6.0, Async Algorithms 1.1.5 and Sparkle 2.10.0 for runtime and release-tool compatibility, and align the AXorcist submodule with Commander 0.3.1.
+- Move CI and the verified qualification runtime to Node 26.14.0 LTS, update pnpm to 11.29.0 for its install and credential-handling security fixes, and update setup-node to v7.2.0.
+- Keep exact-window `window close` and `window move` working on off-screen or minimized windows whose Accessibility element reports no position or size: Peekaboo now keeps the WindowServer bounds instead of substituting a zero rectangle, while still taking the window's Accessibility title and minimized state. Thanks @SebTardif! #1192.
+- Shut down `peekaboo mcp` cleanly on SIGTERM and SIGINT: active tools are cancelled and finish their input cleanup, the embedded daemon stops, and the server exits 0. A second signal during that drain exits immediately. Thanks @ibreakshit! #1193.
 - Let MCP `press` continue a chord sequence after accepted but unverified dispatches with the opt-in `accept_dispatched: true`, matching the CLI's `type --accept-dispatched`. The strict default is unchanged, refused, partial or indeterminate delivery still stops the sequence, and `_meta.total_presses` reports the accepted prefix. Thanks @ibreakshit! #1195.
 
 ## 4.9.10 - 2026-11-20

@@ -13,6 +13,8 @@ await import('data:text/javascript,' + encodeURIComponent(bootstrap.split('proce
 const { McpServer } = await import('../node_modules/chrome-devtools-mcp/out/Default/gen/src/index.js');
 const { BrowserManager } = await import('../node_modules/chrome-devtools-mcp/out/Default/gen/src/BrowserManager.js');
 const { ServerConfig } = await import('../node_modules/chrome-devtools-mcp/out/Default/gen/src/config/ServerConfig.js');
+const { BrowserManager: UnpatchedBrowserManager } = await import(
+  '../node_modules/chrome-devtools-mcp/out/Default/gen/src/BrowserManager.js?unpatched-retry-regression');
 
 async function provider(endpoint) {
   const config = ServerConfig.create({
@@ -22,6 +24,37 @@ async function provider(endpoint) {
   const server = await McpServer.from(config, {browserManager: manager});
   return {manager, server, verify: server.server._registeredTools.peekaboo_browser_connect.handler};
 }
+
+test('transient upgrade failures never retry inside one provider owner', {timeout: 15_000}, async () => {
+  const fixture = await devtoolsFixture({reset: true});
+  let server;
+  let negativeControl;
+  try {
+    const config = ServerConfig.create({
+      cliArgs: {usageStatistics: false, wsEndpoint: fixture.endpoint}, fileArgs: {}, env: {},
+    });
+    assert.equal(config.resolved.idleTimeout, undefined, 'idle reconnects must remain disabled');
+    negativeControl = new UnpatchedBrowserManager(config);
+    await assert.rejects(negativeControl.ensureBrowser());
+    assert.equal(fixture.attaches, 3, 'the unpatched 1.15.0 manager must reproduce the transient retries');
+    await negativeControl.close();
+
+    const owner = await provider(fixture.endpoint);
+    server = owner.server;
+    const result = await owner.verify({});
+    assert.equal(result.isError, true);
+    assert.equal(fixture.attaches, 4, 'the patched manager must make exactly one upgrade attempt');
+    assert.deepEqual(await owner.verify({}), result);
+    assert.equal((await server.server._registeredTools.list_pages.handler({})).isError, true);
+    owner.manager.abandonPendingAttempt();
+    await assert.rejects(owner.manager.ensureBrowser(), /reconnect explicitly/);
+    assert.equal(fixture.attaches, 4, 'later calls must retain the failed attempt');
+  } finally {
+    await server?.close();
+    await negativeControl?.close();
+    await fixture.close();
+  }
+});
 
 test('ordinary provider calls retain the initial approval refusal', {timeout: 15_000}, async () => {
   const fixture = await devtoolsFixture({refuse: true});
