@@ -13,6 +13,7 @@
 - Re-minimize a formerly minimized window when `window close --foreground` fails after restoring it, instead of leaving it on screen; a window whose close raised a save prompt stays visible so you can answer it, and any cleanup failure is reported alongside the close error. Thanks @ferdy252! #1201.
 - Pick up Tachikoma's realtime wire-format fixes: preserve outgoing event fields, beta session notifications and controls, response usage/status, and function-call identifiers. Thanks @SebTardif! [Tachikoma#128](https://github.com/openclaw/Tachikoma/pull/128).
 - Wait up to three seconds for the Go to Folder sheet when `dialog file --path` navigates a file panel, and for it to close after the path is committed, instead of checking once. macOS 27 attaches the sheet about 350 ms after Cmd+Shift+G (later under load), so the single check at ~300 ms intermittently failed with "Go to Folder did not expose one sheet within the retained file panel." and left Go to Folder open. Two sheets or two text fields are still refused immediately.
+- Add an opt-in `desktop_lock` MCP tool that lets one session reserve desktop changes for up to 300 seconds per grant or renewal, with bounded waiting. Other cooperating Peekaboo sessions keep observing, and their changes are refused before dispatch with `DESKTOP_LOCK_REFUSAL`. It is offered on local MCP servers and on Bridge hosts advertising `desktopLockAdmission`; nothing is locked unless a session asks. See [docs/MCP.md](docs/MCP.md#timed-desktop-lock).
 
 ## 4.9.10 - 2026-11-20
 

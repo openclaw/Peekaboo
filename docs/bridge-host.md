@@ -184,6 +184,22 @@ Peekaboo.app and the reusable daemon still use the full `PeekabooServices` regis
 browser, configuration, audio, and visualizer state. A follow-up can make that registry compose this native bundle once
 those app-only services are injected separately; moving them into the embedded runtime would defeat its lean boundary.
 
+## Desktop lock admission
+
+A host that coordinates the default per-user directory advertises the `desktopLockAdmission` capability and applies the [timed desktop lock](MCP.md#timed-desktop-lock) to every request that changes the desktop.
+The host owns no lock itself.
+It identifies each caller by the process generation in the connection's kernel audit token, never by request fields, and refuses a peer without one while any lock is live.
+It observes the lock when the request arrives, before any lane wait, and rechecks it in the same step that records the mutation.
+A refusal is a pre-dispatch `target_unavailable` outcome whose cause is `DESKTOP_LOCK_REFUSAL:<state>`; it adds no wire enum value or operation.
+
+Releasing, revoking, or disconnecting a held pointer that the host records for the same authenticated peer stays admitted after another session's grant, so a mouse button is not left down.
+An open held pointer does not delay that grant; its bounded expiry still releases it.
+Every other request, including a new hold, is an ordinary mutation.
+
+A client offers `desktop_lock` over a Bridge only to a host with this capability.
+A host without it ignores the lock, although current clients still check it before dispatching their own mutations.
+The Agent child launched by `bridge agent-trace` is its own session and does not inherit the requesting process's identity.
+
 ## Transport
 
 - **UNIX-domain socket**, single request per connection:

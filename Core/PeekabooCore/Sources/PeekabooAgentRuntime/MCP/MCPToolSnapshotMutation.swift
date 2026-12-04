@@ -1,4 +1,5 @@
 import Foundation
+import PeekabooAutomationKit
 import TachikomaMCP
 
 public enum MCPToolSnapshotEffect: Sendable, Equatable {
@@ -71,7 +72,7 @@ enum MCPToolCaptureRequirement: Sendable, Equatable {
             .requestedFinalScreenshot
         case "analyze", "browser", "permissions", "sleep", "inspect_ui", "click", "type", "set_value", "select_text",
              "action", "scroll", "press", "drag", "move", "app", "window", "menu", "clipboard", "paste",
-             "agent", "dock", "dialog", "space":
+             "agent", "dock", "dialog", "space", "desktop_lock":
             .never
         default:
             nil
@@ -287,6 +288,8 @@ public struct MCPToolSnapshotMutationScope: Sendable, Equatable {
     public let completedAt: Date?
     public let confirmedMutationCompletedAt: Date?
     public let observationPreservationAllowed: Bool?
+    /// The lease observed when the call arrived, for the coordinator to present at the mutation barrier.
+    public var desktopLockAdmission: DesktopLockAdmission?
 
     public init(
         id: UUID = UUID(),
@@ -321,7 +324,7 @@ public struct MCPToolSnapshotMutationScope: Sendable, Equatable {
         confirmedMutationCompletedAt: Date? = nil,
         observationPreservationAllowed: Bool? = nil) -> Self
     {
-        Self(
+        var completed = Self(
             id: self.id,
             toolName: self.toolName,
             startedAt: self.startedAt,
@@ -330,6 +333,8 @@ public struct MCPToolSnapshotMutationScope: Sendable, Equatable {
             completedAt: completedAt,
             confirmedMutationCompletedAt: confirmedMutationCompletedAt,
             observationPreservationAllowed: observationPreservationAllowed)
+        completed.desktopLockAdmission = self.desktopLockAdmission
+        return completed
     }
 }
 
@@ -344,6 +349,11 @@ public struct MCPToolMutationBarrierCompletion: Sendable, Equatable {
 }
 
 public protocol MCPToolSnapshotMutationCoordinating: Sendable {
+    /// Observes the desktop lease for a mutating call before it queues. The default is `nil`, for a coordinator
+    /// without a lease-checked barrier.
+    @MainActor
+    func captureDesktopLockAdmission() async throws -> DesktopLockAdmission?
+
     @MainActor
     func prepareMutation(_ scope: MCPToolSnapshotMutationScope) async throws
 
@@ -366,6 +376,11 @@ public protocol MCPToolSnapshotMutationCoordinating: Sendable {
 }
 
 extension MCPToolSnapshotMutationCoordinating {
+    @MainActor
+    public func captureDesktopLockAdmission() async throws -> DesktopLockAdmission? {
+        nil
+    }
+
     @MainActor
     public func prepareMutation(_: MCPToolSnapshotMutationScope) async throws {}
 
@@ -440,6 +455,9 @@ enum MCPToolSnapshotMutationPolicy {
             // Nested agent tools acquire this gate themselves; locking the outer call would deadlock.
             MCPToolSnapshotEffect.none
         case "analyze", "sleep":
+            MCPToolSnapshotEffect.none
+        case "desktop_lock":
+            // Its own pending mutation record would block the grant it requests.
             MCPToolSnapshotEffect.none
         default:
             nil

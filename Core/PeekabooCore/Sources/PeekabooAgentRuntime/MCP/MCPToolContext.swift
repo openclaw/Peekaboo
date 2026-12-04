@@ -38,6 +38,8 @@ public struct MCPToolContext: @unchecked Sendable {
     private typealias PendingInvalidationRecovery = @MainActor @Sendable () async throws -> ToolResponse?
 
     public let executionHost: PeekabooServiceExecutionHost
+    /// Present only on a public MCP server whose route enforces the lock. It exposes the `desktop_lock` tool.
+    public var desktopLock: MCPDesktopLockAuthority?
     public let automation: any UIAutomationServiceProtocol
     public let menu: any MenuServiceProtocol
     public let windows: any WindowManagementServiceProtocol
@@ -339,12 +341,28 @@ extension MCPToolContext {
         arguments: ToolArguments) async throws -> ToolResponse
     {
         let effect = MCPToolSnapshotMutationPolicy.effect(toolName: tool.name, arguments: arguments)
-        let mutationLane = self.mutationLane(for: tool.name, arguments: arguments)
-        let mutationExecutionGate = mutationLane.gate
-        let usesCoordinatorBarrier = mutationLane.usesCoordinatorBarrier
         if let rejection = self.executionRejection(tool, arguments: arguments, snapshotEffect: effect) {
             return rejection
         }
+        // Observed before any lane wait: a lease granted from here on, even to this session, does not admit the call.
+        let lockAdmission: DesktopLockAdmission?
+        do {
+            lockAdmission = try await self.desktopLockAdmission(for: effect)
+        } catch let error as DesktopLockError {
+            return MCPDesktopLockMetadata.refusalResponse(error)
+        }
+        return try await self.executeInLane(tool, arguments: arguments, effect: effect, lockAdmission: lockAdmission)
+    }
+
+    @MainActor
+    private func executeInLane(
+        _ tool: any MCPTool,
+        arguments: ToolArguments,
+        effect: MCPToolSnapshotEffect,
+        lockAdmission: DesktopLockAdmission?) async throws -> ToolResponse
+    {
+        let mutationLane = self.mutationLane(for: tool.name, arguments: arguments)
+        let usesCoordinatorBarrier = mutationLane.usesCoordinatorBarrier
         await self.uiSnapshots.synchronizeImplicitLatestInvalidationWatermark(
             self.snapshots.effectiveImplicitLatestInvalidationWatermark)
         guard effect != .none else {
@@ -352,7 +370,7 @@ extension MCPToolContext {
         }
 
         let sharedInvalidationGate = self.snapshotExecutionGate
-        let usesSeparateMutationGate = mutationExecutionGate !== sharedInvalidationGate
+        let usesSeparateMutationGate = mutationLane.gate !== sharedInvalidationGate
         try await self.acquireMutationLane(mutationLane)
         do {
             if let blocked = try await self.prepareMutationLaneForExecution(
@@ -397,12 +415,13 @@ extension MCPToolContext {
         }
         let executionArguments = targetAuthorization.arguments
 
-        let scope = MCPToolSnapshotMutationScope(
+        var scope = MCPToolSnapshotMutationScope(
             toolName: tool.name,
             effect: effect,
             preservedSnapshotID: effect == .mutationProducingFreshObservation
                 ? executionArguments.getString("snapshot")
                 : nil)
+        scope.desktopLockAdmission = lockAdmission
         var mutationPrepared = false
         var toolStarted = false
         do {
@@ -488,6 +507,10 @@ extension MCPToolContext {
             }
             await self.releaseMutationLane(mutationLane)
             return response
+        } catch let error as DesktopLockError where !mutationPrepared {
+            // The barrier recorded nothing, so this call was refused rather than failed.
+            await self.releaseMutationLane(mutationLane)
+            return MCPDesktopLockMetadata.refusalResponse(error)
         } catch {
             if mutationPrepared {
                 _ = await self.cleanupFailedMutation(
@@ -682,6 +705,15 @@ extension MCPToolContext {
         return nil
     }
 
+    private func desktopLockAdmission(for effect: MCPToolSnapshotEffect) async throws -> DesktopLockAdmission? {
+        switch effect {
+        case .none, .freshObservation:
+            nil
+        case .conditionalMutation, .mutation, .mutationProducingFreshObservation:
+            try await self.snapshotMutationCoordinator?.captureDesktopLockAdmission()
+        }
+    }
+
     @MainActor
     private func prepareMutation(
         _ scope: MCPToolSnapshotMutationScope,
@@ -821,7 +853,7 @@ extension MCPToolContext {
     }
 
     func replacingSnapshotOwner(with owner: MCPToolSnapshotOwner) -> Self {
-        Self(
+        var replacement = Self(
             automation: self.automation,
             menu: self.menu,
             windows: self.windows,
@@ -845,6 +877,8 @@ extension MCPToolContext {
             executionAuthority: self.executionAuthority,
             executionHost: self.executionHost,
             capturePreflightRefusal: self.capturePreflightRefusal)
+        replacement.desktopLock = self.desktopLock
+        return replacement
     }
 }
 

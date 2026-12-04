@@ -37,6 +37,7 @@ enum MCPToolResponseMetadataProjector {
 
     private static let safetyKeys = Self.actionOutcomeKeys.union([
         "browser_execution",
+        MCPDesktopLockMetadata.key,
         "error_code",
         "execution_policy",
         "snapshot_invalidation",
@@ -211,6 +212,12 @@ enum MCPToolResponseMetadataProjector {
         }
         if let targetReceipt = failure.targetReceipt {
             fields["target_receipt"] = try Value(targetReceipt)
+        }
+        for (key, value) in MCPDesktopLockMetadata.refusalFields(for: failure) {
+            if key == MCPDesktopLockMetadata.key, fields[key] != nil {
+                continue
+            }
+            fields[key] = value
         }
 
         return ToolResponse.error(

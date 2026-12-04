@@ -180,7 +180,7 @@ private enum BackgroundOnlyToolPolicy {
             arguments.getBool("web_focus") == true
                 ? .activation("web_focus=true can focus embedded foreground UI")
                 : nil
-        case "verify_state", "analyze", "sleep", "set_value", "select_text", "done", "need_info":
+        case "verify_state", "analyze", "sleep", "set_value", "select_text", "done", "need_info", "desktop_lock":
             nil
         case "permissions":
             self.normalized(arguments.getString("action")) == "request"
@@ -542,10 +542,11 @@ private enum BackgroundOnlyToolPolicy {
 }
 
 private enum ForegroundAllowedAgentToolPolicy {
+    /// `desktop_lock` is for foreground-authorized public MCP servers; Agent tool lists never include it.
     private static let allowedToolNames: Set<String> = [
-        "action", "analyze", "app", "browser", "capture", "click", "clipboard", "dialog", "dock", "done", "drag",
-        "image", "inspect_ui", "menu", "move", "need_info", "paste", "permissions", "press", "scroll", "see",
-        "set_value", "select_text", "sleep", "space", "type", "verify_state", "window",
+        "action", "analyze", "app", "browser", "capture", "click", "clipboard", "desktop_lock", "dialog", "dock",
+        "done", "drag", "image", "inspect_ui", "menu", "move", "need_info", "paste", "permissions", "press", "scroll",
+        "see", "set_value", "select_text", "sleep", "space", "type", "verify_state", "window",
     ]
 
     static func refusalMessage(toolName: String) -> String? {

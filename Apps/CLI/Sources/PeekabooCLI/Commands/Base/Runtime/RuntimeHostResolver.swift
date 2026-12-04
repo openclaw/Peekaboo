@@ -1095,7 +1095,8 @@ extension RuntimeHostResolver {
             browserSessionTransport: BridgeCapabilityPolicy.supportsBrowserConnectionHandoff(for: handshake)
                 ? PeekabooBridgeRemoteBrowserSessionTransport(client: client)
                 : nil,
-            desktopMutationWatermarkStore: DesktopMutationWatermarkStore()
+            desktopMutationWatermarkStore: DesktopMutationWatermarkStore(),
+            supportsDesktopLockAdmission: BridgeCapabilityPolicy.supportsDesktopLockAdmission(for: handshake)
         )
     }
 

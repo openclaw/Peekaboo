@@ -1,0 +1,198 @@
+import Foundation
+import PeekabooAgentRuntimeTestSupport
+import PeekabooBridge
+import PeekabooFoundation
+import Testing
+@testable import PeekabooAgentRuntime
+@testable import PeekabooCLI
+@testable import PeekabooCore
+
+/// How `peekaboo mcp serve` selects lease authority for its execution route, and how the production mutation
+/// coordinator presents the admission captured before a call queued. Every store lives in a temporary root.
+@Suite(.tags(.safe), .serialized, AuthorityTestIsolation())
+@MainActor
+struct MCPDesktopLockRouteTests {
+    private static let session = DesktopLockSession(processIdentifier: 6001, processStartIdentity: 61)
+    private static let foreign = DesktopLockSession(processIdentifier: 6002, processStartIdentity: 62)
+
+    @Test
+    func `the lock is offered on the local route and only on a bridge route whose host admits leases`() {
+        let root = Root()
+        defer { root.remove() }
+        let tracker = root.tracker()
+        func authority(_ services: any PeekabooServiceProviding) -> MCPDesktopLockAuthority? {
+            MCPCommand.Serve.desktopLockAuthority(services: services, mutationTracker: tracker)
+        }
+        let client = PeekabooBridgeClient(socketPath: root.url.appendingPathComponent("absent.sock").path)
+
+        #expect(authority(PeekabooServices(initializeAgentService: false))?.session == Self.session)
+        #expect(authority(RemotePeekabooServices(client: client)) == nil)
+        #expect(authority(RemotePeekabooServices(client: client, supportsDesktopLockAdmission: true))?.session ==
+            Self.session)
+        #expect(MCPCommand.Serve.desktopLockAuthority(
+            services: PeekabooServices(initializeAgentService: false),
+            mutationTracker: root.tracker(session: nil)
+        ) == nil)
+    }
+
+    @Test(arguments: [true, false])
+    func `host lease admission is read from the handshake capability`(advertised: Bool) {
+        let handshake = PeekabooBridgeHandshakeResponse(
+            negotiatedVersion: PeekabooBridgeConstants.protocolVersion,
+            hostKind: .gui,
+            build: nil,
+            supportedOperations: [],
+            hostCapabilities: advertised ? [PeekabooBridgeHostCapability.desktopLockAdmission] : []
+        )
+
+        #expect(BridgeCapabilityPolicy.supportsDesktopLockAdmission(for: handshake) == advertised)
+    }
+
+    @Test
+    func `the serve context carries lease authority and nested Agent contexts do not`() throws {
+        let root = Root()
+        defer { root.remove() }
+        let services = AuthorityTestSupport.services()
+        let agent = try AuthorityTestSupport.agent(services: services)
+        services.agent = agent
+        let runtime = root.runtime(services: services, tracker: root.tracker())
+
+        let context = MCPCommand.Serve.makeToolContext(
+            services: services,
+            snapshotMutationCoordinator: runtime.toolSnapshotMutationCoordinator,
+            desktopLock: MCPCommand.Serve.desktopLockAuthority(
+                services: services,
+                mutationTracker: runtime.interactionMutationTracker
+            )
+        )
+
+        #expect(context.desktopLock?.session == Self.session)
+        #expect(agent.makeToolContext().desktopLock == nil)
+    }
+
+    @Test(arguments: [true, false])
+    func `the barrier presents the admission captured before queueing`(ownerCapturedItsLease: Bool) async throws {
+        let root = Root()
+        defer { root.remove() }
+        let tracker = root.tracker()
+        let coordinator = root.runtime(tracker: tracker).toolSnapshotMutationCoordinator
+        if ownerCapturedItsLease {
+            try await root.grant(Self.session)
+        }
+        var scope = MCPToolSnapshotMutationScope(toolName: "click", effect: .mutation)
+        scope.desktopLockAdmission = try await coordinator.captureDesktopLockAdmission()
+        #expect(scope.desktopLockAdmission?.session == Self.session)
+
+        if ownerCapturedItsLease {
+            try await coordinator.prepareMutation(scope)
+            #expect(tracker.hasPendingDurableMutation)
+            #expect(await coordinator.cancelMutation(scope))
+        } else {
+            // The same session acquiring after the call was observed does not lend the call its new lease.
+            try await root.grant(Self.session)
+            await #expect(throws: DesktopLockError.leaseChanged) {
+                try await coordinator.prepareMutation(scope)
+            }
+        }
+        #expect(!tracker.hasPendingDurableMutation)
+    }
+
+    @Test(arguments: [false, true])
+    func `a concurrent lane barrier presents the captured admission too`(ownLease: Bool) async throws {
+        let root = Root()
+        defer { root.remove() }
+        let tracker = root.tracker()
+        let coordinator = root.runtime(tracker: tracker).toolSnapshotMutationCoordinator
+        var scope = MCPToolSnapshotMutationScope(toolName: "browser", effect: .mutation)
+        scope.desktopLockAdmission = try await coordinator.captureDesktopLockAdmission()
+        try await root.grant(ownLease ? Self.session : Self.foreign)
+
+        await #expect(throws: DesktopLockError.self) {
+            try await coordinator.prepareConcurrentMutation(scope)
+        }
+        #expect(!tracker.hasPendingDurableMutation)
+    }
+
+    @Test
+    func `a remote fresh observation holds its admission while the host owns the barrier`() async throws {
+        let root = Root()
+        defer { root.remove() }
+        let tracker = root.tracker()
+        let coordinator = root.runtime(tracker: tracker, remoteSocketPath: "/tmp/selected.sock")
+            .toolSnapshotMutationCoordinator
+        var scope = MCPToolSnapshotMutationScope(toolName: "see", effect: .mutationProducingFreshObservation)
+        scope.desktopLockAdmission = try await coordinator.captureDesktopLockAdmission()
+
+        try await coordinator.prepareMutation(scope)
+
+        #expect(!tracker.hasPendingDurableMutation)
+        #expect(try await root.store().acquireDesktopLock(session: Self.session, ttlSeconds: 60) == .busy(.draining))
+        #expect(await coordinator.cancelMutation(scope))
+        try await root.grant(Self.session)
+    }
+
+    @Test
+    func `a remote fresh observation is refused before dispatch past a foreign lease`() async throws {
+        let root = Root()
+        defer { root.remove() }
+        let coordinator = root.runtime(tracker: root.tracker(), remoteSocketPath: "/tmp/selected.sock")
+            .toolSnapshotMutationCoordinator
+        var scope = MCPToolSnapshotMutationScope(toolName: "see", effect: .mutationProducingFreshObservation)
+        scope.desktopLockAdmission = try await coordinator.captureDesktopLockAdmission()
+        try await root.grant(Self.foreign)
+
+        await #expect(throws: DesktopLockError.self) {
+            try await coordinator.prepareMutation(scope)
+        }
+    }
+
+    private struct Root {
+        let url = FileManager.default.temporaryDirectory
+            .appendingPathComponent("peekaboo-cli-lock-route-\(UUID().uuidString)", isDirectory: true)
+
+        func store() -> DesktopMutationWatermarkStore {
+            DesktopMutationWatermarkStore(directoryURL: self.url)
+        }
+
+        @MainActor
+        func tracker(
+            session: DesktopLockSession? = MCPDesktopLockRouteTests.session
+        ) -> InteractionMutationTracker {
+            InteractionMutationTracker(desktopMutationWatermarkStore: self.store(), desktopLockSession: session)
+        }
+
+        @MainActor
+        func runtime(
+            services: PeekabooServices? = nil,
+            tracker: InteractionMutationTracker,
+            remoteSocketPath: String? = nil
+        ) -> CommandRuntime {
+            CommandRuntime(
+                configuration: .init(
+                    verbose: false,
+                    jsonOutput: false,
+                    logLevel: nil,
+                    captureEnginePreference: nil,
+                    inputStrategy: nil
+                ),
+                services: services ?? PeekabooServices(
+                    snapshotManager: InMemorySnapshotManager(),
+                    initializeAgentService: false
+                ),
+                selectedRemoteSocketPath: remoteSocketPath,
+                interactionMutationTracker: tracker
+            )
+        }
+
+        func grant(_ session: DesktopLockSession) async throws {
+            let result = try await self.store().acquireDesktopLock(session: session, ttlSeconds: 60)
+            guard case .granted = result else {
+                throw PeekabooError.operationError(message: "Fixture lease was not granted: \(result)")
+            }
+        }
+
+        func remove() {
+            try? FileManager.default.removeItem(at: self.url)
+        }
+    }
+}

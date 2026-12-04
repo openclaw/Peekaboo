@@ -90,6 +90,16 @@ public enum MCPToolCatalog {
     }
 
     public static func unfilteredTools(context: MCPToolContext) -> [any MCPTool] {
+        self.coreTools(context: context) + self.desktopLockTools(context: context)
+    }
+
+    /// Offered only with lock authority and a mutation coordinator to carry each call's admission to a barrier.
+    private static func desktopLockTools(context: MCPToolContext) -> [any MCPTool] {
+        guard let authority = context.desktopLock, context.snapshotMutationCoordinator != nil else { return [] }
+        return [DesktopLockTool(authority: authority)]
+    }
+
+    private static func coreTools(context: MCPToolContext) -> [any MCPTool] {
         [
             // Core tools
             ImageTool(context: context),

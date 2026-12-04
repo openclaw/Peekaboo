@@ -782,7 +782,8 @@ struct PeekabooBridgeHeldPointerLifecycleTests {
     private func makeHost(
         protocolVersion: PeekabooBridgeProtocolVersion,
         supportsStatelessClickVariants: Bool = true,
-        supportsExactWindowHeldPointerLifecycle: Bool = true) async -> HostFixture
+        supportsExactWindowHeldPointerLifecycle: Bool = true,
+        desktopMutationWatermarkStore: DesktopMutationWatermarkStore? = nil) async -> HostFixture
     {
         await MainActor.run {
             let automation = HeldPointerBridgeAutomationStub(
@@ -814,6 +815,7 @@ struct PeekabooBridgeHeldPointerLifecycleTests {
                     .revokeExactWindowHeldPointer,
                     .disconnectExactWindowHeldPointerOwner,
                 ],
+                desktopMutationWatermarkStore: desktopMutationWatermarkStore,
                 permissionStatusEvaluator: { _ in
                     PermissionsStatus(
                         screenRecording: true,
@@ -831,6 +833,124 @@ struct PeekabooBridgeHeldPointerLifecycleTests {
                 permissions: permissions,
                 automation: automation)
         }
+    }
+}
+
+// MARK: - Desktop lock
+
+/// A hold can outlive the request that began it, so a lease may be granted before its mouse-up arrives.
+extension PeekabooBridgeHeldPointerLifecycleTests {
+    private static let leaseHolder = DesktopLockSession(processIdentifier: 4001, processStartIdentity: 11)
+
+    @Test(arguments: ["release", "revoke", "disconnect"])
+    func `the authenticated owner finishes its admitted hold past a later foreign lease`(
+        terminal: String) async throws
+    {
+        try await self.withLockedHeldPointer { fixture, client, store, root in
+            let owner = try await client.createExactWindowHeldPointerOwner()
+            let begin = try await client.beginExactWindowPointerHold(owner: owner, request: fixture.automation.request)
+            _ = try await store.acquireDesktopLock(session: Self.leaseHolder, ttlSeconds: 60)
+
+            switch terminal {
+            case "release":
+                _ = try await client.releaseExactWindowPointerHold(owner: owner, receipt: begin.payload)
+            case "revoke":
+                _ = try await client.revokeExactWindowPointerHold(owner: owner, receipt: begin.payload)
+            default:
+                _ = try await client.disconnectExactWindowHeldPointerOwner(owner)
+            }
+
+            #expect(await fixture.automation.terminalDispatchCount == 1)
+            #expect(Self.pendingCount(in: root) == 0)
+        }
+    }
+
+    @Test
+    func `only the recorded hold and its authenticated owner pass a foreign lease`() async throws {
+        try await self.withLockedHeldPointer { fixture, client, store, root in
+            let owner = try await client.createExactWindowHeldPointerOwner()
+            let idleOwner = try await client.createExactWindowHeldPointerOwner()
+            let begin = try await client.beginExactWindowPointerHold(owner: owner, request: fixture.automation.request)
+            _ = try await store.acquireDesktopLock(session: Self.leaseHolder, ttlSeconds: 60)
+
+            // A new hold, another owner's receipt, and an owner with nothing held are ordinary mutations.
+            await Self.expectLeaseRefusal {
+                _ = try await client.beginExactWindowPointerHold(owner: idleOwner, request: fixture.automation.request)
+            }
+            await Self.expectLeaseRefusal {
+                _ = try await client.releaseExactWindowPointerHold(owner: idleOwner, receipt: begin.payload)
+            }
+            await Self.expectLeaseRefusal {
+                _ = try await client.disconnectExactWindowHeldPointerOwner(idleOwner)
+            }
+            // A caller without the owner's authenticated generation gains nothing from naming the hold.
+            await Self.expectLeaseRefusal {
+                let session = PeekabooBridgeNegotiatedSessionCapabilities(
+                    protocolVersion: PeekabooBridgeConstants.protocolVersion,
+                    statelessClickVariants: true,
+                    exactWindowHeldPointerLifecycle: true)
+                _ = try await PeekabooBridgeRequestContext.$negotiatedSessionCapabilities.withValue(session) {
+                    try await fixture.server.route(
+                        .releaseExactWindowHeldPointer(.init(owner: owner, receipt: begin.payload)),
+                        peer: nil)
+                }
+            }
+            #expect(await fixture.automation.terminalDispatchCount == 0)
+            #expect(Self.pendingCount(in: root) == 0)
+
+            _ = try await client.releaseExactWindowPointerHold(owner: owner, receipt: begin.payload)
+            #expect(await fixture.automation.terminalDispatchCount == 1)
+        }
+    }
+
+    private static func expectLeaseRefusal(
+        sourceLocation: SourceLocation = #_sourceLocation,
+        _ operation: () async throws -> Void) async
+    {
+        let cause: String?
+        do {
+            try await operation()
+            Issue.record("Expected a refusal", sourceLocation: sourceLocation)
+            return
+        } catch let failure as DesktopActionFailure {
+            #expect(failure.outcome.dispatchState == .none, sourceLocation: sourceLocation)
+            cause = failure.causeDescription
+        } catch let envelope as PeekabooBridgeErrorEnvelope {
+            cause = envelope.actionFailureCauseDescription
+        } catch {
+            Issue.record("Unexpected error: \(error)", sourceLocation: sourceLocation)
+            return
+        }
+        #expect(
+            DesktopLockError.refusalState(causeDescription: cause) == "held_by_other",
+            sourceLocation: sourceLocation)
+    }
+
+    private static func pendingCount(in root: URL) -> Int {
+        let pending = root.appendingPathComponent("desktop-mutation-pending", isDirectory: true)
+        return (try? FileManager.default.contentsOfDirectory(atPath: pending.path).count) ?? 0
+    }
+
+    private func withLockedHeldPointer(
+        _ body: (HostFixture, PeekabooBridgeClient, DesktopMutationWatermarkStore, URL) async throws -> Void)
+        async throws
+    {
+        let root = URL(fileURLWithPath: "/tmp/pbhp-\(UUID().uuidString.prefix(13))", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = DesktopMutationWatermarkStore(directoryURL: root)
+        let fixture = await self.makeHost(
+            protocolVersion: PeekabooBridgeConstants.protocolVersion,
+            desktopMutationWatermarkStore: DesktopMutationWatermarkStore(directoryURL: root))
+        try await fixture.host.startChecked()
+        do {
+            let client = TrustedBridgeClientFixture.make(socketPath: fixture.socketPath, requestTimeoutSec: 5)
+            _ = try await client.handshake(client: Self.clientIdentity)
+            try await body(fixture, client, store, root)
+        } catch {
+            await fixture.host.stop()
+            throw error
+        }
+        await fixture.host.stop()
     }
 }
 

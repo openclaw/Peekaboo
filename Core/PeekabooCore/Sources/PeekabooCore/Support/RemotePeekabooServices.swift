@@ -27,6 +27,8 @@ public final class RemotePeekabooServices: PeekabooServiceProviding {
     public let screens: any ScreenServiceProtocol
     public let browser: any BrowserMCPClientProviding
     public let agent: (any AgentServiceProtocol)?
+    /// The host checks the desktop lease against each caller's authenticated process generation.
+    public let supportsDesktopLockAdmission: Bool
 
     private let client: PeekabooBridgeClient
     private let supportsPostEventPermissionRequest: Bool
@@ -93,9 +95,11 @@ public final class RemotePeekabooServices: PeekabooServiceProviding {
         supportsProcessGenerationPinnedApplicationHide: Bool = false,
         allowLocalApplicationFallback: Bool = false,
         browserSessionTransport: (any RemoteBrowserMCPSessionTransport)? = nil,
-        desktopMutationWatermarkStore: DesktopMutationWatermarkStore? = nil)
+        desktopMutationWatermarkStore: DesktopMutationWatermarkStore? = nil,
+        supportsDesktopLockAdmission: Bool = false)
     {
         self.client = client
+        self.supportsDesktopLockAdmission = supportsDesktopLockAdmission
         self.supportsPostEventPermissionRequest = supportsPostEventPermissionRequest
         let supportsRemoteDesktopObservationOCR = supportsDesktopObservation && supportsDesktopObservationOCR
         let supportsRemoteCaptureEnginePreference = supportsDesktopObservation &&

@@ -84,6 +84,51 @@ The stdio server reserves stdout exclusively for newline-delimited JSON-RPC mess
 bytes onto that channel. In particular, MCP `clipboard` rejects `outputPath: "-"`; omit `outputPath` for UTF-8 text or
 provide a filesystem path for binary clipboard data. The separate CLI `clipboard get --output -` contract is unchanged.
 
+## Timed desktop lock
+
+`desktop_lock` lets one MCP session reserve desktop changes for a bounded time while other sessions keep observing.
+Nothing is locked until a session asks for it, and no session needs the lock while the desktop is free.
+
+| `action` | Fields | Result |
+| --- | --- | --- |
+| `acquire` | `ttl_seconds` 1-300, optional `wait_seconds` 0-30 (default 0) | A grant with a private `lease_id`, or `DESKTOP_LOCK_BUSY` naming `held_by_other`, `draining`, or `unreadable`. The current owner gets `DESKTOP_LOCK_ALREADY_HELD`. |
+| `renew` | `lease_id`, `ttl_seconds` 1-300 | The expiry becomes `ttl_seconds` from now, which may shorten it. |
+| `release` | `lease_id` | The lock ends immediately. A wrong, expired, or foreign `lease_id` gets `DESKTOP_LOCK_NOT_OWNER`. |
+| `status` | none | `free`, `held_by_self` with its `lease_id`, or `held_by_other`. |
+
+```json
+{ "action": "acquire", "ttl_seconds": 120, "wait_seconds": 20 }
+```
+
+Responses carry a `desktop_lock` object in `_meta` with `state`, `remaining_seconds` where known, and `lease_id` only
+for its owner.
+`ttl_seconds` and `wait_seconds` must be JSON integers.
+Unlike other tools, `desktop_lock` rejects numeric strings and decimal forms that are not decoded as integers.
+
+While one session holds the lock:
+
+- Observation keeps working for every session.
+- Another session's call that would change UI, focus, clipboard, browser, or shell state is refused before dispatch with `error_code: "DESKTOP_LOCK_REFUSAL"`, `desktop_lock.state: "held_by_other"`, and a retry-safe refusal outcome.
+- A call is admitted against the lock observed when it arrived.
+  A lock granted after that, even to the same session, refuses the call with state `lease_changed`, so send actions after the `acquire` response instead of alongside it.
+- A change admitted before a grant finishes first.
+  Until it does, `acquire` reports `draining`.
+
+The lock is never renewed automatically and ends only by release, expiry, or reboot.
+Closing or restarting the MCP server does not release it, and a new process cannot take it over.
+If an `acquire` reply is lost, `status` from the same running server returns the `lease_id`.
+`wait_seconds` bounds one call, waiting sessions have no ordering, and the value should stay well below the client's tool-call timeout.
+
+The tool is listed only when the server's route enforces the lock: a local `peekaboo mcp` server, or a Bridge host that advertises the `desktopLockAdmission` capability.
+Older hosts and applications that embed `PeekabooMCPServer` without a mutation coordinator do not offer it.
+`PEEKABOO_DISABLE_TOOLS=desktop_lock` or a tool allow list hides it like any other tool.
+
+The lock coordinates Peekaboo builds that support it under one macOS user account.
+It is not a security boundary.
+Older Peekaboo binaries, manual input, KVM devices, other automation tools, the Peekaboo.app built-in agent, and applications that drive automation services without a mutation coordinator are not blocked.
+Standalone `peekaboo` commands and `peekaboo agent` runs are separate sessions and are refused while another session holds the lock.
+The `agent` tool inside the owning server acts under its owner's lock and cannot administer it.
+
 ## Analyzing existing image files
 
 The `analyze` tool accepts existing `.png`, `.jpg`, `.jpeg`, and `.webp` files. Image-file analysis accepts

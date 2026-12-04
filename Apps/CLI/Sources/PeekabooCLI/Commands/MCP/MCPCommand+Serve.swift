@@ -100,7 +100,11 @@ extension MCPCommand {
                         basePolicy: self.allowForeground ? .foregroundAllowed : .backgroundOnly,
                         temporaryClipboardPasteGranted: self.allowTemporaryClipboard
                     ),
-                    capturePreflightRefusal: runtime.toolCapturePreflightRefusal
+                    capturePreflightRefusal: runtime.toolCapturePreflightRefusal,
+                    desktopLock: Self.desktopLockAuthority(
+                        services: runtime.services,
+                        mutationTracker: runtime.interactionMutationTracker
+                    )
                 )
                 let browserHandoff = runtime.browserHandoffReceiptBundleData.map {
                     BrowserMCPHandoffGrant(payload: $0)
@@ -174,7 +178,8 @@ extension MCPCommand {
             services: any PeekabooServiceProviding,
             snapshotMutationCoordinator: (any MCPToolSnapshotMutationCoordinating)?,
             executionAuthority: MCPToolExecutionAuthority = .backgroundOnly,
-            capturePreflightRefusal: MCPToolCapturePreflightRefusal? = nil
+            capturePreflightRefusal: MCPToolCapturePreflightRefusal? = nil,
+            desktopLock: MCPDesktopLockAuthority? = nil
         ) -> MCPToolContext {
             let snapshotExecutionGate: MCPToolSnapshotExecutionGate
             if let agent = services.agent as? PeekabooAgentService {
@@ -185,13 +190,28 @@ extension MCPCommand {
                 snapshotExecutionGate = MCPToolSnapshotExecutionGate()
             }
 
-            return MCPToolContext(
+            var context = MCPToolContext(
                 services: services,
                 snapshotMutationCoordinator: snapshotMutationCoordinator,
                 snapshotExecutionGate: snapshotExecutionGate,
                 executionAuthority: executionAuthority,
                 capturePreflightRefusal: capturePreflightRefusal
             )
+            context.desktopLock = desktopLock
+            return context
+        }
+
+        /// Lease authority for this server process, only where its route enforces the lease against that process:
+        /// local services behind the caller barrier, or a Bridge host that checks each peer's kernel identity.
+        static func desktopLockAuthority(
+            services: any PeekabooServiceProviding,
+            mutationTracker: InteractionMutationTracker
+        ) -> MCPDesktopLockAuthority? {
+            if services.executionHost == .remote,
+               (services as? RemotePeekabooServices)?.supportsDesktopLockAdmission != true {
+                return nil
+            }
+            return mutationTracker.desktopLockAuthority
         }
 
         static func transportType(named name: String) -> PeekabooCore.TransportType? {
