@@ -638,6 +638,9 @@ final class PeekabooBridgeBrowserHandoffGrantRegistry {
         let hold = PeekabooBridgeRequestContext.browserConnectionHold
         hold?.retain()
         let providerTask = Task { @MainActor in
+            #if DEBUG
+            self.transferWillStartForTesting?()
+            #endif
             do {
                 do {
                     defer { hold?.release() }
@@ -687,6 +690,9 @@ final class PeekabooBridgeBrowserHandoffGrantRegistry {
     }
 
     #if DEBUG
+    /// Runs in the transfer worker immediately before it enters the provider.
+    var transferWillStartForTesting: (@MainActor () -> Void)?
+
     var occupiedCapacityForTesting: Int {
         self.occupiedCapacity
     }

@@ -95,6 +95,89 @@ struct PeekabooBridgeBrowserLockTests {
     }
 
     @Test
+    func `a completed handoff is recovered under another session's lock without a new transfer`() async throws {
+        let host = try await BrowserLockHost.make()
+        defer { host.remove() }
+        guard case let .browserSessionBootstrap(first) = try await host.bootstrapHandoff() else {
+            Issue.record("Expected the handoff to succeed while the desktop is free")
+            return
+        }
+        _ = try await host.grant(Self.foreign)
+
+        // The caller lost the reply and retries with the same claim.
+        let retried = try await host.bootstrapHandoff()
+
+        guard case let .browserSessionBootstrap(recovered) = retried else {
+            Issue.record("Expected the completed handoff to be returned, got \(retried)")
+            return
+        }
+        #expect(recovered.sessionID == first.sessionID)
+        #expect(host.provider.bootstrapCount == 1)
+        #expect(host.reservationCount == 0)
+        #expect(host.pendingCount == 0)
+    }
+
+    @Test(.timeLimit(.minutes(1)))
+    func `a retry joins a transfer in flight without a second transfer`() async throws {
+        let host = try await BrowserLockHost.make(blocksTransfer: true)
+        defer { host.remove() }
+        let first = Task { @MainActor in try await host.bootstrapHandoff() }
+        #expect(await Self.waitUntil { host.provider.bootstrapCount == 1 })
+
+        let joined = Task { @MainActor in try await host.bootstrapHandoff() }
+        try await Task.sleep(for: .milliseconds(100))
+        // Joining the claim takes nothing of its own.
+        #expect(host.reservationCount == 1)
+        host.provider.releaseTransfer()
+
+        guard case let .browserSessionBootstrap(one) = try await first.value,
+              case let .browserSessionBootstrap(two) = try await joined.value
+        else {
+            Issue.record("Expected both requests to receive the session")
+            return
+        }
+        #expect(one.sessionID == two.sessionID)
+        #expect(host.provider.bootstrapCount == 1)
+        #expect(await Self.waitUntil { host.reservationCount == 0 })
+    }
+
+    @Test(.timeLimit(.minutes(1)), arguments: [true, false])
+    func `a caller that leaves before the transfer worker starts reaches no provider and keeps its claim`(
+        cancelsRequest: Bool
+    ) async throws {
+        let host = try await BrowserLockHost.make()
+        defer { host.remove() }
+        let connection = ConnectionSwitch()
+        let request = RequestBox()
+        // The last moment before the worker would enter the provider: the registry's own checks have passed.
+        host.registry.transferWillStartForTesting = {
+            if cancelsRequest {
+                request.task?.cancel()
+            } else {
+                connection.disconnect()
+            }
+        }
+        request.task = Task { @MainActor in
+            try await PeekabooBridgeRequestContext.$clientConnectionProbe.withValue({ connection.isConnected }) {
+                try await host.bootstrapHandoff()
+            }
+        }
+
+        _ = await request.task?.result
+        host.registry.transferWillStartForTesting = nil
+
+        #expect(host.provider.bootstrapCount == 0)
+        #expect(host.provider.discardCount == 0)
+        #expect(await Self.waitUntil { host.reservationCount == 0 })
+        // Nothing moved, so the same claim can still be made.
+        guard case .browserSessionBootstrap = try await host.bootstrapHandoff() else {
+            Issue.record("Expected the untouched claim to succeed")
+            return
+        }
+        #expect(host.provider.bootstrapCount == 1)
+    }
+
+    @Test
     func `an explicit disconnect holds back a grant without hiding anyone's snapshots`() async throws {
         let host = try await BrowserLockHost.make()
         defer { host.remove() }
@@ -195,6 +278,10 @@ private final class BrowserLockHost {
 
     var pendingDirectory: URL {
         self.root.appendingPathComponent("state/desktop-mutation-pending", isDirectory: true)
+    }
+
+    var registry: PeekabooBridgeBrowserHandoffGrantRegistry {
+        self.server.browserHandoffGrantRegistry
     }
 
     var reservationDirectory: URL {
@@ -412,6 +499,24 @@ private final class TransferStub: PeekabooBridgeBrowserSessionBootstrapProviding
     func disconnectBrowserSession(_: UUID) async throws {
         throw PeekabooError.operationError(message: "Unused fixture disconnect")
     }
+}
+
+private final class ConnectionSwitch: @unchecked Sendable {
+    private let lock = NSLock()
+    private var connected = true
+
+    var isConnected: Bool {
+        self.lock.withLock { self.connected }
+    }
+
+    func disconnect() {
+        self.lock.withLock { self.connected = false }
+    }
+}
+
+@MainActor
+private final class RequestBox {
+    var task: Task<PeekabooBridgeResponse, any Error>?
 }
 
 private final class HeldClock: @unchecked Sendable {

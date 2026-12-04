@@ -17,6 +17,19 @@ struct SetupFocusRefusalReceiptTests {
         case move
     }
 
+    /// Commands that observe again when their latest snapshot lacks the element they name.
+    enum RefreshScenario: String, CaseIterable, Sendable {
+        case click, drag, move, scroll, setValue
+
+        /// `click`, `drag`, and `move` take their invalidation mark back; the others keep the older conservative one.
+        var withdrawsItsMark: Bool {
+            switch self {
+            case .click, .drag, .move: true
+            case .scroll, .setValue: false
+            }
+        }
+    }
+
     private static let lockCause = "DESKTOP_LOCK_REFUSAL:held_by_other"
 
     @Test(arguments: Scenario.allCases)
@@ -76,10 +89,71 @@ struct SetupFocusRefusalReceiptTests {
         #expect(fixture.snapshots.invalidationCutoffs.isEmpty)
     }
 
+    @Test(arguments: RefreshScenario.allCases)
+    func `a lock refusal after a refresh that focused web content is not safe to retry`(
+        scenario: RefreshScenario
+    ) async throws {
+        let fixture = Fixture(focusOutcome: .confirmedNoChange(route: .bridge))
+        _ = try await fixture.publishSnapshotWithoutTheElement()
+
+        let report = try await fixture.run(scenario)
+
+        #expect(fixture.observation.requestCount == 1)
+        #expect(fixture.automation.refusedInputCount == 1)
+        #expect(report.exitStatus == 1)
+        #expect(report.mutationDispatched == true)
+        #expect(report.retrySafe == false)
+        #expect(report.details == Self.lockCause)
+        // Only the observation ran; no click or pointer input is claimed.
+        #expect(report.deliveryMechanism == DesktopActionOutcome.Delivery.Mechanism.capturePipeline.rawValue)
+    }
+
+    @Test(arguments: RefreshScenario.allCases)
+    func `a lock refusal after a refresh that changed nothing stays a retry safe refusal`(
+        scenario: RefreshScenario
+    ) async throws {
+        let fixture = Fixture(focusOutcome: .confirmedNoChange(route: .bridge))
+        fixture.observation.outcome = .confirmedNoChange(route: .bridge)
+        _ = try await fixture.publishSnapshotWithoutTheElement()
+
+        let report = try await fixture.run(scenario)
+
+        #expect(fixture.observation.requestCount == 1)
+        #expect(fixture.automation.refusedInputCount == 1)
+        #expect(report.exitStatus == 1)
+        #expect(report.mutationDispatched == false)
+        #expect(report.retrySafe == true)
+        #expect(report.details == Self.lockCause)
+    }
+
+    @Test(arguments: RefreshScenario.allCases)
+    func `a lock refusal of the refresh itself stays retry safe and keeps the published snapshot`(
+        scenario: RefreshScenario
+    ) async throws {
+        let fixture = Fixture(focusOutcome: .confirmedNoChange(route: .bridge))
+        fixture.observation.refusal = Fixture.refusal
+        let published = try await fixture.publishSnapshotWithoutTheElement()
+
+        let report = try await fixture.run(scenario)
+
+        #expect(fixture.observation.requestCount == 1)
+        #expect(fixture.automation.refusedInputCount == 0)
+        #expect(report.exitStatus == 1)
+        #expect(report.mutationDispatched == false)
+        #expect(report.retrySafe == true)
+        #expect(report.details == Self.lockCause)
+        #expect(try await fixture.snapshots.listSnapshots().map(\.id) == [published])
+        if scenario.withdrawsItsMark {
+            #expect(fixture.snapshots.invalidationCutoffs.isEmpty)
+            #expect(await fixture.snapshots.getMostRecentSnapshot() == published)
+        }
+    }
+
     private struct Report {
         let exitStatus: Int32
         let effect: String?
         let state: String?
+        let deliveryMechanism: String?
         let details: String?
         let retrySafe: Bool?
         let mutationDispatched: Bool?
@@ -93,28 +167,95 @@ struct SetupFocusRefusalReceiptTests {
         let automation: RefusingInputAutomationService
         let windows: SetupFocusWindowService
         let snapshots: StubSnapshotManager
+        let observation: RefreshingObservationService
 
         init(focusOutcome: DesktopActionOutcome) {
             self.automation = RefusingInputAutomationService(refusal: Fixture.refusal)
             self.windows = SetupFocusWindowService(focusOutcome: focusOutcome)
-            self.snapshots = StubSnapshotManager()
+            let snapshots = StubSnapshotManager()
+            self.snapshots = snapshots
+            self.observation = RefreshingObservationService(snapshots: snapshots) { snapshotID in
+                Fixture.detection(snapshotID: snapshotID, elementID: "B2")
+            }
+        }
+
+        /// The latest snapshot holds only `B1`, so a command naming `B2` observes again.
+        func publishSnapshotWithoutTheElement() async throws -> String {
+            let snapshotID = try await self.snapshots.createSnapshot()
+            try await self.snapshots.storeDetectionResult(
+                snapshotId: snapshotID,
+                result: Self.detection(snapshotID: snapshotID, elementID: "B1")
+            )
+            self.automation.setWaitForElementResult(
+                WaitForElementResult(
+                    found: true,
+                    element: Self.detection(snapshotID: snapshotID, elementID: "B2").elements.findById("B2"),
+                    waitTime: 0
+                ),
+                for: .elementId("B2")
+            )
+            return snapshotID
+        }
+
+        private static func detection(snapshotID: String, elementID: String) -> ElementDetectionResult {
+            let element = DetectedElement(
+                id: elementID,
+                type: .button,
+                label: "Save",
+                bounds: CGRect(x: 40, y: 60, width: 80, height: 30)
+            )
+            return ElementDetectionResult(
+                snapshotId: snapshotID,
+                screenshotPath: "/tmp/synthetic-setup-focus.png",
+                elements: DetectedElements(buttons: [element]),
+                metadata: DetectionMetadata(
+                    detectionTime: 0,
+                    elementCount: 1,
+                    method: "stub",
+                    windowContext: WindowContext(
+                        applicationName: "InputFixture",
+                        applicationProcessId: InputFocusFixtures.processIdentifier,
+                        applicationProcessStartIdentity: InputFocusFixtures.processStartIdentity,
+                        windowTitle: "Input Fixture",
+                        windowID: InputFocusFixtures.windowID,
+                        windowBounds: InputFocusFixtures.bounds,
+                        windowMutationIdentity: InputFocusFixtures.identity()
+                    )
+                )
+            )
+        }
+
+        func run(_ scenario: RefreshScenario) async throws -> Report {
+            let arguments: [String] = switch scenario {
+            case .click: ["click", "--on", "B2"]
+            case .drag: ["drag", "--from", "B2", "--to", "30,40"]
+            case .move: ["move", "--on", "B2"]
+            case .scroll: ["scroll", "--direction", "down", "--on", "B2"]
+            case .setValue: ["set-value", "updated", "--on", "B2"]
+            }
+            return try await self.run(arguments: arguments)
         }
 
         func run(_ scenario: Scenario) async throws -> Report {
-            let window = ["--window-id", String(InputFocusFixtures.windowID), "--foreground", "--json"]
             let arguments: [String] = switch scenario {
             case .coordinateClick: ["click", "--at", "30,40"]
             case .elementClick: try await ["click", "--on", "B1", "--snapshot", self.elementSnapshot()]
             case .drag: ["drag", "--from", "10,20", "--to", "30,40"]
             case .move: ["move", "--at", "30,40"]
             }
+            return try await self.run(arguments: arguments)
+        }
+
+        private func run(arguments: [String]) async throws -> Report {
+            let window = ["--window-id", String(InputFocusFixtures.windowID), "--foreground", "--json"]
             let services = InputExecutionHostServices(
                 host: .remote,
                 base: TestServicesFactory.makePeekabooServices(
                     windows: self.windows,
                     snapshots: self.snapshots,
                     automation: self.automation
-                )
+                ),
+                desktopObservation: self.observation
             )
 
             let result = try await InProcessCommandRunner.runWithOwnedRuntime(arguments + window, services: services)
@@ -127,6 +268,7 @@ struct SetupFocusRefusalReceiptTests {
                 exitStatus: result.exitStatus,
                 effect: object["effect"] as? String,
                 state: (object["outcome"] as? [String: Any])?["state"] as? String,
+                deliveryMechanism: (object["outcome"] as? [String: Any])?["delivery_mechanism"] as? String,
                 details: error["details"] as? String,
                 retrySafe: error["retry_safe"] as? Bool,
                 mutationDispatched: error["mutation_dispatched"] as? Bool
@@ -184,9 +326,69 @@ final class RefusingInputAutomationService: StubAutomationService {
         try self.refuse()
     }
 
+    override func scroll(_: ScrollRequest) async throws {
+        try self.refuse()
+    }
+
+    override func setValue(target _: String, value _: UIElementValue, snapshotId _: String?) async throws
+        -> ElementActionResult
+    {
+        self.refusedInputCount += 1
+        throw self.refusal
+    }
+
     private func refuse() throws {
         self.refusedInputCount += 1
         throw self.refusal
+    }
+}
+
+/// Observes again the way a host does for a missing element: publishes it into the reserved snapshot and reports
+/// what the observation did to the desktop, by default a web-content focus.
+@MainActor
+private final class RefreshingObservationService: DesktopObservationActionResultProviding {
+    var outcome = DesktopActionOutcome.dispatchedUnverified(
+        route: .bridge,
+        delivery: .init(mechanism: .capturePipeline, mode: .foreground),
+        evidence: .deliveryAccepted,
+        unitCount: .one
+    )
+    var refusal: DesktopActionFailure?
+    private(set) var requestCount = 0
+    private let snapshots: StubSnapshotManager
+    private let detection: (String) -> ElementDetectionResult
+
+    init(snapshots: StubSnapshotManager, detection: @escaping (String) -> ElementDetectionResult) {
+        self.snapshots = snapshots
+        self.detection = detection
+    }
+
+    func observe(_ request: DesktopObservationRequest) async throws -> DesktopObservationResult {
+        try await self.observeActionResult(request).payload
+    }
+
+    func observeActionResult(
+        _ request: DesktopObservationRequest
+    ) async throws -> UIAutomationActionResult<DesktopObservationResult> {
+        self.requestCount += 1
+        if let refusal {
+            throw refusal
+        }
+        let snapshotID = try #require(request.output.snapshotID)
+        let elements = self.detection(snapshotID)
+        try await self.snapshots.storeDetectionResult(snapshotId: snapshotID, result: elements)
+        return UIAutomationActionResult(
+            payload: DesktopObservationResult(
+                target: ResolvedObservationTarget(kind: .frontmost),
+                capture: CaptureResult(
+                    imageData: Data(),
+                    metadata: CaptureMetadata(size: CGSize(width: 1, height: 1), mode: .frontmost)
+                ),
+                elements: elements,
+                diagnostics: DesktopObservationDiagnostics()
+            ),
+            outcome: self.outcome
+        )
     }
 }
 

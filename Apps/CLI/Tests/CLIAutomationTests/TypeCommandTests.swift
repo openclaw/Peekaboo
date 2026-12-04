@@ -1011,10 +1011,16 @@ final class InputFocusWindowService: StubWindowService, WindowManagementPinnedFo
 final class InputExecutionHostServices: PeekabooServiceProviding {
     let executionHost: PeekabooServiceExecutionHost
     private let base: PeekabooServices
+    private let observation: (any DesktopObservationServiceProtocol)?
 
-    init(host: PeekabooServiceExecutionHost, base: PeekabooServices) {
+    init(
+        host: PeekabooServiceExecutionHost,
+        base: PeekabooServices,
+        desktopObservation: (any DesktopObservationServiceProtocol)? = nil
+    ) {
         self.executionHost = host
         self.base = base
+        self.observation = desktopObservation
     }
 
     var logging: any LoggingServiceProtocol {
@@ -1022,7 +1028,7 @@ final class InputExecutionHostServices: PeekabooServiceProviding {
     }
 
     var desktopObservation: any DesktopObservationServiceProtocol {
-        self.base.desktopObservation
+        self.observation ?? self.base.desktopObservation
     }
 
     var screenCapture: any ScreenCaptureServiceProtocol {
