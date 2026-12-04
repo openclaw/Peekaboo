@@ -9,9 +9,19 @@ protocol CaptureFocusReceiptCommand {
 }
 
 extension CaptureFocusReceiptCommand {
+    /// Records a dispatch before focus runs, because a failed focus may leave that unknown. A focus refused before
+    /// dispatch is proof to the contrary, so the receipt returns to what earlier steps left.
     mutating func withCaptureFocusDispatchReceipt(_ operation: () async throws -> Void) async rethrows {
+        let dispatchedEarlier = self.captureMutationDispatched
         self.captureMutationDispatched = true
-        try await self.withCaptureFocusMutation(operation)
+        do {
+            try await self.withCaptureFocusMutation(operation)
+        } catch {
+            if InteractionMutationTracker.provesNothingWasDispatched(error) {
+                self.captureMutationDispatched = dispatchedEarlier
+            }
+            throw error
+        }
     }
 }
 

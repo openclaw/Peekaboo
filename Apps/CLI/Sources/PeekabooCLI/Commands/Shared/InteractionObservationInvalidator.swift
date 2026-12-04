@@ -724,8 +724,14 @@ extension CommandRuntime {
     func withCaptureFocusMutation(
         _ operation: () async throws -> Void
     ) async rethrows {
+        let mark = PreDispatchMutationMark(tracker: self.interactionMutationTracker)
         self.beginInteractionMutation()
-        try await operation()
+        do {
+            try await operation()
+        } catch {
+            mark.withdraw(refusedBy: error)
+            throw error
+        }
         self.beginInteractionMutation(preservingSnapshotsCreatedAfterBoundary: true)
     }
 
