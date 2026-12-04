@@ -290,6 +290,9 @@ public struct MCPToolSnapshotMutationScope: Sendable, Equatable {
     public let observationPreservationAllowed: Bool?
     /// The lease observed when the call arrived, for the coordinator to present at the mutation barrier.
     public var desktopLockAdmission: DesktopLockAdmission?
+    /// False for a request the runtime guarantees cannot act, such as a verified running-application check. Its
+    /// snapshot accounting is unchanged; only the lease and its barrier do not apply.
+    public var requiresDesktopLock = true
 
     public init(
         id: UUID = UUID(),
@@ -334,6 +337,7 @@ public struct MCPToolSnapshotMutationScope: Sendable, Equatable {
             confirmedMutationCompletedAt: confirmedMutationCompletedAt,
             observationPreservationAllowed: observationPreservationAllowed)
         completed.desktopLockAdmission = self.desktopLockAdmission
+        completed.requiresDesktopLock = self.requiresDesktopLock
         return completed
     }
 }

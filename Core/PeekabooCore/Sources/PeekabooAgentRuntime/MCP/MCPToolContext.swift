@@ -347,11 +347,22 @@ extension MCPToolContext {
         // Observed before any lane wait: a lease granted from here on, even to this session, does not admit the call.
         let lockAdmission: DesktopLockAdmission?
         do {
-            lockAdmission = try await self.desktopLockAdmission(for: effect)
+            lockAdmission = self.requiresDesktopLock(toolName: tool.name, arguments: arguments)
+                ? try await self.desktopLockAdmission(for: effect)
+                : nil
         } catch let error as DesktopLockError {
             return MCPDesktopLockMetadata.refusalResponse(error)
         }
         return try await self.executeInLane(tool, arguments: arguments, effect: effect, lockAdmission: lockAdmission)
+    }
+
+    /// A launch that neither activates, creates an instance, nor delivers targets can only verify a running
+    /// application or refuse, where the application service guarantees that check. It is the one request with a
+    /// mutation effect that the lock does not cover; a runtime without the guarantee could act, so it stays covered.
+    @MainActor
+    private func requiresDesktopLock(toolName: String, arguments: ToolArguments) -> Bool {
+        !(toolName == "app" && MCPToolRequestSemantics.isSafeBackgroundApplicationLaunchNoOp(arguments) &&
+            self.applications.supportsSafeBackgroundApplicationLaunchNoOp)
     }
 
     @MainActor
@@ -422,6 +433,7 @@ extension MCPToolContext {
                 ? executionArguments.getString("snapshot")
                 : nil)
         scope.desktopLockAdmission = lockAdmission
+        scope.requiresDesktopLock = self.requiresDesktopLock(toolName: tool.name, arguments: arguments)
         var mutationPrepared = false
         var toolStarted = false
         do {

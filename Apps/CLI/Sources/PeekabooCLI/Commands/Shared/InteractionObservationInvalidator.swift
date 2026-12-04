@@ -831,6 +831,26 @@ private final class RuntimeMCPToolSnapshotMutationCoordinator: MCPToolSnapshotMu
         durableBarrier: DurableBarrierMode
     ) async throws {
         guard scope.effect != .freshObservation else { return }
+        // A request that cannot act takes no barrier, whose record a lease would refuse and which would hide the
+        // lock holder's observations. Its snapshot accounting below is the same.
+        if scope.requiresDesktopLock {
+            try await self.takeBarrier(for: scope, durableBarrier: durableBarrier)
+        }
+        self.mutationTracker.begin(
+            at: scope.startedAt,
+            preservingSnapshotsCreatedAfterBoundary: scope.effect == .mutationProducingFreshObservation
+        )
+        let boundaryStartedAt = self.mutationTracker.mutationStartedAt ?? scope.startedAt
+        self.latestPreparedSequenceByBoundary[boundaryStartedAt] = self.mutationTracker.mutationSequence
+        self.trackingReceipts[scope.id] = TrackingReceipt(
+            boundaryStartedAt: boundaryStartedAt
+        )
+    }
+
+    private func takeBarrier(
+        for scope: MCPToolSnapshotMutationScope,
+        durableBarrier: DurableBarrierMode
+    ) async throws {
         let needsCallerBarrier = !self.hasRemoteSelection || scope.effect != .mutationProducingFreshObservation
         if needsCallerBarrier {
             switch durableBarrier {
@@ -861,15 +881,6 @@ private final class RuntimeMCPToolSnapshotMutationCoordinator: MCPToolSnapshotMu
                 blockingEveryGrant: !self.hostAdmitsDesktopLock
             )
         }
-        self.mutationTracker.begin(
-            at: scope.startedAt,
-            preservingSnapshotsCreatedAfterBoundary: scope.effect == .mutationProducingFreshObservation
-        )
-        let boundaryStartedAt = self.mutationTracker.mutationStartedAt ?? scope.startedAt
-        self.latestPreparedSequenceByBoundary[boundaryStartedAt] = self.mutationTracker.mutationSequence
-        self.trackingReceipts[scope.id] = TrackingReceipt(
-            boundaryStartedAt: boundaryStartedAt
-        )
     }
 
     func completeMutationBarrier(

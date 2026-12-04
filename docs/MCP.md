@@ -110,6 +110,7 @@ While one session holds the lock:
 - Observation keeps working for every session.
 - Another session's call that would change UI, focus, clipboard, browser, or shell state is refused before dispatch with `error_code: "DESKTOP_LOCK_REFUSAL"`, `desktop_lock.state: "held_by_other"`, and a retry-safe refusal outcome.
   So is a browser read that would first have to start a browser connection; reads served by a live connection are not.
+  An `app` `launch` that can only verify a running application, with no foreground activation, new instance, or open targets, is not refused where the runtime guarantees that check.
 - A call is admitted against the lock observed when it arrived.
   A lock granted after that, even to the same session, refuses the call with state `lease_changed`, so send actions after the `acquire` response instead of alongside it.
 - A change admitted before a grant finishes first.
