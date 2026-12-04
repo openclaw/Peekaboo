@@ -78,6 +78,7 @@ extension PeekabooBridgeServer {
     /// Automatic and owner cleanup do not arrive as such a request.
     func withNonMutatingRequestAdmission(
         _ admission: PeekabooBridgeDesktopMutationAdmission?,
+        plan: PeekabooBridgeOperationResultSemantics.PeekabooBridgeRequestPlan,
         operation: () async throws -> PeekabooBridgeHandledResponse) async throws -> PeekabooBridgeHandledResponse
     {
         guard let admission, let desktopMutationWatermarkStore else { return try await operation() }
@@ -94,6 +95,8 @@ extension PeekabooBridgeServer {
             }
         }
         defer { barrier.release() }
+        // The caller may have gone while the barrier waited for the file lock.
+        try self.validatePreDispatchState(for: plan)
         return try await PeekabooBridgeRequestContext.$browserConnectionBarrier.withValue(barrier) {
             try await operation()
         }

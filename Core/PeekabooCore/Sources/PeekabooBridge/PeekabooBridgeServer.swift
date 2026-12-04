@@ -851,7 +851,7 @@ public final class PeekabooBridgeServer {
     {
         let request = plan.request
         guard plan.result.completion.mutatesDesktop else {
-            return try await self.withNonMutatingRequestAdmission(admission) {
+            return try await self.withNonMutatingRequestAdmission(admission, plan: plan) {
                 try await self.handleAuthorized(request, peer: peer, permissions: permissions)
             }
         }
@@ -926,7 +926,7 @@ public final class PeekabooBridgeServer {
         return completedLegacyResponse.map(response.replacingResponse) ?? response
     }
 
-    private func validatePreDispatchState(
+    func validatePreDispatchState(
         for plan: PeekabooBridgeOperationResultSemantics.PeekabooBridgeRequestPlan) throws
     {
         do {

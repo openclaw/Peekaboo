@@ -462,7 +462,8 @@ final class PeekabooBridgeBrowserHandoffGrantRegistry {
     {
         try Task.checkCancellation()
         await self.performMaintenance()
-        try Task.checkCancellation()
+        // Last wait before a session or transfer is started.
+        try PeekabooBridgeRequestContext.checkRequestIsActive()
         let resolvedGrant = try self.resolveGrant(request: request, authority: authority, caller: caller)
         let grantID = resolvedGrant.id
         var grant = resolvedGrant.grant
