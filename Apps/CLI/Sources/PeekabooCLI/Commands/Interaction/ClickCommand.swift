@@ -94,6 +94,7 @@ struct ClickCommand: ActionOutputFormattable, ErrorHandlingCommand, OutputFormat
         self.logger.setJsonOutputMode(self.jsonOutput)
         let startTime = Date()
         let focusSequence = CommandActionSequenceAccumulator()
+        let mutationMark = PreDispatchMutationMark(tracker: runtime.interactionMutationTracker)
 
         do {
             try validate()
@@ -134,7 +135,11 @@ struct ClickCommand: ActionOutputFormattable, ErrorHandlingCommand, OutputFormat
                 coordinateResolution = resolvedCoordinates
                 clickTarget = .coordinates(resolvedCoordinates.screenPoint)
                 waitResult = WaitForElementResult(found: true, element: nil, waitTime: 0)
-                try await self.focusAndVerifyCoordinateClick(resolvedCoordinates, recording: focusSequence)
+                try await self.focusAndVerifyCoordinateClick(
+                    resolvedCoordinates,
+                    recording: focusSequence,
+                    mark: mutationMark
+                )
 
             } else {
                 // `click` keeps using the latest observation for element lookup even when
@@ -155,7 +160,8 @@ struct ClickCommand: ActionOutputFormattable, ErrorHandlingCommand, OutputFormat
                 if !self.usesModifierClick {
                     try await self.focusApplicationIfNeeded(
                         snapshotId: observation.focusSnapshotId(for: self.target),
-                        recording: focusSequence
+                        recording: focusSequence,
+                        mark: mutationMark
                     )
                 }
 
@@ -164,7 +170,6 @@ struct ClickCommand: ActionOutputFormattable, ErrorHandlingCommand, OutputFormat
 
                 if let elementId {
                     if !self.usesBackgroundDelivery, !self.usesModifierClick {
-                        let refreshRuntime = self.resolvedRuntime
                         observation = try await InteractionObservationRefresher.refreshForMissingElementsIfNeeded(
                             observation,
                             elementIds: [elementId],
@@ -172,9 +177,10 @@ struct ClickCommand: ActionOutputFormattable, ErrorHandlingCommand, OutputFormat
                             services: self.services,
                             logger: self.logger,
                             beforeRefresh: { startedAt in
-                                refreshRuntime.beginInteractionMutation(at: startedAt)
+                                mutationMark.beginRefresh(at: startedAt)
                             }
                         )
+                        mutationMark.endRefresh()
                     }
                     activeSnapshotId = observation.snapshotId ?? ""
 
@@ -199,7 +205,12 @@ struct ClickCommand: ActionOutputFormattable, ErrorHandlingCommand, OutputFormat
 
                 } else if let searchQuery = query {
                     if !self.usesBackgroundDelivery, !self.usesModifierClick {
-                        observation = try await self.refreshObservationIfQueryMissing(observation, query: searchQuery)
+                        observation = try await self.refreshObservationIfQueryMissing(
+                            observation,
+                            query: searchQuery,
+                            mark: mutationMark
+                        )
+                        mutationMark.endRefresh()
                     }
                     activeSnapshotId = observation.snapshotId ?? ""
 
@@ -246,6 +257,7 @@ struct ClickCommand: ActionOutputFormattable, ErrorHandlingCommand, OutputFormat
                 coordinateResolution: coordinateResolution,
                 explicitWindowResolution: explicitWindowResolution
             )
+            mutationMark.commit()
 
             try await self.finishClick(ClickCommandOutputContext(
                 clickTarget: clickTarget,
@@ -260,7 +272,9 @@ struct ClickCommand: ActionOutputFormattable, ErrorHandlingCommand, OutputFormat
             ))
 
         } catch {
-            handleError(self.preservingSetupFocus(error, in: focusSequence))
+            let reported = self.preservingSetupFocus(error, in: focusSequence)
+            mutationMark.withdraw(refusedBy: reported)
+            handleError(reported)
             throw ExitCode.failure
         }
     }
@@ -277,7 +291,8 @@ struct ClickCommand: ActionOutputFormattable, ErrorHandlingCommand, OutputFormat
 
     private func refreshObservationIfQueryMissing(
         _ observation: InteractionObservationContext,
-        query: String
+        query: String,
+        mark: PreDispatchMutationMark
     ) async throws -> InteractionObservationContext {
         try await InteractionObservationRefresher.refreshForMissingQueryIfNeeded(
             observation,
@@ -286,7 +301,7 @@ struct ClickCommand: ActionOutputFormattable, ErrorHandlingCommand, OutputFormat
             services: self.services,
             logger: self.logger,
             beforeRefresh: { startedAt in
-                self.resolvedRuntime.beginInteractionMutation(at: startedAt)
+                mark.beginRefresh(at: startedAt)
             }
         )
     }
@@ -802,7 +817,8 @@ struct ClickCommand: ActionOutputFormattable, ErrorHandlingCommand, OutputFormat
 
     private func focusAndVerifyCoordinateClick(
         _ resolution: InteractionCoordinateResolution,
-        recording focusSequence: CommandActionSequenceAccumulator
+        recording focusSequence: CommandActionSequenceAccumulator,
+        mark: PreDispatchMutationMark
     ) async throws {
         guard !self.usesModifierClick else { return }
         if !self.usesBackgroundDelivery {
@@ -811,7 +827,8 @@ struct ClickCommand: ActionOutputFormattable, ErrorHandlingCommand, OutputFormat
         try await self.focusApplicationIfNeeded(
             snapshotId: nil,
             coordinateResolution: resolution,
-            recording: focusSequence
+            recording: focusSequence,
+            mark: mark
         )
         if !self.usesBackgroundDelivery {
             try await self.verifyFocusForCoordinateClick(coordinateResolution: resolution)
@@ -821,7 +838,8 @@ struct ClickCommand: ActionOutputFormattable, ErrorHandlingCommand, OutputFormat
     private func focusApplicationIfNeeded(
         snapshotId: String?,
         coordinateResolution: InteractionCoordinateResolution? = nil,
-        recording focusSequence: CommandActionSequenceAccumulator
+        recording focusSequence: CommandActionSequenceAccumulator,
+        mark: PreDispatchMutationMark
     ) async throws {
         if self.usesBackgroundDelivery {
             try self.validateBackgroundClickOptions()
@@ -844,6 +862,7 @@ struct ClickCommand: ActionOutputFormattable, ErrorHandlingCommand, OutputFormat
                 options: self.focusOptions,
                 services: self.services
             )
+            mark.commit(after: focusResult)
             try self.recordSetupFocus(focusResult, in: focusSequence)
             try await Task.sleep(nanoseconds: 100_000_000)
             return
@@ -855,6 +874,7 @@ struct ClickCommand: ActionOutputFormattable, ErrorHandlingCommand, OutputFormat
             options: self.focusOptions,
             services: self.services
         )
+        mark.commit(after: focusResult)
         try self.recordSetupFocus(focusResult, in: focusSequence)
 
         // Brief delay to ensure focus is complete before interacting

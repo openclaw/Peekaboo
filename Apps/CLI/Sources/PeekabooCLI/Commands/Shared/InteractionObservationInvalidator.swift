@@ -269,6 +269,14 @@ final class InteractionMutationTracker {
         self.preservedAt = nil
     }
 
+    /// Whether `error` is a refusal that proves its request dispatched nothing and is safe to retry.
+    static func provesNothingWasDispatched(_ error: any Error) -> Bool {
+        let metadata = actionErrorEnvelopeMetadata(for: error, isActionCommand: true)
+        guard let outcome = metadata.outcome else { return false }
+        return outcome.state == .refused && outcome.dispatchState == .none && outcome.retrySafety == .safe
+            && metadata.retrySafe == true && metadata.mutationDispatched == false
+    }
+
     func cancelUncommittedMutation(sequence: UInt64) {
         guard self.mutationSequence == sequence else { return }
         self.mutationStartedAt = nil
@@ -276,6 +284,63 @@ final class InteractionMutationTracker {
         self.failedInvalidationCutoff = nil
         self.preservedSnapshotID = nil
         self.preservedAt = nil
+    }
+}
+
+/// The mutation mark one command makes ahead of its input. A refusal that proves nothing was dispatched takes it
+/// back, so that command invalidates nobody's snapshots. An earlier owner's mark, a step that may already have changed
+/// the desktop, and a failed or preserved boundary all keep it.
+@MainActor
+final class PreDispatchMutationMark {
+    private let tracker: InteractionMutationTracker
+    private let hadPriorMark: Bool
+    private var isRefreshing = false
+    private var isCommitted = false
+
+    init(tracker: InteractionMutationTracker) {
+        self.tracker = tracker
+        self.hadPriorMark = tracker.mutationStartedAt != nil
+    }
+
+    /// Call once a step that may have changed the desktop has run.
+    func commit() {
+        self.isCommitted = true
+    }
+
+    /// Call after a setup focus ran. Only a result that proves it dispatched nothing leaves the mark withdrawable.
+    func commit(after setupFocus: UIAutomationActionResult<Void>) {
+        if setupFocus.outcome?.dispatchState.mutationDispatched != false {
+            self.commit()
+        }
+    }
+
+    /// `beforeRefresh` of an observation refresh. A second one means the first has completed.
+    func beginRefresh(at startedAt: Date) {
+        if self.isRefreshing {
+            self.commit()
+        }
+        self.isRefreshing = true
+        self.tracker.begin(at: startedAt)
+    }
+
+    /// Call once refreshing has returned.
+    func endRefresh() {
+        if self.isRefreshing {
+            self.commit()
+        }
+    }
+
+    /// Call with the failure the command is about to report.
+    func withdraw(refusedBy error: any Error) {
+        guard !self.isCommitted,
+              !self.hadPriorMark,
+              self.tracker.mutationStartedAt != nil,
+              !self.tracker.hasFailedInvalidationAttempt,
+              self.tracker.preservedSnapshotID == nil,
+              self.tracker.preservedAt == nil,
+              InteractionMutationTracker.provesNothingWasDispatched(error)
+        else { return }
+        self.tracker.cancelUncommittedMutation(sequence: self.tracker.mutationSequence)
     }
 }
 
