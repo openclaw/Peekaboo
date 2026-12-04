@@ -327,6 +327,36 @@ struct DialogSavedFileVerificationTests {
     }
 
     @Test
+    func `replacement that keeps the old modification time verifies against the pre-save snapshot`() async throws {
+        let directory = try Self.temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let existingFile = directory.appendingPathComponent("report.txt")
+        try Data("prior content".utf8).write(to: existingFile, options: .withoutOverwriting)
+        let oldModificationDate = Date().addingTimeInterval(-60)
+        try FileManager.default.setAttributes(
+            [.modificationDate: oldModificationDate],
+            ofItemAtPath: existingFile.path)
+        let priorSnapshot = try #require(DialogService.PreSaveFileSnapshot.capture(atPath: existingFile.path))
+        let startedAt = Date()
+
+        // Replace confirmed: the writer swaps in a new file but restores the original modification time.
+        try Data("replacement content".utf8).write(to: existingFile, options: .atomic)
+        try FileManager.default.setAttributes(
+            [.modificationDate: oldModificationDate],
+            ofItemAtPath: existingFile.path)
+        let fixture = SavedFileVerificationFixture()
+        let request = try fixture.request(
+            expectedPath: existingFile.path,
+            expectedBaseName: "report",
+            startedAt: startedAt,
+            timeout: 0.5,
+            priorExpectedFile: priorSnapshot)
+
+        let verified = try await fixture.service().verifySavedFile(request)
+        #expect(verified.foundVia == "expected_path")
+    }
+
+    @Test
     func `overwrite retry preserves the original parent and save start`() throws {
         let directory = try Self.temporaryDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }

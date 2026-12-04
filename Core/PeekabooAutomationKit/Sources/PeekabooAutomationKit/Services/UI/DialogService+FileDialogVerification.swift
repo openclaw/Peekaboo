@@ -268,8 +268,7 @@ extension DialogService {
 
             if let expectedPath = request.expectedPath,
                fileManager.fileExists(atPath: expectedPath),
-               self.fileWasModified(atPath: expectedPath, since: request.startedAt),
-               !self.isUnchangedPriorFile(atPath: expectedPath, comparedTo: request.priorExpectedFile)
+               self.expectedPathReflectsSave(expectedPath, request: request)
             {
                 return SavedFileVerification(path: expectedPath, foundVia: "expected_path")
             }
@@ -703,6 +702,15 @@ extension DialogService {
         }
 
         return best.url.path
+    }
+
+    /// A file that existed before Save verifies once the save replaced or rewrote it, even when the writer kept
+    /// its old modification time. A file created by the save must carry a fresh modification time.
+    private func expectedPathReflectsSave(_ path: String, request: SavedFileVerificationRequest) -> Bool {
+        if let prior = request.priorExpectedFile {
+            return !prior.matchesCurrentFile(atPath: path)
+        }
+        return self.fileWasModified(atPath: path, since: request.startedAt)
     }
 
     private func isUnchangedPriorFile(atPath path: String, comparedTo prior: PreSaveFileSnapshot?) -> Bool {
