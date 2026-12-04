@@ -2,6 +2,7 @@ import CryptoKit
 import Darwin
 import Foundation
 import os.lock
+import os.log
 import PeekabooFoundation
 
 /// Injectable boot identity, cross-process clock, and delay for lease state.
@@ -63,6 +64,12 @@ private struct DesktopLockRecordExpiry: Decodable {
     let expiresAtNanoseconds: UInt64
 }
 
+/// A dispatch hold that every process must see, naming the process generation that keeps it.
+private struct DesktopLockReservationRecord: Codable {
+    let ownerProcessIdentifier: Int32
+    let ownerProcessStartIdentity: UInt64
+}
+
 private struct DesktopLockDispatchHoldKey: Hashable, Sendable {
     let directory: String
     let processIdentifier: pid_t
@@ -87,8 +94,8 @@ private enum DesktopLockAttempt {
 /// Guarantees, for processes of one user that share a coordination directory and run a build containing this code:
 /// - "Is another session's lease live" and "record this mutation as admitted" are one step. A refused admission writes
 ///   no pending record.
-/// - A grant happens only while no lease is live, no admitted mutation, from any session, is still pending, and the
-///   requesting process holds no dispatch admission of its own.
+/// - A grant happens only while no lease is live, no admitted mutation, from any session, is still pending, the
+///   requesting process holds no dispatch admission of its own, and no live process holds one that blocks every grant.
 /// - A lease ends by release, by reboot, or by expiry at most 300 seconds after its last grant or renewal, measured on
 ///   a clock that includes sleep. Process exit does not end it, and nothing renews it automatically.
 /// - Without a record file, mutations behave as before and no lease state is created.
@@ -101,14 +108,16 @@ extension DesktopMutationWatermarkStore {
     public static let desktopLockWaitSecondsRange = 0...30
 
     private static let desktopLockFileName = "desktop-lock.json"
+    /// Beside the pending mutations, not among them, so a barrier that checks no lease still sees no other mutation.
+    private static let desktopLockReservationDirectoryName = "desktop-lock-reservations"
     /// Far above any record of this version, leaving a later version room to add fields.
     private static let maximumDesktopLockRecordBytes = 65536
     private static let desktopLockPollInterval: Duration = .milliseconds(50)
     /// Real-time allowance for the brief file lock itself on an acquire that does not wait for the lease.
     private static let desktopLockFileLockGrace: Duration = .seconds(1)
     private static let maximumDesktopLockHold: Duration = .seconds(desktopLockTTLSecondsRange.upperBound)
-    /// Dispatches this process still has to deliver to another process's barrier. They need no cross-process state:
-    /// only this process can be granted a lease as itself.
+    /// Dispatches this process still has to deliver to a barrier that checks the lease itself. They need no
+    /// cross-process state: only this process can be granted a lease as itself.
     private static let dispatchHolds =
         OSAllocatedUnfairLock(initialState: [UUID: DesktopLockDispatchHoldKey]())
     /// Plaintext tokens issued by this process, by coordination directory. Never persisted.
@@ -240,10 +249,20 @@ extension DesktopMutationWatermarkStore {
     /// the hold ends, this process is not granted a lease as `admission`'s session, so the call cannot reach that
     /// barrier under a later lease of its own. Grants to other sessions are not delayed, because the executing host
     /// refuses the call past them.
-    public func holdDesktopLockAdmission(_ admission: DesktopLockAdmission) async throws -> DesktopLockDispatchHold {
+    ///
+    /// With `blockingEveryGrant`, for an executing process that checks no lease, no session in any process is granted
+    /// one until the hold ends or this process exits. The hold is not a pending mutation: that process's own barrier
+    /// sees no other mutation because of it.
+    public func holdDesktopLockAdmission(
+        _ admission: DesktopLockAdmission,
+        blockingEveryGrant: Bool = false) async throws -> DesktopLockDispatchHold
+    {
         try await self.withDesktopLockFileLock {
             try self.requireDesktopLockAdmissionUnlocked(admission, defaultSession: nil)
             let hold = DesktopLockDispatchHold(id: UUID())
+            if blockingEveryGrant {
+                try self.writeDesktopLockReservationUnlocked(hold)
+            }
             if let session = admission.session {
                 let held = self.dispatchHoldKey(for: session)
                 Self.dispatchHolds.withLock { $0[hold.id] = held }
@@ -254,6 +273,71 @@ extension DesktopMutationWatermarkStore {
 
     public func endDesktopLockDispatchHold(_ hold: DesktopLockDispatchHold) {
         Self.dispatchHolds.withLock { $0[hold.id] = nil }
+        // Removal needs no file lock: a grant that still sees the record only waits and looks again.
+        if unlink(self.desktopLockReservationURL(hold).path) != 0, errno != ENOENT {
+            let reason = String(cString: strerror(errno))
+            self.logger.error("Failed to remove a desktop lock reservation: \(reason, privacy: .public)")
+        }
+    }
+
+    private var desktopLockReservationDirectoryURL: URL {
+        self.directoryURL.appendingPathComponent(Self.desktopLockReservationDirectoryName, isDirectory: true)
+    }
+
+    private func desktopLockReservationURL(_ hold: DesktopLockDispatchHold) -> URL {
+        self.desktopLockReservationDirectoryURL
+            .appendingPathComponent("\(hold.id.uuidString).json", isDirectory: false)
+    }
+
+    private func writeDesktopLockReservationUnlocked(_ hold: DesktopLockDispatchHold) throws {
+        let processIdentifier = getpid()
+        guard let startIdentity = self.processStartIdentityProvider(processIdentifier) else {
+            throw DesktopLockError.unavailable(reason: "this process's start identity cannot be read")
+        }
+        do {
+            try FileManager.default.createDirectory(
+                at: self.desktopLockReservationDirectoryURL,
+                withIntermediateDirectories: true,
+                attributes: [.posixPermissions: NSNumber(value: S_IRWXU)])
+            try JSONEncoder().encode(DesktopLockReservationRecord(
+                ownerProcessIdentifier: processIdentifier,
+                ownerProcessStartIdentity: startIdentity))
+                .write(to: self.desktopLockReservationURL(hold), options: .atomic)
+        } catch {
+            throw DesktopLockError.unavailable(reason: error.localizedDescription)
+        }
+    }
+
+    /// A reservation of an exited process is removed. One that cannot be read keeps blocking, as a damaged pending
+    /// record does.
+    private func hasLiveDesktopLockReservationUnlocked() throws -> Bool {
+        let records: [URL]
+        do {
+            records = try FileManager.default.contentsOfDirectory(
+                at: self.desktopLockReservationDirectoryURL,
+                includingPropertiesForKeys: nil,
+                options: [.skipsHiddenFiles])
+        } catch CocoaError.fileReadNoSuchFile {
+            return false
+        } catch {
+            throw DesktopLockError.unavailable(reason: error.localizedDescription)
+        }
+        var found = false
+        for url in records {
+            guard let data = try? Data(contentsOf: url),
+                  let record = try? JSONDecoder().decode(DesktopLockReservationRecord.self, from: data)
+            else {
+                // Removed since it was listed, or damaged. Only the former may be ignored.
+                found = found || FileManager.default.fileExists(atPath: url.path)
+                continue
+            }
+            if self.processStartIdentityProvider(record.ownerProcessIdentifier) == record.ownerProcessStartIdentity {
+                found = true
+            } else {
+                try? FileManager.default.removeItem(at: url)
+            }
+        }
+        return found
     }
 
     /// Whether the leases and admissions here are the ones every default process of this user sees.
@@ -315,6 +399,7 @@ extension DesktopMutationWatermarkStore {
         case .free:
             let held = self.dispatchHoldKey(for: session)
             guard try !self.hasPendingMutationUnlocked(recoveredAt: Date()),
+                  try !self.hasLiveDesktopLockReservationUnlocked(),
                   !Self.dispatchHolds.withLock({ $0.values.contains(held) })
             else {
                 return .blocked(.draining, retryAfter: Self.desktopLockPollInterval)

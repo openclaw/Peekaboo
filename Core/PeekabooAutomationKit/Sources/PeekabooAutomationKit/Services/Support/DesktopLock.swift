@@ -161,8 +161,8 @@ extension DesktopLockError {
     }
 }
 
-/// Keeps this process from being granted a new lease while a call it admitted is not yet behind the barrier that
-/// another process takes for it. See `DesktopMutationWatermarkStore.holdDesktopLockAdmission(_:)`.
+/// Holds back lease grants while a call admitted here is not yet behind the barrier that another process takes for it.
+/// See `DesktopMutationWatermarkStore.holdDesktopLockAdmission(_:blockingEveryGrant:)`.
 public struct DesktopLockDispatchHold: Sendable {
     let id: UUID
 }

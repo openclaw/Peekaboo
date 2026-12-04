@@ -1072,6 +1072,31 @@ extension DesktopLockStoreTests {
     }
 }
 
+extension DesktopLockStoreTests {
+    // MARK: - Holds that block every grant
+
+    @Test(arguments: [true, false])
+    func `a hold for an executor that checks no lease lasts until it ends or its process is gone`(ended: Bool)
+        async throws
+    {
+        let fixture = Fixture()
+        defer { fixture.remove() }
+        let admission = try await fixture.store().desktopLockAdmission(session: .first)
+        let hold = try await fixture.store().holdDesktopLockAdmission(admission, blockingEveryGrant: true)
+
+        #expect(try await fixture.store().acquireDesktopLock(session: .second, ttlSeconds: 60) == .busy(.draining))
+        let mutation = try await fixture.store().beginMutationCancellable()
+        #expect(try fixture.store().completeMutation(mutation).allowsObservationPreservation)
+
+        if ended {
+            fixture.store().endDesktopLockDispatchHold(hold)
+        }
+        // Without an end, read the record where its process generation no longer exists.
+        let store = ended ? fixture.store() : fixture.store(processStartIdentity: { _ in nil })
+        _ = try await Fixture.requireGrant(store.acquireDesktopLock(session: .second, ttlSeconds: 60))
+    }
+}
+
 private enum UnsafeRecord: CaseIterable, Sendable {
     case directory
     case symbolicLink

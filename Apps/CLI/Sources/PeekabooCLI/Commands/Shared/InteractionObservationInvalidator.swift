@@ -47,12 +47,22 @@ final class InteractionMutationTracker {
     }
 
     /// For a call whose barrier the executing host takes. Pass `nil` for a call without an earlier observation.
-    func holdDesktopLockAdmission(_ admission: DesktopLockAdmission?) async throws -> DesktopLockDispatchHold {
+    /// `blockingEveryGrant` is for a host that checks no lease, so grants to any session must wait for its reply.
+    func holdDesktopLockAdmission(
+        _ admission: DesktopLockAdmission?,
+        blockingEveryGrant: Bool = false
+    ) async throws -> DesktopLockDispatchHold {
         if let admission {
-            return try await self.desktopMutationWatermarkStore.holdDesktopLockAdmission(admission)
+            return try await self.desktopMutationWatermarkStore.holdDesktopLockAdmission(
+                admission,
+                blockingEveryGrant: blockingEveryGrant
+            )
         }
         let observed = try await self.desktopLockAdmission()
-        return try await self.desktopMutationWatermarkStore.holdDesktopLockAdmission(observed)
+        return try await self.desktopMutationWatermarkStore.holdDesktopLockAdmission(
+            observed,
+            blockingEveryGrant: blockingEveryGrant
+        )
     }
 
     func endDesktopLockDispatchHold(_ hold: DesktopLockDispatchHold) {
@@ -697,7 +707,8 @@ extension CommandRuntime {
                 remoteSocketPaths: snapshotInvalidationRemoteSocketPaths
             ),
             logger: logger,
-            mutationTracker: interactionMutationTracker
+            mutationTracker: interactionMutationTracker,
+            hostAdmitsDesktopLock: (services as? RemotePeekabooServices)?.supportsDesktopLockAdmission == true
         )
     }
 }
@@ -712,6 +723,7 @@ private final class RuntimeMCPToolSnapshotMutationCoordinator: MCPToolSnapshotMu
     private let logger: Logger
     private let mutationTracker: InteractionMutationTracker
     private let hasRemoteSelection: Bool
+    private let hostAdmitsDesktopLock: Bool
     private var preparedLocalMutationIDs: Set<UUID> = []
     private var preparedConcurrentMutationIDs: Set<UUID> = []
     private var desktopLockDispatchHolds: [UUID: DesktopLockDispatchHold] = [:]
@@ -723,11 +735,13 @@ private final class RuntimeMCPToolSnapshotMutationCoordinator: MCPToolSnapshotMu
     init(
         targets: InteractionObservationInvalidator.MutationTargets,
         logger: Logger,
-        mutationTracker: InteractionMutationTracker
+        mutationTracker: InteractionMutationTracker,
+        hostAdmitsDesktopLock: Bool
     ) {
         self.targets = targets
         self.logger = logger
         self.mutationTracker = mutationTracker
+        self.hostAdmitsDesktopLock = hostAdmitsDesktopLock
         self.hasRemoteSelection = targets.selectedRemoteSocketPath != nil
     }
 
@@ -776,9 +790,11 @@ private final class RuntimeMCPToolSnapshotMutationCoordinator: MCPToolSnapshotMu
             }
         } else {
             // The selected host takes this call's barrier. Until its response, this process gets no new lease that
-            // the call could reach that barrier under.
+            // the call could reach that barrier under. A host that checks no lease gets none granted to anyone; a
+            // pending record here instead would make that host forbid preserving the observation it produces.
             self.desktopLockDispatchHolds[scope.id] = try await self.mutationTracker.holdDesktopLockAdmission(
-                scope.desktopLockAdmission
+                scope.desktopLockAdmission,
+                blockingEveryGrant: !self.hostAdmitsDesktopLock
             )
         }
         self.mutationTracker.begin(
