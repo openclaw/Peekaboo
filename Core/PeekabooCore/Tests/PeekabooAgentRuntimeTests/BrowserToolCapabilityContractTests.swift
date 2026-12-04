@@ -65,4 +65,22 @@ struct BrowserToolCapabilityContractTests {
         ]))
         #expect(inline.arguments["pageId"] as? Int == 7)
     }
+
+    @Test
+    func `expanded upstream options do not enable withheld tools`() {
+        let cases: [(String, String)] = [
+            ("mock_network", #"{"abort":true,"allowOrigin":"*"}"#),
+            ("get_css_styles", #"{"uid":"1_0","computedProperties":["position"]}"#),
+            ("get_devtools_comments", #"{"includeTransmitted":true}"#),
+        ]
+        for (name, json) in cases {
+            #expect(BrowserMCPPageRoutingContract.capabilityContract(for: name) == nil)
+            #expect(!BrowserMCPUserActivationPolicy.catalogToolNames(foregroundCapable: true).contains(name))
+            #expect(throws: (any Error).self) {
+                try BrowserMCPCallMapper.mapRawCall(arguments: ToolArguments(raw: [
+                    "mcp_tool": name, "page_id": 7, "mcp_args_json": json,
+                ]))
+            }
+        }
+    }
 }

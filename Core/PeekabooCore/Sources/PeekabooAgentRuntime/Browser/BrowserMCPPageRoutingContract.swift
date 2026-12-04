@@ -43,7 +43,7 @@ enum BrowserMCPPageRoutingContract {
 
     typealias ActionSemantics = BrowserToolActionSemantics
 
-    static let dependencyVersion = "1.13.0"
+    static let dependencyVersion = "1.15.0"
 
     // CSS responses introduce nested element references that do not yet have an opaque-reference projection.
     // chrome-devtools-mcp-contract:unsupported-response-begin
@@ -178,7 +178,7 @@ enum BrowserMCPPageRoutingContract {
     ]
     // chrome-devtools-mcp-contract:page-scoped-end
 
-    // These upstream tools are not marked `pageScoped`, but their v1.13.0 schemas still require `pageId`.
+    // These upstream tools are not marked `pageScoped`, but their v1.15.0 schemas still require `pageId`.
     // chrome-devtools-mcp-contract:explicit-page-target-begin
     static let explicitPageTargetToolNames: Set<String> = [
         "close_page",

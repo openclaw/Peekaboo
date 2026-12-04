@@ -1625,11 +1625,16 @@ struct MCPToolIntegrationTests {
         let automation = await MainActor.run { MockAutomationService(accessibilityGranted: true) }
         let screenCapture = await MainActor.run { MockScreenCaptureService(screenRecordingGranted: true) }
         let appService = await MainActor.run { MockApplicationService(applications: apps) }
-        try await MCPToolTestHelpers.withContext(
+        let permissions = await MainActor.run {
+            RecordingPermissionsStatusProvider(status: PermissionsStatus(
+                screenRecording: true, accessibility: true, postEvent: false))
+        }
+        let context = await MCPToolTestHelpers.makeContext(
             automation: automation,
             screenCapture: screenCapture,
-            applications: appService)
-        {
+            applications: appService,
+            permissionsStatusProvider: permissions)
+        try await MCPToolContext.withContext(context) {
             let sleepTool = SleepTool()
             let permissionsTool = PermissionsTool()
             let appTool = AppTool()
