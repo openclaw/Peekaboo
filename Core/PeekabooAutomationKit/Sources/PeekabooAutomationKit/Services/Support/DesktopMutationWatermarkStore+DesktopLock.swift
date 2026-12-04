@@ -154,6 +154,7 @@ extension DesktopMutationWatermarkStore {
             let untilDeadline = try Self.duration(from: self.desktopLockInstant().nanoseconds, to: deadline)
             let attempt = try await self.withDesktopLockFileLock(
                 wait: grantDeadline == nil ? Self.desktopLockFileLockGrace : untilDeadline,
+                deadline: grantDeadline,
                 onWaitExpired: grantDeadline == nil ? nil : DesktopLockAttempt.expired)
             {
                 if let grantDeadline, try self.desktopLockInstant().nanoseconds > grantDeadline {
@@ -566,6 +567,12 @@ extension DesktopMutationWatermarkStore {
         _ = chmod(self.desktopLockURL.path, S_IRUSR | S_IWUSR)
     }
 
+    /// Whether `deadline`, an instant on the lease clock, which keeps counting while the Mac sleeps, is behind.
+    func isPastDesktopLockDeadline(_ deadline: UInt64?) throws -> Bool {
+        guard let deadline else { return false }
+        return try self.desktopLockInstant().nanoseconds > deadline
+    }
+
     private func desktopLockInstant() throws -> (bootSessionIdentifier: String, nanoseconds: UInt64) {
         guard let bootSessionIdentifier = self.lockEnvironment.bootSessionIdentifier() else {
             throw DesktopLockError.unavailable(reason: "the boot session identity cannot be read")
@@ -576,14 +583,19 @@ extension DesktopMutationWatermarkStore {
         return (bootSessionIdentifier, nanoseconds)
     }
 
-    /// `onWaitExpired`, if given, is returned instead of an error when the file lock stays contended for all of `wait`.
+    /// `onWaitExpired`, if given, is returned instead of an error when the file lock stays contended for all of `wait`
+    /// or past `deadline`, an instant on the lease clock.
     private func withDesktopLockFileLock<T>(
         wait: Duration = .nanoseconds(Int64(DesktopMutationWatermarkStore.defaultExclusiveWaitNanoseconds)),
+        deadline: UInt64? = nil,
         onWaitExpired: T? = nil,
         _ body: () throws -> T) async throws -> T
     {
         do {
-            return try await self.withCancellableExclusiveLock(waitNanoseconds: Self.nanoseconds(wait), body)
+            return try await self.withCancellableExclusiveLock(
+                waitNanoseconds: Self.nanoseconds(wait),
+                leaseDeadline: deadline,
+                body)
         } catch let error as DesktopLockError {
             throw error
         } catch let error as CancellationError {

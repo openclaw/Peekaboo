@@ -967,7 +967,13 @@ extension DesktopMutationWatermarkStore {
         }
     }
 
-    func withCancellableExclusiveLock<T>(waitNanoseconds: UInt64, _ body: () throws -> T) async throws -> T {
+    /// `waitNanoseconds` is measured in uptime, which stops while the Mac sleeps. A lease wait also passes its
+    /// `leaseDeadline`, on the clock that keeps counting, and that ends the wait too.
+    func withCancellableExclusiveLock<T>(
+        waitNanoseconds: UInt64,
+        leaseDeadline: UInt64? = nil,
+        _ body: () throws -> T) async throws -> T
+    {
         let descriptor = try self.openLockDescriptor()
         defer { close(descriptor) }
 
@@ -978,7 +984,9 @@ extension DesktopMutationWatermarkStore {
                 throw self.lockError(code: code)
             }
             try Task.checkCancellation()
-            if DispatchTime.now().uptimeNanoseconds &- waitStarted >= waitNanoseconds {
+            if try DispatchTime.now().uptimeNanoseconds &- waitStarted >= waitNanoseconds ||
+                self.isPastDesktopLockDeadline(leaseDeadline)
+            {
                 throw PeekabooError.timeout(
                     "Timed out waiting for the exclusive desktop mutation watermark lock")
             }
