@@ -309,8 +309,8 @@ extension DesktopMutationWatermarkStore {
         }
     }
 
-    /// A reservation of an exited process is removed. One that cannot be read keeps blocking, as a damaged pending
-    /// record does.
+    /// A reservation is removed once its process is confirmed gone or replaced, by the rule pending mutations follow.
+    /// One that cannot be read keeps blocking, as a damaged pending record does.
     private func hasLiveDesktopLockReservationUnlocked() throws -> Bool {
         let records: [URL]
         do {
@@ -332,7 +332,10 @@ extension DesktopMutationWatermarkStore {
                 found = found || FileManager.default.fileExists(atPath: url.path)
                 continue
             }
-            if self.processStartIdentity(of: record.ownerProcessIdentifier) == record.ownerProcessStartIdentity {
+            if self.mayStillBeRunning(
+                record.ownerProcessIdentifier,
+                startIdentity: record.ownerProcessStartIdentity)
+            {
                 found = true
             } else {
                 try? FileManager.default.removeItem(at: url)

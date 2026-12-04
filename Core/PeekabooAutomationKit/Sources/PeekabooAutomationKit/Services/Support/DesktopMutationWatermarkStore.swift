@@ -866,15 +866,19 @@ public final class DesktopMutationWatermarkStore: @unchecked Sendable {
         return errno == EPERM
     }
 
+    /// Whether the process generation named by a record may still be running. Only a confirmed exit or a different
+    /// generation says otherwise: a record without an identity, and a live process that cannot be inspected for the
+    /// moment, stay fail-closed.
+    func mayStillBeRunning(_ processIdentifier: pid_t, startIdentity: UInt64?) -> Bool {
+        guard self.processExistsProvider(processIdentifier) else { return false }
+        guard let startIdentity,
+              let currentIdentity = self.processStartIdentityProvider(processIdentifier)
+        else { return true }
+        return currentIdentity == startIdentity
+    }
+
     private func processMatches(_ record: PendingMutationRecord) -> Bool {
-        guard self.processExistsProvider(record.ownerProcessIdentifier) else { return false }
-        guard let recordedIdentity = record.ownerProcessStartIdentity,
-              let currentIdentity = self.processStartIdentityProvider(record.ownerProcessIdentifier)
-        else {
-            // Old records and temporarily uninspectable live processes stay fail-closed.
-            return true
-        }
-        return currentIdentity == recordedIdentity
+        self.mayStillBeRunning(record.ownerProcessIdentifier, startIdentity: record.ownerProcessStartIdentity)
     }
 
     private func withLock<T>(operation: Int32, _ body: () throws -> T) throws -> T {
