@@ -8,6 +8,7 @@
 - Keep exact-window `window close` and `window move` working on off-screen or minimized windows whose Accessibility element reports no position or size: Peekaboo now keeps the WindowServer bounds instead of substituting a zero rectangle, while still taking the window's Accessibility title and minimized state. Thanks @SebTardif! #1192.
 - Shut down `peekaboo mcp` cleanly on SIGTERM and SIGINT: active tools are cancelled and finish their input cleanup, the embedded daemon stops, and the server exits 0. A second signal during that drain exits immediately. Thanks @ibreakshit! #1193.
 - Let MCP `press` continue a chord sequence after accepted but unverified dispatches with the opt-in `accept_dispatched: true`, matching the CLI's `type --accept-dispatched`. The strict default is unchanged, refused, partial or indeterminate delivery still stops the sequence, and `_meta.total_presses` reports the accepted prefix. Thanks @ibreakshit! #1195.
+- Draw `capture live` and `capture action` `--highlight-changes` boxes on saved PNG frames again: frames with straight alpha or no alpha no longer come out unannotated, boxes now sit over the region that changed instead of the vertically mirrored one, and a failed annotation reports an error instead of silently saving an unmarked frame. Thanks @ferdy252! #1199.
 
 ## 4.9.10 - 2026-11-20
 
