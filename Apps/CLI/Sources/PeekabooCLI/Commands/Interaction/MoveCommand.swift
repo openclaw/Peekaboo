@@ -88,7 +88,7 @@ struct MoveCommand: ActionOutputFormattable, ErrorHandlingCommand, OutputFormatt
         let startTime = Date()
         self.logger.setJsonOutputMode(self.jsonOutput)
         let focusSequence = CommandActionSequenceAccumulator()
-        let mutationMark = PreDispatchMutationMark(tracker: runtime.interactionMutationTracker)
+        let mutationMark = PreDispatchMutationMark(tracker: runtime.interactionMutationTracker, steps: focusSequence)
 
         do {
             try self.validate()
@@ -275,7 +275,6 @@ struct MoveCommand: ActionOutputFormattable, ErrorHandlingCommand, OutputFormatt
                 mark.beginRefresh(at: startedAt)
             }
         )
-        mark.endRefresh()
         self.resolvedRuntime.beginInteractionMutation()
         let focusResult = try await self.setupFocus(
             snapshotId: observation.focusSnapshotId(for: self.target),

@@ -293,12 +293,14 @@ final class InteractionMutationTracker {
 @MainActor
 final class PreDispatchMutationMark {
     private let tracker: InteractionMutationTracker
+    /// What the command's earlier steps, observation refreshes among them, reported they did.
+    private let steps: CommandActionSequenceAccumulator?
     private let hadPriorMark: Bool
-    private var isRefreshing = false
     private var isCommitted = false
 
-    init(tracker: InteractionMutationTracker) {
+    init(tracker: InteractionMutationTracker, steps: CommandActionSequenceAccumulator? = nil) {
         self.tracker = tracker
+        self.steps = steps
         self.hadPriorMark = tracker.mutationStartedAt != nil
     }
 
@@ -314,25 +316,15 @@ final class PreDispatchMutationMark {
         }
     }
 
-    /// `beforeRefresh` of an observation refresh. A second one means the first has completed.
+    /// `beforeRefresh` of an observation refresh, which may change the desktop. What it did is judged by its report.
     func beginRefresh(at startedAt: Date) {
-        if self.isRefreshing {
-            self.commit()
-        }
-        self.isRefreshing = true
         self.tracker.begin(at: startedAt)
-    }
-
-    /// Call once refreshing has returned.
-    func endRefresh() {
-        if self.isRefreshing {
-            self.commit()
-        }
     }
 
     /// Call with the failure the command is about to report.
     func withdraw(refusedBy error: any Error) {
         guard !self.isCommitted,
+              self.steps?.mutationDisposition.mutationDispatched != true,
               !self.hadPriorMark,
               self.tracker.mutationStartedAt != nil,
               !self.tracker.hasFailedInvalidationAttempt,

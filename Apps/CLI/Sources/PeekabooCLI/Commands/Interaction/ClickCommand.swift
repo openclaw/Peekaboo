@@ -94,7 +94,7 @@ struct ClickCommand: ActionOutputFormattable, ErrorHandlingCommand, OutputFormat
         self.logger.setJsonOutputMode(self.jsonOutput)
         let startTime = Date()
         let focusSequence = CommandActionSequenceAccumulator()
-        let mutationMark = PreDispatchMutationMark(tracker: runtime.interactionMutationTracker)
+        let mutationMark = PreDispatchMutationMark(tracker: runtime.interactionMutationTracker, steps: focusSequence)
 
         do {
             try validate()
@@ -909,7 +909,7 @@ extension ClickCommand {
         mark: PreDispatchMutationMark
     ) async throws -> InteractionObservationContext {
         guard !self.usesBackgroundDelivery, !self.usesModifierClick else { return observation }
-        let refreshed = try await InteractionObservationRefresher.refreshForMissingElementsIfNeeded(
+        return try await InteractionObservationRefresher.refreshForMissingElementsIfNeeded(
             observation,
             elementIds: [elementId],
             target: self.target,
@@ -920,8 +920,6 @@ extension ClickCommand {
                 mark.beginRefresh(at: startedAt)
             }
         )
-        mark.endRefresh()
-        return refreshed
     }
 
     private func refreshObservationIfQueryMissing(
@@ -931,7 +929,7 @@ extension ClickCommand {
         mark: PreDispatchMutationMark
     ) async throws -> InteractionObservationContext {
         guard !self.usesBackgroundDelivery, !self.usesModifierClick else { return observation }
-        let refreshed = try await InteractionObservationRefresher.refreshForMissingQueryIfNeeded(
+        return try await InteractionObservationRefresher.refreshForMissingQueryIfNeeded(
             observation,
             query: query,
             target: self.target,
@@ -942,8 +940,6 @@ extension ClickCommand {
                 mark.beginRefresh(at: startedAt)
             }
         )
-        mark.endRefresh()
-        return refreshed
     }
 }
 
