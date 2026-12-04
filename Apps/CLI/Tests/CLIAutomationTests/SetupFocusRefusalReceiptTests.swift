@@ -1,6 +1,7 @@
 import CoreGraphics
 import Foundation
 import PeekabooAutomationKit
+import PeekabooAutomationKitTestSupport
 import PeekabooFoundation
 import Testing
 @testable import PeekabooCLI
@@ -99,7 +100,7 @@ struct SetupFocusRefusalReceiptTests {
         let report = try await fixture.run(scenario)
 
         #expect(fixture.observation.requestCount == 1)
-        #expect(fixture.automation.refusedInputCount == 1)
+        #expect(fixture.refusedInputCount == 1, Comment(rawValue: report.output))
         #expect(report.exitStatus == 1)
         #expect(report.mutationDispatched == true)
         #expect(report.retrySafe == false)
@@ -119,7 +120,7 @@ struct SetupFocusRefusalReceiptTests {
         let report = try await fixture.run(scenario)
 
         #expect(fixture.observation.requestCount == 1)
-        #expect(fixture.automation.refusedInputCount == 1)
+        #expect(fixture.refusedInputCount == 1, Comment(rawValue: report.output))
         #expect(report.exitStatus == 1)
         #expect(report.mutationDispatched == false)
         #expect(report.retrySafe == true)
@@ -137,7 +138,7 @@ struct SetupFocusRefusalReceiptTests {
         let report = try await fixture.run(scenario)
 
         #expect(fixture.observation.requestCount == 1)
-        #expect(fixture.automation.refusedInputCount == 0)
+        #expect(fixture.refusedInputCount == 0)
         #expect(report.exitStatus == 1)
         #expect(report.mutationDispatched == false)
         #expect(report.retrySafe == true)
@@ -157,6 +158,7 @@ struct SetupFocusRefusalReceiptTests {
         let details: String?
         let retrySafe: Bool?
         let mutationDispatched: Bool?
+        let output: String
     }
 
     @MainActor
@@ -165,18 +167,26 @@ struct SetupFocusRefusalReceiptTests {
             .preDispatchRefusal(route: .bridge)
 
         let automation: RefusingInputAutomationService
+        /// `set-value` reaches input only through a host that can return a verifiable result.
+        let elementAutomation = OutcomeStubAutomationService()
         let windows: SetupFocusWindowService
         let snapshots: StubSnapshotManager
         let observation: RefreshingObservationService
 
         init(focusOutcome: DesktopActionOutcome) {
             self.automation = RefusingInputAutomationService(refusal: Fixture.refusal)
+            self.elementAutomation.uiAutomationOutcomeScript.appendFailure(Fixture.refusal, for: .setValue)
             self.windows = SetupFocusWindowService(focusOutcome: focusOutcome)
             let snapshots = StubSnapshotManager()
             self.snapshots = snapshots
             self.observation = RefreshingObservationService(snapshots: snapshots) { snapshotID in
                 Fixture.detection(snapshotID: snapshotID, elementID: "B2")
             }
+        }
+
+        var refusedInputCount: Int {
+            self.automation.refusedInputCount
+                + self.elementAutomation.uiAutomationOutcomeScript.callCount(for: .setValue)
         }
 
         /// The latest snapshot holds only `B1`, so a command naming `B2` observes again.
@@ -233,7 +243,10 @@ struct SetupFocusRefusalReceiptTests {
             case .scroll: ["scroll", "--direction", "down", "--on", "B2"]
             case .setValue: ["set-value", "updated", "--on", "B2"]
             }
-            return try await self.run(arguments: arguments)
+            return try await self.run(
+                arguments: arguments,
+                automation: scenario == .setValue ? self.elementAutomation : self.automation
+            )
         }
 
         func run(_ scenario: Scenario) async throws -> Report {
@@ -243,17 +256,25 @@ struct SetupFocusRefusalReceiptTests {
             case .drag: ["drag", "--from", "10,20", "--to", "30,40"]
             case .move: ["move", "--at", "30,40"]
             }
-            return try await self.run(arguments: arguments)
+            return try await self.run(arguments: arguments, automation: self.automation)
         }
 
-        private func run(arguments: [String]) async throws -> Report {
+        private func run(arguments: [String], automation: StubAutomationService) async throws -> Report {
+            // A foreground element click checks that the snapshot's application is frontmost.
+            let application = ServiceApplicationInfo(
+                processIdentifier: InputFocusFixtures.processIdentifier,
+                processStartIdentity: InputFocusFixtures.processStartIdentity,
+                bundleIdentifier: nil,
+                name: "InputFixture"
+            )
             let window = ["--window-id", String(InputFocusFixtures.windowID), "--foreground", "--json"]
             let services = InputExecutionHostServices(
                 host: .remote,
                 base: TestServicesFactory.makePeekabooServices(
+                    applications: StubApplicationService(applications: [application]),
                     windows: self.windows,
                     snapshots: self.snapshots,
-                    automation: self.automation
+                    automation: automation
                 ),
                 desktopObservation: self.observation
             )
@@ -271,7 +292,8 @@ struct SetupFocusRefusalReceiptTests {
                 deliveryMechanism: (object["outcome"] as? [String: Any])?["delivery_mechanism"] as? String,
                 details: error["details"] as? String,
                 retrySafe: error["retry_safe"] as? Bool,
-                mutationDispatched: error["mutation_dispatched"] as? Bool
+                mutationDispatched: error["mutation_dispatched"] as? Bool,
+                output: result.stdout
             )
         }
 
@@ -328,13 +350,6 @@ final class RefusingInputAutomationService: StubAutomationService {
 
     override func scroll(_: ScrollRequest) async throws {
         try self.refuse()
-    }
-
-    override func setValue(target _: String, value _: UIElementValue, snapshotId _: String?) async throws
-        -> ElementActionResult
-    {
-        self.refusedInputCount += 1
-        throw self.refusal
     }
 
     private func refuse() throws {
