@@ -744,7 +744,9 @@ struct DesktopLockStoreTests {
     @Test(arguments: [
         "not-json",
         "",
-        #"{"version":2,"bootSessionIdentifier":"boot-A","expiresAtNanoseconds":1}"#,
+        #"{"version":"2","bootSessionIdentifier":"boot-A","expiresAtNanoseconds":1}"#,
+        #"{"version":0,"bootSessionIdentifier":"boot-A","expiresAtNanoseconds":1}"#,
+        #"{"version":1,"bootSessionIdentifier":"boot-A"}"#,
         #"{"version":1,"bootSessionIdentifier":"boot-A","expiresAtNanoseconds":18446744073709551615}"#,
     ])
     func `an undecodable record is held without an owner for one maximum TTL`(contents: String) async throws {
@@ -917,6 +919,120 @@ struct DesktopLockStoreTests {
     }
 }
 
+extension DesktopLockStoreTests {
+    // MARK: - Records written by a newer version
+
+    /// The injected clock starts at 1 000 s, so this expiry is 120 s ahead. The second argument makes the record
+    /// longer than any record of this version.
+    @Test(arguments: [0, 8000])
+    func `a newer record with a credible expiry is honored without being rewritten`(extraBytes: Int) async throws {
+        let fixture = Fixture()
+        defer { fixture.remove() }
+        let contents = Fixture.newerRecord(expiresAtNanoseconds: "1120000000000", extraBytes: extraBytes)
+        try fixture.writeRecord(contents)
+        let remaining = Duration.seconds(120)
+
+        await #expect(throws: DesktopLockError.unreadableRecord(remaining: remaining)) {
+            _ = try await fixture.store().beginMutationCancellable()
+        }
+        await #expect(throws: DesktopLockError.unreadableRecord(remaining: remaining)) {
+            _ = try await fixture.store().desktopLockStatus(session: .first)
+        }
+        await #expect(throws: DesktopLockError.unreadableRecord(remaining: remaining)) {
+            try await fixture.store().releaseDesktopLock(session: .first, token: DesktopLockToken(rawValue: "x"))
+        }
+        #expect(try await fixture.store().acquireDesktopLock(session: .first, ttlSeconds: 60)
+            == .busy(.unreadableRecord(remaining: remaining)))
+        #expect(try fixture.recordData() == contents)
+        #expect(try fixture.pendingCount() == 0)
+
+        fixture.clock.advance(remaining)
+        #expect(try await fixture.store().desktopLockStatus(session: .first) == .free)
+        let mutation = try await fixture.store().beginMutationCancellable()
+        try fixture.store().completeMutation(mutation)
+        #expect(try fixture.recordData() == contents)
+        _ = try await fixture.grant(.first, ttlSeconds: 60)
+    }
+
+    @Test(arguments: [
+        #"{"version":2,"bootSessionIdentifier":"boot-before","expiresAtNanoseconds":1120000000000}"#,
+        #"{"version":2,"bootSessionIdentifier":"boot-A","expiresAtNanoseconds":1}"#,
+    ])
+    func `a newer record from an earlier boot or past its expiry is free and left in place`(
+        contents: String) async throws
+    {
+        let fixture = Fixture()
+        defer { fixture.remove() }
+        try fixture.writeRecord(Data(contents.utf8))
+
+        #expect(try await fixture.store().desktopLockStatus(session: .first) == .free)
+        let mutation = try await fixture.store().beginMutationCancellable()
+        try fixture.store().completeMutation(mutation)
+
+        #expect(try fixture.recordData() == Data(contents.utf8))
+    }
+
+    @Test(arguments: [
+        Data(#"{"version":2}"#.utf8),
+        Data(#"{"version":3,"bootSessionIdentifier":"boot-A"}"#.utf8),
+        Fixture.newerRecord(expiresAtNanoseconds: #""later""#),
+        Fixture.newerRecord(expiresAtNanoseconds: "18446744073709551615"),
+        Fixture.newerRecord(expiresAtNanoseconds: "1120000000000", extraBytes: 70000),
+    ])
+    func `a newer record that cannot be interpreted safely fails closed and untouched`(contents: Data) async throws {
+        let fixture = Fixture()
+        defer { fixture.remove() }
+        try fixture.writeRecord(contents)
+
+        await Fixture.expectUnavailable { _ = try await fixture.store().desktopLockStatus(session: .first) }
+        await Fixture.expectUnavailable {
+            _ = try await fixture.store().acquireDesktopLock(session: .first, ttlSeconds: 1, waitSeconds: 5)
+        }
+        await Fixture.expectUnavailable {
+            try await fixture.store().releaseDesktopLock(session: .first, token: DesktopLockToken(rawValue: "x"))
+        }
+        fixture.clock.advance(.seconds(3600))
+        await Fixture.expectUnavailable { _ = try await fixture.store().beginMutationCancellable() }
+
+        #expect(try fixture.recordData() == contents)
+        #expect(try fixture.pendingCount() == 0)
+    }
+
+    @Test
+    func `an unavailable newer record says how to recover`() async throws {
+        let fixture = Fixture()
+        defer { fixture.remove() }
+        try fixture.writeRecord(Data(#"{"version":2}"#.utf8))
+
+        do {
+            _ = try await fixture.store().desktopLockStatus(session: .first)
+            Issue.record("Expected unavailable lease state")
+        } catch let DesktopLockError.unavailable(reason) {
+            #expect(reason.contains("newer Peekaboo"))
+            #expect(reason.contains("desktop-lock.json"))
+        }
+    }
+
+    @Test
+    func `a newer expiry beyond the longest hold is honored once it comes within bounds`() async throws {
+        let fixture = Fixture()
+        defer { fixture.remove() }
+        let contents = Fixture.newerRecord(expiresAtNanoseconds: "1400000000000")
+        try fixture.writeRecord(contents)
+
+        await Fixture.expectUnavailable { _ = try await fixture.store().beginMutationCancellable() }
+        fixture.clock.advance(.seconds(150))
+        await #expect(throws: DesktopLockError.unreadableRecord(remaining: .seconds(250))) {
+            _ = try await fixture.store().beginMutationCancellable()
+        }
+        fixture.clock.advance(.seconds(250))
+        let mutation = try await fixture.store().beginMutationCancellable()
+        try fixture.store().completeMutation(mutation)
+
+        #expect(try fixture.recordData() == contents)
+    }
+}
+
 private enum UnsafeRecord: CaseIterable, Sendable {
     case directory
     case symbolicLink
@@ -1003,6 +1119,13 @@ private struct Fixture: Sendable {
         } catch {
             Issue.record("Expected unavailable lease state, got \(error)", sourceLocation: sourceLocation)
         }
+    }
+
+    /// A same-boot record of a later version, with a field this version does not know.
+    static func newerRecord(expiresAtNanoseconds: String, extraBytes: Int = 0) -> Data {
+        let extra = String(repeating: "x", count: extraBytes)
+        return Data((#"{"version":2,"bootSessionIdentifier":"boot-A","expiresAtNanoseconds":"# +
+                expiresAtNanoseconds + #","holder":""# + extra + #""}"#).utf8)
     }
 
     func recordData() throws -> Data {
