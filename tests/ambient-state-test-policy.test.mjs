@@ -546,7 +546,7 @@ test("hosted mocked interaction CI enables only its exact injected-service suite
     assert.ok(step.includes(`${name}: "false"`));
   }
   const suites = ["PressCommandTests", "ClickCommandTests", "ClickCommandActionResultTests", "ClickSnapshotWindowSelectionTests", "SelectTextCommandTests", "DialogCommandTests",
-    "SetupFocusRefusalReceiptTests"];
+    "SetupFocusRefusalReceiptTests", "LocalLockRefusalEntryPointTests"];
   const filter = `^CLIAutomationTests[.](${suites.join("|")})/`;
   assert.ok(step.includes(`--filter '${filter}'`));
   assert.equal(step.match(/--filter/g)?.length, 2);
@@ -587,6 +587,14 @@ test("hosted mocked interaction CI enables only its exact injected-service suite
   assert.match(setupFocusSource, /RefusingInputAutomationService: StubAutomationService/);
   assert.match(setupFocusSource, /InProcessCommandRunner\.runWithOwnedRuntime\(/);
   assert.doesNotMatch(setupFocusSource, /executePeekabooCLI|runShared|NSWorkspace|NSApplication|NSPasteboard|AXUIElement|CGEvent/);
+  // The one suite that enters through the shipped argv path must replace the live runtime factory.
+  const entryPointSource = readFileSync(
+    `${repositoryRoot}/Apps/CLI/Tests/CLIAutomationTests/LocalLockRefusalEntryPointTests.swift`, "utf8",
+  );
+  assert.equal(entryPointSource.match(/executePeekabooCLI\(/g)?.length, 1);
+  assert.match(entryPointSource, /executePeekabooCLI\(\s*arguments: \["peekaboo"\] \+ arguments,\s*runtimeFactory: \.init/);
+  assert.match(entryPointSource, /TestServicesFactory\.makePeekabooServices\(dialogs: self\.dialogs, automation: self\.automation\)/);
+  assert.doesNotMatch(entryPointSource, /\.live\b|runShared|NSWorkspace|NSApplication|NSPasteboard|AXUIElement|CGEvent/);
 });
 
 test("hosted coordinate scroll CLI proof enters skip-automation mode without ambient input opt-ins", () => {

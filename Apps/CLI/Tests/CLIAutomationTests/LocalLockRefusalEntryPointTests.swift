@@ -1,0 +1,158 @@
+import Commander
+import Foundation
+import PeekabooAutomationKit
+import PeekabooFoundation
+import Testing
+@testable import PeekabooCLI
+
+/// The shipped argv entry point while another session holds the desktop lock in a temporary coordination directory.
+/// The injected runtime has stub services only: no desktop input, real permission, or per-user lease is involved.
+@Suite(.serialized, .tags(.safe))
+@MainActor
+struct LocalLockRefusalEntryPointTests {
+    @Test
+    func `a local click refused at its barrier reports the lock refusal`() async throws {
+        let fixture = Fixture()
+        defer { fixture.remove() }
+        try await fixture.holdLockAsAnotherSession()
+
+        let report = try await fixture.run(["click", "--at", "100,200", "--foreground", "--json"])
+
+        Self.expectLockRefusal(report)
+        #expect(fixture.automation.clickCalls.isEmpty)
+        #expect(try fixture.pendingMutationCount() == 0)
+    }
+
+    @Test
+    func `a Bridge file dialog refused at its own barrier reports the lock refusal`() async throws {
+        let fixture = Fixture()
+        defer { fixture.remove() }
+        try await fixture.holdLockAsAnotherSession()
+
+        let report = try await fixture.run(
+            ["dialog", "file", "--app", "Fixture", "--foreground", "--json"],
+            bridge: true
+        )
+
+        Self.expectLockRefusal(report)
+        #expect(fixture.dialogs.handleFileDialogCallCount == 0)
+        #expect(fixture.dialogs.exactFileRequests.isEmpty)
+        #expect(try fixture.pendingMutationCount() == 0)
+    }
+
+    @Test
+    func `a barrier failure that is not a lock refusal keeps its existing report`() async throws {
+        let fixture = Fixture()
+        defer { fixture.remove() }
+        // A file where the coordination directory belongs makes the barrier fail without any lease.
+        try Data().write(to: URL(fileURLWithPath: fixture.coordinationDirectory.path, isDirectory: false))
+
+        let report = try await fixture.run(["click", "--at", "100,200", "--foreground", "--json"])
+
+        #expect(report.exitStatus == 1)
+        #expect(report.code == "UNKNOWN_ERROR")
+        #expect(report.details == nil)
+        #expect(report.message?.contains("Could not establish the desktop mutation barrier") == true)
+        #expect(fixture.automation.clickCalls.isEmpty)
+    }
+
+    private static func expectLockRefusal(_ report: Report) {
+        #expect(report.exitStatus == 1)
+        #expect(report.code == "INTERACTION_FAILED")
+        #expect(report.details == "DESKTOP_LOCK_REFUSAL:held_by_other")
+        #expect(report.effect == "refused")
+        #expect(report.retrySafe == true)
+        #expect(report.mutationDispatched == false)
+    }
+
+    private struct Report {
+        let exitStatus: Int32
+        let effect: String?
+        let code: String?
+        let message: String?
+        let details: String?
+        let retrySafe: Bool?
+        let mutationDispatched: Bool?
+    }
+
+    @MainActor
+    private struct Fixture {
+        let root: URL
+        let coordinationDirectory: URL
+        let automation: StubAutomationService
+        let dialogs: StubDialogService
+
+        init() {
+            self.root = FileManager.default.temporaryDirectory
+                .appendingPathComponent("peekaboo-lock-entry-\(UUID().uuidString)", isDirectory: true)
+            self.coordinationDirectory = self.root.appendingPathComponent("coordination", isDirectory: true)
+            try? FileManager.default.createDirectory(at: self.root, withIntermediateDirectories: true)
+            self.automation = StubAutomationService()
+            self.dialogs = StubDialogService()
+        }
+
+        func holdLockAsAnotherSession() async throws {
+            let store = DesktopMutationWatermarkStore(directoryURL: self.coordinationDirectory)
+            let other = DesktopLockSession(processIdentifier: 1, processStartIdentity: 1)
+            let result = try await store.acquireDesktopLock(session: other, ttlSeconds: 60)
+            guard case .granted = result else {
+                throw PeekabooError.operationError(message: "Fixture lock was not granted: \(result)")
+            }
+        }
+
+        /// `bridge` selects a remote runtime, whose commands take only their own client barriers.
+        func run(_ arguments: [String], bridge: Bool = false) async throws -> Report {
+            let services = InputExecutionHostServices(
+                host: bridge ? .remote : .local,
+                base: TestServicesFactory.makePeekabooServices(dialogs: self.dialogs, automation: self.automation)
+            )
+            let socketPath = bridge ? self.root.appendingPathComponent("absent.sock").path : nil
+            let coordinationDirectory = self.coordinationDirectory
+
+            let result = try await InProcessCommandRunner.captureCommandOutput {
+                let status = await executePeekabooCLI(
+                    arguments: ["peekaboo"] + arguments,
+                    runtimeFactory: .init { options in
+                        CommandRuntime(
+                            configuration: options.makeConfiguration(),
+                            services: services,
+                            selectedRemoteSocketPath: socketPath,
+                            interactionMutationTracker: InteractionMutationTracker(
+                                desktopMutationWatermarkStore: DesktopMutationWatermarkStore(
+                                    directoryURL: coordinationDirectory
+                                )
+                            )
+                        )
+                    }
+                )
+                if status != EXIT_SUCCESS {
+                    throw ExitCode(status)
+                }
+            }
+
+            let object = try #require(
+                JSONSerialization.jsonObject(with: Data(result.stdout.utf8)) as? [String: Any]
+            )
+            let error = try #require(object["error"] as? [String: Any])
+            return Report(
+                exitStatus: result.exitStatus,
+                effect: object["effect"] as? String,
+                code: error["code"] as? String,
+                message: error["message"] as? String,
+                details: error["details"] as? String,
+                retrySafe: error["retry_safe"] as? Bool,
+                mutationDispatched: error["mutation_dispatched"] as? Bool
+            )
+        }
+
+        func pendingMutationCount() throws -> Int {
+            let pending = self.coordinationDirectory.appendingPathComponent("desktop-mutation-pending")
+            guard FileManager.default.fileExists(atPath: pending.path) else { return 0 }
+            return try FileManager.default.contentsOfDirectory(atPath: pending.path).count
+        }
+
+        func remove() {
+            try? FileManager.default.removeItem(at: self.root)
+        }
+    }
+}
