@@ -634,13 +634,13 @@ final class PeekabooBridgeBrowserHandoffGrantRegistry {
     {
         typealias BootstrapResult = Result<PeekabooBridgeBrowserSessionBootstrapResponse, any Error>
         let waiter = SingleResultWaiter<BootstrapResult>()
-        // A transfer can outlive the reply, which may time out first, so it holds the lease barrier until it settles.
-        let barrier = PeekabooBridgeRequestContext.browserConnectionBarrier
-        barrier?.retain()
+        // A transfer can outlive the reply, which may time out first, so it keeps the reservation until it settles.
+        let hold = PeekabooBridgeRequestContext.browserConnectionHold
+        hold?.retain()
         let providerTask = Task { @MainActor in
             do {
                 do {
-                    defer { barrier?.release() }
+                    defer { hold?.release() }
                     try await provider.bootstrapBrowserSession(context)
                 }
                 guard !waiter.finish(.success(response)) else { return }

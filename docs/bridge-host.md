@@ -187,7 +187,8 @@ those app-only services are injected separately; moving them into the embedded r
 ## Desktop lock admission
 
 A host that coordinates the default per-user directory advertises the `desktopLockAdmission` capability and applies the [timed desktop lock](MCP.md#timed-desktop-lock) to every request that changes the desktop, and to the two that take its shared browser connection: an explicit `browserDisconnect`, and a `browserSessionBootstrap` that carries a handoff receipt.
-Those two change no desktop state: the host refuses them past another session's lock, holds back a grant until the connection has been taken, and publishes no snapshot boundary.
+Those two change no desktop state: the host refuses them past another session's lock and holds back a grant until the connection has been taken.
+It does so with a lock reservation rather than a pending mutation, so no session's snapshots are hidden or invalidated.
 A handoff holds back that grant until its transfer settles, even if its reply has already timed out or been cancelled.
 Neither starts once its caller has disconnected.
 An empty bootstrap and scoped browser session cleanup are not checked.

@@ -251,9 +251,10 @@ extension DesktopMutationWatermarkStore {
     /// barrier under a later lease of its own. Grants to other sessions are not delayed, because the executing host
     /// refuses the call past them.
     ///
-    /// With `blockingEveryGrant`, for an executing process that checks no lease, no session in any process is granted
-    /// one until the hold ends or this process exits. The hold is not a pending mutation: that process's own barrier
-    /// sees no other mutation because of it.
+    /// With `blockingEveryGrant`, no session in any process is granted one until the hold ends or this process exits.
+    /// A caller uses it for an executing process that checks no lease, and a Bridge host for a request that takes its
+    /// shared browser connection. The hold is not a pending mutation: no barrier sees another mutation because of it,
+    /// and it hides no observation.
     public func holdDesktopLockAdmission(
         _ admission: DesktopLockAdmission,
         blockingEveryGrant: Bool = false) async throws -> DesktopLockDispatchHold

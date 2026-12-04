@@ -291,7 +291,7 @@ enum PeekabooBridgeRequestContext {
     @TaskLocal static var negotiatedSessionCapabilities: PeekabooBridgeNegotiatedSessionCapabilities?
     @TaskLocal static var browserHandoffOperation: PeekabooBridgeBrowserHandoffOperationContext?
     /// Set while a request that takes the shared browser connection runs, for a transfer that may outlive it.
-    @TaskLocal static var browserConnectionBarrier: PeekabooBridgeBrowserConnectionBarrier?
+    @TaskLocal static var browserConnectionHold: PeekabooBridgeBrowserConnectionHold?
 
     static func checkRequestIsActive() throws {
         try Task.checkCancellation()

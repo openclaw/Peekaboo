@@ -1,4 +1,3 @@
-import os.log
 @_spi(Bridge) import PeekabooAutomationKit
 import PeekabooFoundation
 
@@ -10,15 +9,15 @@ enum PeekabooBridgeDesktopMutationAdmission {
     case heldPointerTerminalCleanup
 }
 
-/// The host's pending record for a request that takes the shared browser connection. The request holds it, and so does
-/// a transfer that outlives its reply; the last holder to let go withdraws it.
+/// The host's lock reservation for a request that takes the shared browser connection. The request holds it, and so
+/// does a transfer that outlives its reply; the last holder to let go ends it.
 @MainActor
-final class PeekabooBridgeBrowserConnectionBarrier {
+final class PeekabooBridgeBrowserConnectionHold {
     private var holders = 1
-    private let withdraw: @MainActor () -> Void
+    private let end: @MainActor () -> Void
 
-    init(withdraw: @escaping @MainActor () -> Void) {
-        self.withdraw = withdraw
+    init(end: @escaping @MainActor () -> Void) {
+        self.end = end
     }
 
     func retain() {
@@ -28,7 +27,7 @@ final class PeekabooBridgeBrowserConnectionBarrier {
     func release() {
         self.holders -= 1
         guard self.holders == 0 else { return }
-        self.withdraw()
+        self.end()
     }
 }
 
@@ -74,31 +73,48 @@ extension PeekabooBridgeServer {
 
     /// Runs a request whose contract takes no mutation barrier. Only one that takes the shared browser connection has
     /// an admission (see `takesSharedBrowserConnection`): it is refused past another session's lock and holds back a
-    /// grant until the connection has been taken. Its record is withdrawn without publishing a snapshot boundary.
-    /// Automatic and owner cleanup do not arrive as such a request.
+    /// grant until the connection has been taken. It changes no desktop state, so it takes a reservation rather than a
+    /// pending mutation, which would hide every observation meanwhile. Automatic and owner cleanup do not arrive as
+    /// such a request.
     func withNonMutatingRequestAdmission(
         _ admission: PeekabooBridgeDesktopMutationAdmission?,
         plan: PeekabooBridgeOperationResultSemantics.PeekabooBridgeRequestPlan,
         operation: () async throws -> PeekabooBridgeHandledResponse) async throws -> PeekabooBridgeHandledResponse
     {
-        guard let admission, let desktopMutationWatermarkStore else { return try await operation() }
-        let record = try await self.beginDesktopMutation(
-            admission,
-            scope: .global,
-            store: desktopMutationWatermarkStore)
-        let barrier = PeekabooBridgeBrowserConnectionBarrier { [logger] in
-            do {
-                try desktopMutationWatermarkStore.cancelMutation(record)
-            } catch {
-                logger.error(
-                    "Failed to withdraw a browser connection barrier: \(error.localizedDescription, privacy: .private)")
-            }
+        guard case let .lease(lockAdmission)? = admission, let desktopMutationWatermarkStore else {
+            return try await operation()
         }
-        defer { barrier.release() }
-        // The caller may have gone while the barrier waited for the file lock.
+        let store = desktopMutationWatermarkStore
+        let reservation = try await self.reserveDesktopLock(lockAdmission, plan: plan, in: store)
+        let hold = PeekabooBridgeBrowserConnectionHold { store.endDesktopLockDispatchHold(reservation) }
+        defer { hold.release() }
+        // The caller may have gone while the reservation waited for the file lock.
         try self.validatePreDispatchState(for: plan)
-        return try await PeekabooBridgeRequestContext.$browserConnectionBarrier.withValue(barrier) {
+        return try await PeekabooBridgeRequestContext.$browserConnectionHold.withValue(hold) {
             try await operation()
+        }
+    }
+
+    /// Rechecks the admission and reserves against every grant in one step.
+    private func reserveDesktopLock(
+        _ admission: DesktopLockAdmission,
+        plan: PeekabooBridgeOperationResultSemantics.PeekabooBridgeRequestPlan,
+        in store: DesktopMutationWatermarkStore) async throws -> DesktopLockDispatchHold
+    {
+        do {
+            return try await store.holdDesktopLockAdmission(admission, blockingEveryGrant: true)
+        } catch let error as DesktopLockError {
+            throw error.preDispatchRefusal(route: .bridge)
+        } catch is CancellationError {
+            throw PeekabooBridgeOperationResultSemantics.canonicalFailure(
+                .init(code: .timeout, message: "Bridge request was cancelled before dispatch"),
+                plan: plan,
+                stage: .preDispatch(.requestCancelled))
+        } catch {
+            throw PeekabooBridgeErrorEnvelope(
+                code: .internalError,
+                message: "Could not reserve the desktop lock; operation was not executed",
+                details: error.localizedDescription)
         }
     }
 
