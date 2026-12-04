@@ -916,6 +916,51 @@ final class BrowserMCPSessionManager: @unchecked Sendable {
             providerReturnedError: providerReturnedError)
     }
 
+    private func connectImplicitly(
+        channel: BrowserMCPChannel?,
+        reserveTarget: TargetReservation?) async throws -> BrowserMCPPreparedExecution
+    {
+        let attempt = self.connectionAttempt()
+        let connection: DesktopActionResult<BrowserMCPStatus>
+        do {
+            connection = try await BrowserMCPConnectionDeadline.run(until: attempt.deadline) {
+                try await self.connectUnlockedWithOutcome(
+                    channel: channel,
+                    browserURL: nil,
+                    attempt: attempt,
+                    reserveTarget: reserveTarget)
+            }
+        } catch let failure as DesktopActionFailure {
+            throw failure
+        } catch {
+            if !self.shouldRetainPublishedConnection(after: error) {
+                await self.clearConnection()
+            }
+            if attempt.state.didStartAnyDispatch {
+                throw Self.indeterminateConnectionFailure(error)
+            }
+            throw Self.preDispatchConnectionFailure(error)
+        }
+        guard connection.payload.isConnected,
+              let receipt = connection.payload.connectionReceipt,
+              let providerSessionEpoch = connection.payload.providerSessionEpoch,
+              self.connectionReceipt == receipt,
+              self.providerSessionEpoch == providerSessionEpoch
+        else {
+            throw DesktopActionFailure.indeterminate(
+                delivery: connection.outcome?.delivery ?? Self.connectionDelivery,
+                evidence: .completionUnknown,
+                unitCount: connection.outcome?.dispatchState.unitCount ?? .one,
+                message: "Implicit browser connection lost its exact receipt before tool dispatch.",
+                hint: "Check browser status before deciding whether to reconnect.")
+        }
+        return BrowserMCPPreparedExecution(
+            sessionBinding: .init(
+                connectionReceipt: receipt,
+                providerSessionEpoch: providerSessionEpoch),
+            connectionOutcome: connection.outcome)
+    }
+
     // Connection authority, target locking, and live-receipt validation stay in one pre-dispatch control flow.
     // swiftlint:disable:next cyclomatic_complexity
     private func prepareExecutionReceipt(
@@ -933,45 +978,15 @@ final class BrowserMCPSessionManager: @unchecked Sendable {
             guard connectionPolicy == .allowAutoConnect else {
                 throw Self.existingConnectionRequiredFailure()
             }
-            let attempt = self.connectionAttempt()
-            let connection: DesktopActionResult<BrowserMCPStatus>
+            let endAdmission = try await BrowserMCPImplicitConnectionAdmission.current?()
             do {
-                connection = try await BrowserMCPConnectionDeadline.run(until: attempt.deadline) {
-                    try await self.connectUnlockedWithOutcome(
-                        channel: channel,
-                        browserURL: nil,
-                        attempt: attempt,
-                        reserveTarget: reserveTarget)
-                }
-            } catch let failure as DesktopActionFailure {
-                throw failure
+                let prepared = try await self.connectImplicitly(channel: channel, reserveTarget: reserveTarget)
+                await endAdmission?()
+                return prepared
             } catch {
-                if !self.shouldRetainPublishedConnection(after: error) {
-                    await self.clearConnection()
-                }
-                if attempt.state.didStartAnyDispatch {
-                    throw Self.indeterminateConnectionFailure(error)
-                }
-                throw Self.preDispatchConnectionFailure(error)
+                await endAdmission?()
+                throw error
             }
-            guard connection.payload.isConnected,
-                  let receipt = connection.payload.connectionReceipt,
-                  let providerSessionEpoch = connection.payload.providerSessionEpoch,
-                  self.connectionReceipt == receipt,
-                  self.providerSessionEpoch == providerSessionEpoch
-            else {
-                throw DesktopActionFailure.indeterminate(
-                    delivery: connection.outcome?.delivery ?? Self.connectionDelivery,
-                    evidence: .completionUnknown,
-                    unitCount: connection.outcome?.dispatchState.unitCount ?? .one,
-                    message: "Implicit browser connection lost its exact receipt before tool dispatch.",
-                    hint: "Check browser status before deciding whether to reconnect.")
-            }
-            return BrowserMCPPreparedExecution(
-                sessionBinding: .init(
-                    connectionReceipt: receipt,
-                    providerSessionEpoch: providerSessionEpoch),
-                connectionOutcome: connection.outcome)
         }
         guard let receipt = self.connectionReceipt,
               let providerSessionEpoch = self.providerSessionEpoch

@@ -755,9 +755,42 @@ extension MCPToolContext {
 
         try Task.checkCancellation()
         let response = try await AuthorizedDesktopTargetPlan.$current.withValue(authorization.targetPlan) {
-            try await tool.execute(arguments: authorization.arguments)
+            try await self.executeAdmittingImplicitConnections(tool, arguments: authorization.arguments)
         }
         try Task.checkCancellation()
+        return response
+    }
+
+    /// A read can still make the browser tool start its provider. That connection, unlike a read served by a live one,
+    /// is checked against the desktop lock and holds back a grant while it is made.
+    @MainActor
+    private func executeAdmittingImplicitConnections(
+        _ tool: any MCPTool,
+        arguments: ToolArguments) async throws -> ToolResponse
+    {
+        guard tool.name == "browser", let coordinator = self.snapshotMutationCoordinator else {
+            return try await tool.execute(arguments: arguments)
+        }
+        let refusal = ImplicitConnectionRefusal()
+        let admit: BrowserMCPImplicitConnectionAdmission.Admit = {
+            var scope = MCPToolSnapshotMutationScope(toolName: "browser", effect: .mutation)
+            do {
+                scope.desktopLockAdmission = try await coordinator.captureDesktopLockAdmission()
+                try await coordinator.prepareConcurrentMutation(scope)
+            } catch let error as DesktopLockError {
+                refusal.error = error
+                throw error.preDispatchRefusal(route: .local)
+            }
+            let prepared = scope
+            // Released without publishing a snapshot boundary, which an implicit connection never has.
+            return { _ = await coordinator.cancelMutation(prepared) }
+        }
+        let response = try await BrowserMCPImplicitConnectionAdmission.$current.withValue(admit) {
+            try await tool.execute(arguments: arguments)
+        }
+        if let error = refusal.error {
+            return MCPDesktopLockMetadata.refusalResponse(error)
+        }
         return response
     }
 
@@ -1449,4 +1482,9 @@ extension MCPToolContext {
         ])
         return .object(metadata)
     }
+}
+
+@MainActor
+private final class ImplicitConnectionRefusal {
+    var error: DesktopLockError?
 }
