@@ -6,6 +6,7 @@
 - Refresh Swift package locks to Swift Crypto 5.2.0, SwiftNIO 2.105.3, Swift Configuration 1.5.2, Swift ASN.1 1.7.6 and EventSource 1.6.1, still keeping Swift Collections 1.6.0, Async Algorithms 1.1.5 and Sparkle 2.10.0 for runtime and release-tool compatibility, and align the AXorcist submodule with Commander 0.3.1.
 - Move CI and the verified qualification runtime to Node 26.14.0 LTS, update pnpm to 11.29.0 for its install and credential-handling security fixes, and update setup-node to v7.2.0.
 - Keep exact-window `window close` and `window move` working on off-screen or minimized windows whose Accessibility element reports no position or size: Peekaboo now keeps the WindowServer bounds instead of substituting a zero rectangle, while still taking the window's Accessibility title and minimized state. Thanks @SebTardif! #1192.
+- Shut down `peekaboo mcp` cleanly on SIGTERM and SIGINT: active tools are cancelled and finish their input cleanup, the embedded daemon stops, and the server exits 0. A second signal during that drain exits immediately. Thanks @ibreakshit! #1193.
 
 ## 4.9.10 - 2026-11-20
 
