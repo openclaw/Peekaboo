@@ -138,6 +138,7 @@ Older Peekaboo binaries, manual input, KVM devices, other automation tools, the 
 Standalone `peekaboo` commands and `peekaboo agent` runs are separate sessions.
 Run locally, or through a Bridge host with `desktopLockAdmission`, their changes are refused while another session holds the lock.
 Through such a host, taking the browser connection every session of the host shares is refused too: `peekaboo browser disconnect`, and starting `peekaboo mcp serve` with a browser handoff, which moves that connection into one session.
+Recovering the reply to a handoff that already started is not.
 Ending a scoped browser session, opening one without a handoff, and the host's own cleanup are not.
 A Bridge host without that capability checks nothing, so through it only calls that check the lock in the client are refused: MCP servers, `peekaboo agent`, `peekaboo browser` except `browser disconnect`, `space switch`, `space move-window`, `clipboard set`, `clipboard clear`, `clipboard restore`, a `paste` that writes a temporary clipboard, `capture action`, and `dialog file`.
 An MCP or `agent` observation with `web_focus` through such a host keeps every session from being granted the lock until the host replies.

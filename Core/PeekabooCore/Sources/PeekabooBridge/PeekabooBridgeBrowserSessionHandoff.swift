@@ -2,6 +2,7 @@ import Darwin
 import Foundation
 import PeekabooAutomationKit
 import PeekabooFoundation
+import os
 
 public struct PeekabooBridgeBrowserSessionBootstrapRequest: Codable, Sendable, Equatable {
     public let receiptBundle: PeekabooBridgeOperationReceiptBundle?
@@ -12,6 +13,11 @@ public struct PeekabooBridgeBrowserSessionBootstrapRequest: Codable, Sendable, E
         self.claimID = claimID
     }
 }
+
+/// Reserves the desktop lock against every grant for a transfer the registry is about to start, or refuses, and
+/// returns what ends that reservation.
+typealias PeekabooBridgeBrowserTransferAdmission =
+    @MainActor @Sendable () async throws -> @MainActor @Sendable () -> Void
 
 /// The public result deliberately contains no provider identifier or DevTools endpoint.
 public struct PeekabooBridgeBrowserSessionBootstrapResponse: Codable, Sendable, Equatable {
@@ -457,7 +463,8 @@ final class PeekabooBridgeBrowserHandoffGrantRegistry {
     func bootstrap(
         request: PeekabooBridgeBrowserSessionBootstrapRequest,
         authority: PeekabooBridgeOperationReceiptAuthority,
-        caller: PeekabooBridgeBrowserSessionCaller) async throws
+        caller: PeekabooBridgeBrowserSessionCaller,
+        admittingTransfer: PeekabooBridgeBrowserTransferAdmission? = nil) async throws
         -> PeekabooBridgeBrowserSessionBootstrapResponse
     {
         try Task.checkCancellation()
@@ -470,6 +477,7 @@ final class PeekabooBridgeBrowserHandoffGrantRegistry {
 
         let task: Task<PeekabooBridgeBrowserSessionBootstrapResponse, any Error>
         let claim: Claim
+        let requestCancelled = OSAllocatedUnfairLock(initialState: false)
         switch grant.state {
         case .reserved:
             throw Self.invalidRequest("Browser handoff grant has not reached a signed successful result")
@@ -494,7 +502,15 @@ final class PeekabooBridgeBrowserHandoffGrantRegistry {
                 caller: caller,
                 connectionReceipt: grant.connectionReceipt,
                 handoffAuthorizationID: grant.handoffAuthorizationID)
-            task = self.makeBootstrapTask(context: context, response: response, provider: provider)
+            task = self.makeBootstrapTask(
+                context: context,
+                response: response,
+                provider: provider,
+                start: .init(
+                    grantID: grantID,
+                    claim: claim,
+                    admit: grant.handoffAuthorizationID == nil ? nil : admittingTransfer,
+                    requestCancelled: requestCancelled))
             grant.state = .inFlight(claim, task)
             self.grants[grantID] = grant
         case let .inFlight(existingClaim, existingTask):
@@ -520,7 +536,11 @@ final class PeekabooBridgeBrowserHandoffGrantRegistry {
         }
 
         do {
-            let response = try await task.value
+            let response = try await withTaskCancellationHandler {
+                try await task.value
+            } onCancel: {
+                requestCancelled.withLock { $0 = true }
+            }
             if var current = self.grants[grantID],
                case let .inFlight(currentClaim, _) = current.state,
                currentClaim == claim
@@ -629,21 +649,34 @@ final class PeekabooBridgeBrowserHandoffGrantRegistry {
     private func makeBootstrapTask(
         context: PeekabooBridgeBrowserSessionBootstrapContext,
         response: PeekabooBridgeBrowserSessionBootstrapResponse,
-        provider: any PeekabooBridgeBrowserSessionBootstrapProviding)
+        provider: any PeekabooBridgeBrowserSessionBootstrapProviding,
+        start: TransferStart)
         -> Task<PeekabooBridgeBrowserSessionBootstrapResponse, any Error>
     {
         typealias BootstrapResult = Result<PeekabooBridgeBrowserSessionBootstrapResponse, any Error>
         let waiter = SingleResultWaiter<BootstrapResult>()
-        // A transfer can outlive the reply, which may time out first, so it keeps the reservation until it settles.
-        let hold = PeekabooBridgeRequestContext.browserConnectionHold
-        hold?.retain()
+        let progress = TransferProgress()
         let providerTask = Task { @MainActor in
-            #if DEBUG
-            self.transferWillStartForTesting?()
-            #endif
+            var endAdmission: (@MainActor @Sendable () -> Void)?
+            do {
+                endAdmission = try await start.admit?()
+                #if DEBUG
+                self.transferWillStartForTesting?()
+                #endif
+                try Self.requireTransferStillWanted(start)
+            } catch {
+                // Nothing moved, so the claim stays available for a retry.
+                endAdmission?()
+                self.returnUnstartedClaim(start)
+                waiter.finish(.failure(error))
+                return
+            }
+            // Nothing suspends between that check and the provider call.
+            progress.enteredProvider = true
             do {
                 do {
-                    defer { hold?.release() }
+                    // A transfer can outlive the reply, which may time out first, so its worker keeps the admission.
+                    defer { endAdmission?() }
                     try await provider.bootstrapBrowserSession(context)
                 }
                 guard !waiter.finish(.success(response)) else { return }
@@ -672,7 +705,11 @@ final class PeekabooBridgeBrowserHandoffGrantRegistry {
                 code: .timeout,
                 message: "Browser session bootstrap timed out")
             guard waiter.finish(.failure(timeout)) else { return }
-            self.settlingBootstrapSessionIDs.insert(context.sessionID)
+            if progress.enteredProvider {
+                self.settlingBootstrapSessionIDs.insert(context.sessionID)
+            } else {
+                self.returnUnstartedClaim(start)
+            }
             providerTask.cancel()
         }
         return Task { @MainActor in
@@ -1034,6 +1071,40 @@ final class PeekabooBridgeBrowserHandoffGrantRegistry {
         message: String) -> PeekabooBridgeErrorEnvelope
     {
         PeekabooBridgeErrorEnvelope(code: code, message: message, context: context)
+    }
+}
+
+/// A transfer that has not reached its provider has moved nothing, whatever ended it.
+extension PeekabooBridgeBrowserHandoffGrantRegistry {
+    /// What a new claim's worker needs before it may enter the provider.
+    private struct TransferStart {
+        let grantID: UUID
+        let claim: Claim
+        let admit: PeekabooBridgeBrowserTransferAdmission?
+        let requestCancelled: OSAllocatedUnfairLock<Bool>
+    }
+
+    @MainActor
+    private final class TransferProgress {
+        var enteredProvider = false
+    }
+
+    /// Throws once the request that started a transfer has gone. The worker is its own task, so the request's
+    /// cancellation reaches it only through the flag; a lost connection and a reply timeout it sees itself.
+    private static func requireTransferStillWanted(_ start: TransferStart) throws {
+        if start.requestCancelled.withLock({ $0 }) {
+            throw CancellationError()
+        }
+        try PeekabooBridgeRequestContext.checkRequestIsActive()
+    }
+
+    private func returnUnstartedClaim(_ start: TransferStart) {
+        guard var grant = self.grants[start.grantID],
+              case let .inFlight(current, _) = grant.state,
+              current == start.claim
+        else { return }
+        grant.state = .pending
+        self.grants[start.grantID] = grant
     }
 }
 
