@@ -115,6 +115,7 @@ public final class DesktopMutationWatermarkStore: @unchecked Sendable {
     let scopedLedgerURL: URL
     let lockEnvironment: DesktopLockEnvironment
     private let processStartIdentityProvider: @Sendable (pid_t) -> UInt64?
+    private let processExistsProvider: @Sendable (pid_t) -> Bool
     private let pendingRecordRemover: @Sendable (URL) throws -> Void
 
     public convenience init() {
@@ -129,6 +130,7 @@ public final class DesktopMutationWatermarkStore: @unchecked Sendable {
         self.scopedLedgerURL = directoryURL.appendingPathComponent(Self.scopedLedgerFileName, isDirectory: false)
         self.lockEnvironment = .system
         self.processStartIdentityProvider = SystemIdentityResolver.processStartIdentity
+        self.processExistsProvider = { DesktopMutationWatermarkStore.processExists($0) }
         self.pendingRecordRemover = { try FileManager.default.removeItem(at: $0) }
     }
 
@@ -136,6 +138,9 @@ public final class DesktopMutationWatermarkStore: @unchecked Sendable {
         directoryURL: URL,
         lockEnvironment: DesktopLockEnvironment = .system,
         processStartIdentityProvider: @escaping @Sendable (pid_t) -> UInt64?,
+        processExistsProvider: @escaping @Sendable (pid_t) -> Bool = {
+            DesktopMutationWatermarkStore.processExists($0)
+        },
         pendingRecordRemover: @escaping @Sendable (URL) throws -> Void = {
             try FileManager.default.removeItem(at: $0)
         })
@@ -147,6 +152,7 @@ public final class DesktopMutationWatermarkStore: @unchecked Sendable {
         self.scopedLedgerURL = directoryURL.appendingPathComponent(Self.scopedLedgerFileName, isDirectory: false)
         self.lockEnvironment = lockEnvironment
         self.processStartIdentityProvider = processStartIdentityProvider
+        self.processExistsProvider = processExistsProvider
         self.pendingRecordRemover = pendingRecordRemover
     }
 
@@ -852,7 +858,7 @@ public final class DesktopMutationWatermarkStore: @unchecked Sendable {
         self.pendingDirectoryURL.appendingPathComponent("\(mutation.id.uuidString).json", isDirectory: false)
     }
 
-    private static func processExists(_ processIdentifier: pid_t) -> Bool {
+    static func processExists(_ processIdentifier: pid_t) -> Bool {
         guard processIdentifier > 0 else { return false }
         if kill(processIdentifier, 0) == 0 {
             return true
@@ -861,7 +867,7 @@ public final class DesktopMutationWatermarkStore: @unchecked Sendable {
     }
 
     private func processMatches(_ record: PendingMutationRecord) -> Bool {
-        guard Self.processExists(record.ownerProcessIdentifier) else { return false }
+        guard self.processExistsProvider(record.ownerProcessIdentifier) else { return false }
         guard let recordedIdentity = record.ownerProcessStartIdentity,
               let currentIdentity = self.processStartIdentityProvider(record.ownerProcessIdentifier)
         else {

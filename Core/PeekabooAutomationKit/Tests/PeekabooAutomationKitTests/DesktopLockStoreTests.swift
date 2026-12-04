@@ -1091,9 +1091,50 @@ extension DesktopLockStoreTests {
         if ended {
             fixture.store().endDesktopLockDispatchHold(hold)
         }
-        // Without an end, read the record where its process generation no longer exists.
-        let store = ended ? fixture.store() : fixture.store(processStartIdentity: { _ in nil })
+        // Without an end, read the record where its process is gone.
+        let store = ended
+            ? fixture.store()
+            : fixture.store(processStartIdentity: { _ in nil }, processExists: { _ in false })
         _ = try await Fixture.requireGrant(store.acquireDesktopLock(session: .second, ttlSeconds: 60))
+    }
+
+    @Test(arguments: HoldOwner.allCases)
+    private func `a hold is dropped only once its process is confirmed gone or replaced`(owner: HoldOwner)
+        async throws
+    {
+        let fixture = Fixture()
+        defer { fixture.remove() }
+        let admission = try await fixture.store().desktopLockAdmission(session: .first)
+        _ = try await fixture.store().holdDesktopLockAdmission(admission, blockingEveryGrant: true)
+        // The record names this process. The reader's injected view decides what became of it.
+        let recorded = try #require(SystemIdentityResolver.processStartIdentity(getpid()))
+        let reader = fixture.store(
+            processStartIdentity: { _ in owner.currentIdentity(recorded: recorded) },
+            processExists: { _ in owner != .exited })
+
+        let attempt = try await reader.acquireDesktopLock(session: .second, ttlSeconds: 60)
+
+        if owner.keepsTheHold {
+            #expect(attempt == .busy(.draining))
+        } else {
+            _ = try Fixture.requireGrant(attempt)
+        }
+    }
+}
+
+private enum HoldOwner: CaseIterable, Sendable {
+    case running, uninspectable, replaced, exited
+
+    func currentIdentity(recorded: UInt64) -> UInt64? {
+        switch self {
+        case .running: recorded
+        case .replaced: recorded + 1
+        case .uninspectable, .exited: nil
+        }
+    }
+
+    var keepsTheHold: Bool {
+        self == .running || self == .uninspectable
     }
 }
 
@@ -1141,6 +1182,7 @@ private struct Fixture: Sendable {
 
     func store(
         processStartIdentity: @escaping @Sendable (pid_t) -> UInt64? = SystemIdentityResolver.processStartIdentity,
+        processExists: @escaping @Sendable (pid_t) -> Bool = { DesktopMutationWatermarkStore.processExists($0) },
         pendingRecordRemover: @escaping @Sendable (URL) throws -> Void = {
             try FileManager.default.removeItem(at: $0)
         })
@@ -1150,6 +1192,7 @@ private struct Fixture: Sendable {
             directoryURL: self.root,
             lockEnvironment: self.clock.environment,
             processStartIdentityProvider: processStartIdentity,
+            processExistsProvider: processExists,
             pendingRecordRemover: pendingRecordRemover)
     }
 
