@@ -335,7 +335,7 @@ verify_node_source_manifest() {
     --argjson binarySize "$(/usr/bin/stat -f%z "$node_binary")" '
       type == "object" and keys == ["architectures", "entitlements", "executable_path", "identifier", "inputs", "license",
         "runtime_version", "universal_binary_sha256", "universal_binary_size", "version"] and
-      .version == 1 and .runtime_version == "26.13.1" and
+      .version == 1 and .runtime_version == "26.14.0" and
       .identifier == "boo.peekaboo.qualification-node" and .executable_path == "Contents/MacOS/node" and
       .architectures == ["arm64", "x86_64"] and .license == {
         path: "Contents/Resources/LICENSE",
@@ -346,16 +346,16 @@ verify_node_source_manifest() {
       (.inputs | keys == ["arm64", "x86_64"]) and
       (.inputs.arm64 | keys == ["archive_sha256", "binary_sha256", "url"]) and
       (.inputs.x86_64 | keys == ["archive_sha256", "binary_sha256", "url"]) and
-      .inputs.arm64.url == "https://nodejs.org/dist/v26.13.1/node-v26.13.1-darwin-arm64.tar.gz" and
-      .inputs.x86_64.url == "https://nodejs.org/dist/v26.13.1/node-v26.13.1-darwin-x64.tar.gz" and
+      .inputs.arm64.url == "https://nodejs.org/dist/v26.14.0/node-v26.14.0-darwin-arm64.tar.gz" and
+      .inputs.x86_64.url == "https://nodejs.org/dist/v26.14.0/node-v26.14.0-darwin-x64.tar.gz" and
       (($pinMode == "production" and
-        .universal_binary_sha256 == "ee5da50d79a58f216d54ed17e0308a9794e8be669f8eeb5b5e20696ba9be7c03" and
-        .universal_binary_size == 297492768 and
+        .universal_binary_sha256 == "dbf0e3ff5ada0ae30f30c9fa75596852e4d8f8c2ae04b5b84599bbf72735c65b" and
+        .universal_binary_size == 297251248 and
         .license.sha256 == "8e603aa87c70d36e497004f0dec63111511cb61b7d65ace12e10ea791599286c" and
-        .inputs.arm64.archive_sha256 == "aec2514ea1ceb2ba52455e9ec65986f6749a06dd759e5db2a72e6889668c9735" and
-        .inputs.arm64.binary_sha256 == "266dec4dce3a6cdcf5cdc38722a00cf5ae6a12cc51068d2a227655bbb75751ec" and
-        .inputs.x86_64.archive_sha256 == "82bb96078a24ca50b9c9a38f2379e6be6d87171fcd400fc14c8934b3bce96e2f" and
-        .inputs.x86_64.binary_sha256 == "e85cb6dd5f916a2aa0d05a5874dcf7c69b1ebd7a5347d7ff912bb4d9339f5e23") or
+        .inputs.arm64.archive_sha256 == "1c65aaa7d4f1a86e3448f09c536ea45f6e23e2ef472390eee080e9a8deb9a1fe" and
+        .inputs.arm64.binary_sha256 == "dd4bddbcbdb164dad81b35c610223711f43b3ff77c6c93115eb1dfa54aed1c13" and
+        .inputs.x86_64.archive_sha256 == "beb83702da2b17cef03a9b714ece776ccdc4cc424c21d6403e4f5d12d9a74ce8" and
+        .inputs.x86_64.binary_sha256 == "998e1b673a9e51a4184876add9f49150afb54104b4de9466a4d3ea4ad2c565f9") or
        ($pinMode == "test_fixture" and .universal_binary_sha256 == $binarySHA and
         .universal_binary_size == $binarySize and
         (.inputs.arm64.archive_sha256 | test("^[0-9a-f]{64}$")) and
@@ -365,14 +365,14 @@ verify_node_source_manifest() {
     ' "$manifest" >/dev/null || return 1
   if [[ "$pin_mode" == production && "$mode" == unsigned && \
     "$(/usr/bin/shasum -a 256 "$node_binary" | /usr/bin/awk '{print $1}')" != \
-    "ee5da50d79a58f216d54ed17e0308a9794e8be669f8eeb5b5e20696ba9be7c03" ]]; then
+    "dbf0e3ff5ada0ae30f30c9fa75596852e4d8f8c2ae04b5b84599bbf72735c65b" ]]; then
     return 1
   fi
   archs=" $(/usr/bin/lipo -archs "$node_binary") "
   [[ "$archs" == *' arm64 '* && "$archs" == *' x86_64 '* && \
     "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Contents/Info.plist")" == \
       boo.peekaboo.qualification-node && \
-    "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/Contents/Info.plist")" == 26.13.1 ]]
+    "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/Contents/Info.plist")" == 26.14.0 ]]
 }
 
 verify_unsigned_stage() {
@@ -1047,7 +1047,7 @@ publish_phase() {
   dmg_payload_check=""
   node_binary="$NOTARIZED_NODE/Contents/MacOS/node"
   verify_node_entitlements "$node_binary" || fail 'post-notary Node JIT entitlements mismatch'
-  [[ "$(/usr/bin/env -i PATH=/usr/bin:/bin "$node_binary" --version)" == v26.13.1 ]] || \
+  [[ "$(/usr/bin/env -i PATH=/usr/bin:/bin "$node_binary" --version)" == v26.14.0 ]] || \
     fail 'post-notary qualification Node version probe failed'
   /usr/bin/env -i PATH=/usr/bin:/bin "$node_binary" -e \
     'const value = new Function("return 6 * 7")(); if (value !== 42) process.exit(1);' || \
@@ -1086,7 +1086,7 @@ publish_phase() {
   terminal_artifact_zip_app_exact "$NOTARIZED_PLAYGROUND" "$publish_root/Playground-$VERSION.app.zip" \
     "$publish_root/playground-app-tree.json"
   terminal_artifact_zip_app_exact "$NOTARIZED_NODE" \
-    "$publish_root/PeekabooQualificationNode-26.13.1.app.zip" \
+    "$publish_root/PeekabooQualificationNode-26.14.0.app.zip" \
     "$publish_root/qualification-node-app-tree.json"
   /usr/bin/cmp -s "$APP_NOTARY_TRANSACTION/tree.json" "$publish_root/peekaboo-app-tree.json" || \
     fail 'Peekaboo.app notary tree differs from package tree'
@@ -1175,8 +1175,8 @@ publish_phase() {
     --argjson playgroundSize "$(/usr/bin/stat -f%z "$publish_root/Playground-$VERSION.app.zip")" \
     --arg playgroundCDHash "$playground_cdhash" --arg playgroundTreeSHA "$(/usr/bin/shasum -a 256 "$publish_root/playground-app-tree.json" | /usr/bin/awk '{print $1}')" \
     --arg playgroundManifestSHA "$playground_manifest_sha" \
-    --arg nodeZipSHA "$(/usr/bin/shasum -a 256 "$publish_root/PeekabooQualificationNode-26.13.1.app.zip" | /usr/bin/awk '{print $1}')" \
-    --argjson nodeZipSize "$(/usr/bin/stat -f%z "$publish_root/PeekabooQualificationNode-26.13.1.app.zip")" \
+    --arg nodeZipSHA "$(/usr/bin/shasum -a 256 "$publish_root/PeekabooQualificationNode-26.14.0.app.zip" | /usr/bin/awk '{print $1}')" \
+    --argjson nodeZipSize "$(/usr/bin/stat -f%z "$publish_root/PeekabooQualificationNode-26.14.0.app.zip")" \
     --arg nodeAppCDHash "$node_app_cdhash" \
     --arg nodeTreeSHA "$(/usr/bin/shasum -a 256 "$publish_root/qualification-node-app-tree.json" | /usr/bin/awk '{print $1}')" \
     --arg nodeSourceManifestSHA "$node_source_manifest_sha" \
@@ -1256,7 +1256,7 @@ publish_phase() {
            sha256: $playgroundSHA, size: $playgroundSize, cdhash: $playgroundCDHash,
            source_commit: $sourceCommit, embedded_manifest_sha256: $playgroundManifestSHA,
            tree_manifest: {path: "playground-app-tree.json", sha256: $playgroundTreeSHA}},
-         qualification_node_app_zip: {path: "PeekabooQualificationNode-26.13.1.app.zip",
+         qualification_node_app_zip: {path: "PeekabooQualificationNode-26.14.0.app.zip",
            sha256: $nodeZipSHA, size: $nodeZipSize, cdhash: $nodeAppCDHash,
            source_commit: $sourceCommit, embedded_runtime_manifest_sha256: $nodeSourceManifestSHA,
            tree_manifest: {path: "qualification-node-app-tree.json", sha256: $nodeTreeSHA},
@@ -1288,7 +1288,7 @@ publish_phase() {
     "$publish_root"/*-tree.json "$publish_root/notary"/*.json "$publish_root/tools"/*
   (cd "$publish_root" && /usr/bin/shasum -a 256 \
     peekaboo-macos-universal.tar.gz "Peekaboo-$VERSION.app.zip" "Peekaboo-$VERSION.dmg" \
-    "Playground-$VERSION.app.zip" PeekabooQualificationNode-26.13.1.app.zip \
+    "Playground-$VERSION.app.zip" PeekabooQualificationNode-26.14.0.app.zip \
     cli-tree.json cli-notary-tree.json peekaboo-app-tree.json peekaboo-dmg-payload.json \
     playground-app-tree.json qualification-node-app-tree.json \
     qualification/peekaboo-certification-controller qualification/background-computer-use-probe \
