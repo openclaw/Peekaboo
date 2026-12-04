@@ -159,6 +159,20 @@ extension PeekabooBridgeRequest {
         }
     }
 
+    /// A request that changes no desktop state but takes the shared browser connection from every session: an explicit
+    /// disconnect, or a handoff that transfers it to a new scoped session. An empty bootstrap and scoped session
+    /// cleanup take nothing.
+    var takesSharedBrowserConnection: Bool {
+        switch self.unwrappedOperationRequest {
+        case .browserDisconnect:
+            true
+        case let .browserSessionBootstrap(payload):
+            payload.receiptBundle != nil
+        default:
+            false
+        }
+    }
+
     var requiresBrowserConnectionHandoff: Bool {
         switch self.unwrappedOperationRequest {
         case let .browserConnect(payload):
@@ -276,6 +290,8 @@ enum PeekabooBridgeRequestContext {
     @TaskLocal static var usesAttestedOperationResultSemantics = false
     @TaskLocal static var negotiatedSessionCapabilities: PeekabooBridgeNegotiatedSessionCapabilities?
     @TaskLocal static var browserHandoffOperation: PeekabooBridgeBrowserHandoffOperationContext?
+    /// Set while a request that takes the shared browser connection runs, for a transfer that may outlive it.
+    @TaskLocal static var browserConnectionBarrier: PeekabooBridgeBrowserConnectionBarrier?
 
     static func checkRequestIsActive() throws {
         try Task.checkCancellation()

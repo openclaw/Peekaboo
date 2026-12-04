@@ -10,6 +10,28 @@ enum PeekabooBridgeDesktopMutationAdmission {
     case heldPointerTerminalCleanup
 }
 
+/// The host's pending record for a request that takes the shared browser connection. The request holds it, and so does
+/// a transfer that outlives its reply; the last holder to let go withdraws it.
+@MainActor
+final class PeekabooBridgeBrowserConnectionBarrier {
+    private var holders = 1
+    private let withdraw: @MainActor () -> Void
+
+    init(withdraw: @escaping @MainActor () -> Void) {
+        self.withdraw = withdraw
+    }
+
+    func retain() {
+        self.holders += 1
+    }
+
+    func release() {
+        self.holders -= 1
+        guard self.holders == 0 else { return }
+        self.withdraw()
+    }
+}
+
 @MainActor
 extension PeekabooBridgeServer {
     /// Only a host checking the store every default process shares can enforce a lease its clients take.
@@ -25,12 +47,12 @@ extension PeekabooBridgeServer {
     }
 
     /// Call before the request queues. Returns `nil` for a request the desktop lock does not cover: one that neither
-    /// changes the desktop nor disconnects the shared browser connection.
+    /// changes the desktop nor takes the shared browser connection.
     func desktopMutationAdmission(
         for plan: PeekabooBridgeOperationResultSemantics.PeekabooBridgeRequestPlan,
         peer: PeekabooBridgePeer?) async throws -> PeekabooBridgeDesktopMutationAdmission?
     {
-        guard plan.result.completion.mutatesDesktop || plan.request.operation == .browserDisconnect,
+        guard plan.result.completion.mutatesDesktop || plan.request.takesSharedBrowserConnection,
               let desktopMutationWatermarkStore
         else { return nil }
         let session = self.desktopLockSession(for: peer)
@@ -50,28 +72,31 @@ extension PeekabooBridgeServer {
         }
     }
 
-    /// Runs a request whose contract takes no mutation barrier. An explicit disconnect of the shared browser
-    /// connection is the one such request with an admission: it changes no desktop state but takes the browser from
-    /// every session, so it is refused past another session's lock and holds back a grant while it runs. Its record is
-    /// withdrawn without publishing a snapshot boundary. Automatic and owner cleanup do not arrive as this request.
+    /// Runs a request whose contract takes no mutation barrier. Only one that takes the shared browser connection has
+    /// an admission (see `takesSharedBrowserConnection`): it is refused past another session's lock and holds back a
+    /// grant until the connection has been taken. Its record is withdrawn without publishing a snapshot boundary.
+    /// Automatic and owner cleanup do not arrive as such a request.
     func withNonMutatingRequestAdmission(
         _ admission: PeekabooBridgeDesktopMutationAdmission?,
         operation: () async throws -> PeekabooBridgeHandledResponse) async throws -> PeekabooBridgeHandledResponse
     {
         guard let admission, let desktopMutationWatermarkStore else { return try await operation() }
-        let barrier = try await self.beginDesktopMutation(
+        let record = try await self.beginDesktopMutation(
             admission,
             scope: .global,
             store: desktopMutationWatermarkStore)
-        defer {
+        let barrier = PeekabooBridgeBrowserConnectionBarrier { [logger] in
             do {
-                try desktopMutationWatermarkStore.cancelMutation(barrier)
+                try desktopMutationWatermarkStore.cancelMutation(record)
             } catch {
-                self.logger.error(
-                    "Failed to withdraw a browser disconnect barrier: \(error.localizedDescription, privacy: .private)")
+                logger.error(
+                    "Failed to withdraw a browser connection barrier: \(error.localizedDescription, privacy: .private)")
             }
         }
-        return try await operation()
+        defer { barrier.release() }
+        return try await PeekabooBridgeRequestContext.$browserConnectionBarrier.withValue(barrier) {
+            try await operation()
+        }
     }
 
     /// Records the mutation as admitted, rechecking the lease in the same step.
