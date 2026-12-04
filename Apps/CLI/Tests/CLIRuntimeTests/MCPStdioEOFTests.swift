@@ -134,6 +134,38 @@ struct MCPStdioEOFTests {
 
         await #expect(throws: CancellationError.self) { try await serveTask.value }
     }
+
+    @Test
+    @MainActor
+    func `a repeated signal forces termination while the first only cancels the serve task`() async {
+        let terminations = MCPServeSignalRecorder()
+        let state = MCPServeSignalState(forceTerminate: { terminations.record($0) })
+        let serveTask = Task<Void, any Error> { try await Task.sleep(for: .seconds(60)) }
+        state.store(serveTask)
+        defer { state.clear() }
+
+        state.cancelServeTaskForSignal(SIGTERM)
+        await #expect(throws: CancellationError.self) { try await serveTask.value }
+        #expect(terminations.signals.isEmpty)
+
+        // The drain is unbounded; a second signal must still be able to end the process.
+        state.cancelServeTaskForSignal(SIGINT)
+        #expect(terminations.signals == [SIGINT])
+        #expect(state.receivedSignalNumber == SIGTERM)
+    }
+}
+
+private final class MCPServeSignalRecorder: @unchecked Sendable {
+    private let lock = NSLock()
+    private nonisolated(unsafe) var recorded: [Int32] = []
+
+    nonisolated var signals: [Int32] {
+        self.lock.withLock { self.recorded }
+    }
+
+    nonisolated func record(_ signalNumber: Int32) {
+        self.lock.withLock { self.recorded.append(signalNumber) }
+    }
 }
 
 /// Holds stdin open while sending signals to the native stdio server.

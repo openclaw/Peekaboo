@@ -212,10 +212,19 @@ extension MCPCommand {
 /// serve task drives the existing serving cancellation path: the server stops
 /// accepting calls, cancels active tool tasks, awaits their cleanup, and
 /// releases the tool context before the caller stops the local daemon.
+///
+/// That drain waits for every active tool without a deadline, and the coordinator keeps both signals
+/// ignored while it is registered. A repeated signal therefore terminates immediately, so a stalled
+/// cleanup can still be interrupted from the terminal instead of requiring SIGKILL.
 final class MCPServeSignalState: @unchecked Sendable {
     private let lock = NSLock()
+    private let forceTerminate: @Sendable (Int32) -> Void
     private nonisolated(unsafe) var serveTask: Task<Void, any Error>?
     private nonisolated(unsafe) var signalNumber: Int32?
+
+    init(forceTerminate: @escaping @Sendable (Int32) -> Void = MCPServeSignalState.terminateWithDefaultAction) {
+        self.forceTerminate = forceTerminate
+    }
 
     nonisolated var receivedSignalNumber: Int32? {
         self.lock.lock()
@@ -225,12 +234,27 @@ final class MCPServeSignalState: @unchecked Sendable {
 
     nonisolated func cancelServeTaskForSignal(_ number: Int32) {
         self.lock.lock()
-        if self.signalNumber == nil {
+        let isRepeat = self.signalNumber != nil
+        if !isRepeat {
             self.signalNumber = number
         }
         let task = self.serveTask
         self.lock.unlock()
+        if isRepeat {
+            self.forceTerminate(number)
+            return
+        }
         task?.cancel()
+    }
+
+    /// Restores the signal's default disposition and re-delivers it, ending the process with that signal.
+    nonisolated static func terminateWithDefaultAction(_ number: Int32) {
+        Darwin.signal(number, SIG_DFL)
+        Darwin.kill(getpid(), number)
+        // Dispatch worker threads block signals, so another thread takes it asynchronously. Fall back to
+        // the shell's 128+N convention if delivery has not ended the process yet.
+        usleep(200_000)
+        Darwin._exit(128 + number)
     }
 
     func store(_ task: Task<Void, any Error>) {

@@ -16,6 +16,9 @@ read_when:
 
 ## Implementation notes
 - `serve` instantiates `PeekabooMCPServer` and maps the transport string to `PeekabooCore.TransportType`. Stdio is the default for Claude Code integrations.
+- SIGTERM and SIGINT stop `serve` gracefully: the server stops accepting calls, cancels active tools, waits for their
+  input cleanup, stops its embedded daemon and exits with status 0. A second SIGTERM or SIGINT during that drain ends
+  the process immediately with the signal's default action, skipping any cleanup still pending.
 - Native-only embedded Bridges, including OpenClaw.app, can start the default MCP catalog without browser-session support.
   Their browser tool reports that scoped browser sessions are unavailable; it cannot connect, enumerate browsers, or
   borrow another caller's connection. Native tools continue through the same pinned, authenticated Bridge with their
