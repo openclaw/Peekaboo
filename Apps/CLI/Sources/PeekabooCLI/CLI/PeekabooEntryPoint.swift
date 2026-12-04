@@ -9,6 +9,11 @@ import PeekabooFoundation
 /// Shared entry point used by the executable target.
 @MainActor
 public func runPeekabooCLI() async {
+    // Publish owner-lease awareness before any long-lived CLI mode can reach ScreenCaptureKit.
+    // Capture still fails closed later if registration itself was not possible. It writes this user's shared
+    // registry, so it belongs to the executable and not to the argv routing below.
+    try? ScreenCaptureKitOwnerLease.registerCurrentProcessCapability()
+
     let status = await executePeekabooCLI(arguments: CommandLine.arguments)
     Darwin.exit(status)
 }
@@ -20,10 +25,6 @@ func executePeekabooCLI(
     arguments: [String],
     runtimeFactory: CommanderRuntimeExecutor.RuntimeFactory = .live
 ) async -> Int32 {
-    // Publish owner-lease awareness before any long-lived CLI mode can reach ScreenCaptureKit.
-    // Capture still fails closed later if registration itself was not possible.
-    try? ScreenCaptureKitOwnerLease.registerCurrentProcessCapability()
-
     #if DEBUG
     checkBuildStaleness()
     #endif
