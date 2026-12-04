@@ -539,7 +539,7 @@ public struct ClickTool: MCPTool {
         if let element = resolution.elementDescription {
             message += " on \(element)"
         }
-        message += " at (\(Int(resolution.location.x)), \(Int(resolution.location.y)))"
+        message += " at (\(Self.coordinateText(resolution.location.x)), \(Self.coordinateText(resolution.location.y)))"
         message += " in \(String(format: "%.2f", execution.executionTime))s"
 
         var metaDict: [String: Value] = [
@@ -593,6 +593,14 @@ public struct ClickTool: MCPTool {
         return ToolResponse(
             content: [.text(text: message, annotations: nil, _meta: nil)],
             meta: metaValue)
+    }
+
+    /// Truncates toward zero. A coordinate that `Int` cannot hold prints as the floating-point number instead:
+    /// this runs after dispatch, where a trapping conversion would end the server.
+    private static func coordinateText(_ value: CGFloat) -> String {
+        let number = Double(value)
+        guard let whole = Int(exactly: number.rounded(.towardZero)) else { return "\(number)" }
+        return "\(whole)"
     }
 
     private func parseCoordinates(_ raw: String) throws -> CGPoint {
