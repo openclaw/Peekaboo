@@ -113,6 +113,9 @@ While one session holds the lock:
   A lock granted after that, even to the same session, refuses the call with state `lease_changed`, so send actions after the `acquire` response instead of alongside it.
 - A change admitted before a grant finishes first.
   Until it does, `acquire` reports `draining`.
+- A waiting `acquire` does not hold back new changes while the desktop is still free, so continuous activity from other sessions can keep it `draining` until its wait ends.
+- A standalone command sent through a Bridge is admitted one host request at a time.
+  A lock granted between two of its requests refuses the later one, so observe before retrying a command that changes the desktop in more than one step.
 
 The lock is never renewed automatically and ends only by release, expiry, or reboot.
 Closing or restarting the MCP server does not release it, and a new process cannot take it over.
@@ -124,7 +127,7 @@ Older hosts and applications that embed `PeekabooMCPServer` without a mutation c
 `PEEKABOO_DISABLE_TOOLS=desktop_lock` or a tool allow list hides it like any other tool.
 
 The lock coordinates Peekaboo builds that support it under one macOS user account.
-It is not a security boundary.
+It is not a security boundary: every session offered the tool, including a background-only server, can hold back the others' changes, and any process of that user can alter the lock's files.
 Older Peekaboo binaries, manual input, KVM devices, other automation tools, the Peekaboo.app built-in agent, and applications that drive automation services without a mutation coordinator are not blocked.
 Standalone `peekaboo` commands and `peekaboo agent` runs are separate sessions and are refused while another session holds the lock.
 The `agent` tool inside the owning server acts under its owner's lock and cannot administer it.
