@@ -294,23 +294,22 @@ extension LocalLockRefusalEntryPointTests {
         let services = Self.catalogServices(route)
 
         let list = try await InProcessCommandRunner.runWithOwnedRuntime(["tools", "--json"], services: services)
-        let described = try await InProcessCommandRunner.runWithOwnedRuntime(
-            ["tools", "describe", "desktop_lock", "--json"],
-            services: services
-        )
 
         let names = try Self.toolNames(list.stdout)
         #expect(list.exitStatus == 0)
         #expect(names.contains("clipboard"))
         #expect(names.contains("desktop_lock") == route.offersLock)
-        #expect((described.exitStatus == 0) == route.offersLock, Comment(rawValue: described.stdout))
-        if route.offersLock {
-            let data = try Self.data(described.stdout)
-            let schema = try #require(data["input_schema"] as? [String: Any])
-            let properties = try #require(schema["properties"] as? [String: Any])
-            #expect(data["name"] as? String == "desktop_lock")
-            #expect(Set(properties.keys) == ["action", "ttl_seconds", "wait_seconds", "lease_id"])
+        guard route.offersLock else {
+            await Self.expectUnknownLockTool(services)
+            return
         }
+        let described = try await Self.describeLock(services)
+        #expect(described.exitStatus == 0, Comment(rawValue: described.stdout))
+        let data = try Self.data(described.stdout)
+        let schema = try #require(data["input_schema"] as? [String: Any])
+        let properties = try #require(schema["properties"] as? [String: Any])
+        #expect(data["name"] as? String == "desktop_lock")
+        #expect(Set(properties.keys) == ["action", "ttl_seconds", "wait_seconds", "lease_id"])
     }
 
     @Test
@@ -327,14 +326,25 @@ extension LocalLockRefusalEntryPointTests {
         let services = Self.catalogServices(.local)
 
         let list = try await InProcessCommandRunner.runWithOwnedRuntime(["tools", "--json"], services: services)
-        let described = try await InProcessCommandRunner.runWithOwnedRuntime(
-            ["tools", "describe", "desktop_lock", "--json"],
-            services: services
-        )
 
         #expect(try Self.toolNames(list.stdout).contains("clipboard"))
         #expect(try !Self.toolNames(list.stdout).contains("desktop_lock"))
-        #expect(described.exitStatus == 1)
+        await Self.expectUnknownLockTool(services)
+    }
+
+    private static func describeLock(_ services: any PeekabooServiceProviding) async throws -> CommandRunResult {
+        try await InProcessCommandRunner.runWithOwnedRuntime(
+            ["tools", "describe", "desktop_lock", "--json"],
+            services: services
+        )
+    }
+
+    /// The owned-runtime runner hands a command's own error to its caller instead of printing it.
+    private static func expectUnknownLockTool(_ services: any PeekabooServiceProviding) async {
+        let thrown = await #expect(throws: (any Error).self) {
+            _ = try await Self.describeLock(services)
+        }
+        #expect(thrown.map { String(describing: $0) }?.contains("Unknown tool 'desktop_lock'") == true)
     }
 
     private static func catalogServices(_ route: CatalogRoute) -> any PeekabooServiceProviding {
