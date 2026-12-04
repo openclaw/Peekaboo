@@ -16,7 +16,10 @@ public func runPeekabooCLI() async {
 /// Internal helper that runs the CLI and returns an exit code (used by tests).
 /// Expects full argv, including an executable name or path at index zero.
 @MainActor
-func executePeekabooCLI(arguments: [String]) async -> Int32 {
+func executePeekabooCLI(
+    arguments: [String],
+    runtimeFactory: CommanderRuntimeExecutor.RuntimeFactory = .live
+) async -> Int32 {
     // Publish owner-lease awareness before any long-lived CLI mode can reach ScreenCaptureKit.
     // Capture still fails closed later if registration itself was not possible.
     try? ScreenCaptureKitOwnerLease.registerCurrentProcessCapability()
@@ -33,7 +36,7 @@ func executePeekabooCLI(arguments: [String]) async -> Int32 {
 
     return await ResultEnvelopeContext.$isActionCommand.withValue(isActionCommand) {
         do {
-            try await CommanderRuntimeExecutor.resolveAndRun(arguments: arguments)
+            try await CommanderRuntimeExecutor.resolveAndRun(arguments: arguments, runtimeFactory: runtimeFactory)
             return EXIT_SUCCESS
         } catch let exit as ExitCode {
             return exit.rawValue

@@ -68,7 +68,7 @@ extension DialogCommand {
                     let result = try await DialogCommand.withTimeout(
                         seconds: self.timeout.seconds,
                         operationName: "dialog file",
-                        desktopMutationWatermarkStore: DesktopMutationWatermarkStore()
+                        desktopMutationWatermarkStore: runtime.interactionMutationTracker.desktopMutationWatermarkStore
                     ) {
                         if context.target.hasTarget {
                             return try await context.services.dialogs.handleFileDialog(DialogFileExecutionRequest(

@@ -5,7 +5,8 @@ import PeekabooFoundation
 
 @MainActor
 final class InteractionMutationTracker {
-    private let desktopMutationWatermarkStore: DesktopMutationWatermarkStore
+    /// Commands that take a barrier of their own use this store, so one runtime has one coordination directory.
+    let desktopMutationWatermarkStore: DesktopMutationWatermarkStore
     /// This process generation, as the desktop lease knows it.
     private let desktopLockSession: DesktopLockSession?
     private var pendingDesktopMutation: DesktopMutationWatermarkStore.PendingMutation?
