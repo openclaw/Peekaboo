@@ -168,8 +168,8 @@ struct BrowserToolCapabilitySessionTests {
         }
     }
 
-    @Test
-    func `navigation invalidates the prior snapshot element capability`() async throws {
+    @Test(arguments: [false, true])
+    func `navigation invalidates the prior snapshot element capability`(sameDocument: Bool) async throws {
         let session = BrowserToolCapabilitySession()
         let receipt = Self.receipt()
         let listed = try await session.project(
@@ -196,11 +196,19 @@ struct BrowserToolCapabilitySessionTests {
                 "url": "https://example.test/after",
             ]),
             sessionBinding: Self.binding(receipt))
-        _ = try await session.project(
-            .text("ok"),
-            calls: Self.calls("navigate_page"),
+        let projected = try await session.project(
+            ToolResponse(content: [], structuredContent: .object([
+                "navigatedToUrl": .string("https://example.test/after"),
+                "sameDocument": .bool(sameDocument),
+                "consoleErrors": .array([.object(["text": .string("domain uid=4_9"), "id": .int(1)])]),
+            ])),
+            calls: Self.calls(sameDocument ? "evaluate_script" : "navigate_page"),
             resolved: navigate,
             sessionBinding: Self.binding(receipt))
+        #expect(projected.structuredContent?.objectValue?["sameDocument"]?.boolValue == sameDocument)
+        let consoleError = projected.structuredContent?.objectValue?["consoleErrors"]?.arrayValue?.first?.objectValue
+        #expect(consoleError?["text"]?.stringValue == "domain uid=4_9")
+        #expect(consoleError?["element_ref"] == nil)
 
         await #expect(throws: BrowserToolCapabilityError.staleElementReference) {
             _ = try await session.resolve(

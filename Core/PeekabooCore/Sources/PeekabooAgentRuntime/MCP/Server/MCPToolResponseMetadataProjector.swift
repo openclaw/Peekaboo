@@ -115,6 +115,9 @@ enum MCPToolResponseMetadataProjector {
         if toolName == "select_text" {
             allowed.formUnion(Self.textSelectionKeys)
         }
+        if toolName == "press" {
+            allowed.insert("total_presses")
+        }
         if toolName == "see" || toolName == "inspect_ui" {
             allowed.insert("focused_element")
             // The opt-in element table (`include_elements`) is observation data, not an action outcome or
