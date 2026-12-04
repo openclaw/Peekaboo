@@ -60,7 +60,7 @@ struct BrowserMCPConfigTests {
     private func expectStructuredCapabilityArguments(_ arguments: [String]) {
         #expect(Array(arguments.prefix(10)) == [
             "-y",
-            "--package=chrome-devtools-mcp@1.13.0",
+            "--package=chrome-devtools-mcp@1.15.0",
             "--",
             "node",
             "--input-type=module",
@@ -72,5 +72,8 @@ struct BrowserMCPConfigTests {
         ])
         #expect(arguments.count { $0 == "--page-id-routing" } == 1)
         #expect(arguments.count { $0 == "--experimentalStructuredContent" } == 1)
+        #expect(!arguments.contains { $0.hasPrefix("--idleTimeout") || $0.hasPrefix("--idle-timeout") })
+        #expect(!arguments.contains("--viaCli"))
+        #expect(!arguments.contains("--backgroundNewPages"))
     }
 }

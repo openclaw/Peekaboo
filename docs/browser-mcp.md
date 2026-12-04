@@ -20,7 +20,7 @@ Use Peekaboo native tools for macOS UI, browser chrome, menus, dialogs, permissi
 
 ## Provider update guard
 
-The provider is pinned to 1.13.0, including bundled Puppeteer 25.17.0 and MCP SDK 2.4.0. Its unmodified handler calls
+The provider is pinned to 1.15.0, including bundled Puppeteer 26.0.0 and MCP SDK 2.4.0. Its unmodified handler calls
 `context.getDevToolsData(page)` after every tool even when usage statistics are disabled. With DevTools open, this
 calls `hasDevTools()`, `openDevTools()`, and DevTools-page Puppeteer evaluation with CDP `userGesture: true`.
 An otherwise background-safe console read can therefore grant web user activation in DevTools. Disabling
@@ -34,8 +34,10 @@ receives the fix too. It does not edit npm caches, suppress tool-owned DevTools 
 or weaken Peekaboo's foreground policy. Node's module loader registration supports the provider's existing runtime
 minimum; no extra dependency is needed.
 
-The same bootstrap verifies `BrowserManager.js` and the bundled dependency module before disabling automatic
-reconnection and WebSocket redirects. Its private owner tool obtains `Browser.getVersion` through the same per-server
+The same bootstrap verifies `BrowserManager.js`, the light `third_party/index.js` bundle, and the Puppeteer/DevTools
+`third_party/browser.js` bundle before disabling automatic reconnection, transient connection retries, and WebSocket
+redirects. Both bundles are verified before server startup, including the otherwise lazily loaded browser bundle.
+Its private owner tool obtains `Browser.getVersion` through the same per-server
 browser manager used by ordinary provider tools, retaining one socket.
 Redirects must remain disabled: Puppeteer otherwise follows a redirect while continuing to report the original
 WebSocket URL, which would misattribute the resulting connection. The synthetic socket fixture exercises the real
@@ -46,8 +48,8 @@ reads with disabled telemetry on both success and error paths, and verifies enab
 It also rejects changed handler bytes, audits every tool's routing/UID/response contract, and starts the full launcher
 without attaching Chrome. Remove the patch only when an upstream release fixes this path and passes the complete
 routing, UID, and user-activation audit. The
-[1.13.0 handler](https://github.com/ChromeDevTools/chrome-devtools-mcp/blob/chrome-devtools-mcp-v1.13.0/src/ToolHandler.ts)
-and [page helper](https://github.com/ChromeDevTools/chrome-devtools-mcp/blob/chrome-devtools-mcp-v1.13.0/src/McpPage.ts)
+[1.15.0 handler](https://github.com/ChromeDevTools/chrome-devtools-mcp/blob/chrome-devtools-mcp-v1.15.0/src/ToolHandler.ts)
+and [page helper](https://github.com/ChromeDevTools/chrome-devtools-mcp/blob/chrome-devtools-mcp-v1.15.0/src/McpPage.ts)
 own the behavior; relaxing Peekaboo's background policy would weaken the existing contract.
 
 The audit covers all 71 upstream tools in the configured catalog, while public raw-call schemas advertise 31 of the 33 tools registered by this
@@ -57,8 +59,9 @@ those and disabled experimental tools are not advertised as usable capabilities.
 The `get_css_styles` tool remains unavailable through Peekaboo: its nested CSS response references need an
 opaque-reference projection before they can safely become caller-facing element references.
 
-All twelve newly catalogued tools remain unavailable, including network mocks, logpoints, WebAuthn configuration,
-heap-context analysis, DevTools comments/UI tools, and selected-page slim tools. The now-default screencast tools
+All twelve tools withheld since 1.13 remain unavailable, including network mocks, logpoints, WebAuthn configuration,
+heap-context analysis, DevTools comments/UI tools, and selected-page slim tools. No tools were added or removed in
+1.14 or 1.15; expanded mock, CSS, and DevTools comment options do not enable those capabilities. Screencast tools
 require foreground authority. Full-page screenshots now evaluate page geometry and also require foreground authority.
 Viewport screenshots without an element retain their background route. The provider's new automatic configuration
 discovery is disabled by the embedded bootstrap so local `cd4a` settings cannot enable categories, relax filesystem
@@ -66,11 +69,22 @@ restrictions, or alter routing.
 `evaluate_script` continues to accept inline JavaScript; its new `sourcePath` argument is refused before dispatch
 because reading host script files is outside Peekaboo's existing browser capability contract.
 
-Input and script results can now report a partial `openedPages` list. Peekaboo projects those numeric IDs into
+Transparent viewport screenshots (`take_screenshot` with `omitBackground`) retain the viewport background route;
+element and full-page captures still require foreground authority. Extension service-worker console/network arguments
+are absent from the configured schemas and rejected; they do not gain authority through a page reference.
+The upstream `--idleTimeout` option stays unset so it cannot disconnect the retained socket and later reconnect.
+`--backgroundNewPages` stays at its default false; new pages retain the wrapper's explicit focus choice and foreground
+authority requirement. Peekaboo uses the MCP entrypoint, so upstream CLI session selection and its expanded default
+categories do not apply.
+
+Input and script results can report a partial `openedPages` list. Peekaboo projects those numeric IDs into
 caller-owned page references in both structured data and text, without expiring references for other open pages.
 Snapshots omit capabilities for accessibility nodes without a backend node ID; targetable nodes retain the same
 per-page loader/node UID continuity rule. Page titles now come from CDP target metadata, while Peekaboo retains its
 existing conservative foreground requirements for page-list operations.
+The new `sameDocument` navigation field remains informational: mutations still invalidate prior element references.
+Console errors appended during a call use concise page-local data without evaluating logged objects; their message
+text does not mint page or element capabilities.
 
 ## Permission flow
 
@@ -270,7 +284,7 @@ Common actions:
 Advanced escape hatch:
 
 - `call` with `mcp_tool` and `mcp_args_json` forwards a raw tool from the audited, pinned Chrome DevTools MCP
-  v1.13.0 catalog. Page-targeted raw tools require the wrapper's top-level `page_id`; Peekaboo validates and injects
+  v1.15.0 catalog. Page-targeted raw tools require the wrapper's top-level `page_id`; Peekaboo validates and injects
   it as upstream `pageId`, overriding any nested value in `mcp_args_json`. Truly global tools such as `list_pages`
   reject `page_id`. UID-bearing raw schemas are resolved only at their audited positions, including
   `evaluate_script.args`, form elements, and third-party singleton `{ "uid": ... }` parameters; unrelated domain

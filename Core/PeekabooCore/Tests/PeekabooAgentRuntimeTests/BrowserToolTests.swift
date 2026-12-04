@@ -722,9 +722,16 @@ struct BrowserToolTests {
             detectedBrowsers: []))
         let tool = BrowserTool(client: client, executionPolicy: .unrestricted)
 
+        let expandedOptions = switch toolName {
+        case "mock_network": #"{"abort":true,"allowOrigin":"*"}"#
+        case "get_css_styles": #"{"uid":"1_0","computedProperties":["position"]}"#
+        case "get_devtools_comments": #"{"includeTransmitted":true}"#
+        default: "{}"
+        }
         let response = try await tool.execute(arguments: ToolArguments(raw: [
             "action": "call",
             "mcp_tool": toolName,
+            "mcp_args_json": expandedOptions,
         ]))
 
         #expect(response.isError == true)
@@ -734,7 +741,7 @@ struct BrowserToolTests {
 
     @Test
     func `Audited browser routing contract partitions pinned tool catalog`() {
-        #expect(BrowserMCPPageRoutingContract.dependencyVersion == "1.13.0")
+        #expect(BrowserMCPPageRoutingContract.dependencyVersion == "1.15.0")
         #expect(BrowserMCPPageRoutingContract.capabilityContract(for: "get_css_styles") == nil)
         #expect(!BrowserMCPUserActivationPolicy.registeredToolNames.contains("get_css_styles"))
         #expect(BrowserMCPPageRoutingContract.pageScopedToolNames.count == 41)
