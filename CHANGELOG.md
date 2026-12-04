@@ -10,6 +10,7 @@
 - Let MCP `press` continue a chord sequence after accepted but unverified dispatches with the opt-in `accept_dispatched: true`, matching the CLI's `type --accept-dispatched`. The strict default is unchanged, refused, partial or indeterminate delivery still stops the sequence, and `_meta.total_presses` reports the accepted prefix. Thanks @ibreakshit! #1195.
 - Draw `capture live` and `capture action` `--highlight-changes` boxes on saved PNG frames again: frames with straight alpha or no alpha no longer come out unannotated, boxes now sit over the region that changed instead of the vertically mirrored one, and a failed annotation reports an error instead of silently saving an unmarked frame. Thanks @ferdy252! #1199.
 - Stop `dialog file` from reporting a save as verified when it found only the untouched file that already existed at the target path; saving over an existing file now waits for the confirmed Replace and verifies the rewritten file. Thanks @ferdy252! #1200.
+- Re-minimize a formerly minimized window when `window close --foreground` fails after restoring it, instead of leaving it on screen; a window whose close raised a save prompt stays visible so you can answer it, and any cleanup failure is reported alongside the close error. Thanks @ferdy252! #1201.
 
 ## 4.9.10 - 2026-11-20
 
