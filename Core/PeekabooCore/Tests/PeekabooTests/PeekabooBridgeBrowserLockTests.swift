@@ -143,11 +143,12 @@ struct PeekabooBridgeBrowserLockTests {
 
     @Test(.timeLimit(.minutes(1)), arguments: [true, false])
     func `a caller that leaves before the transfer worker starts reaches no provider and keeps its claim`(
-        cancelsRequest: Bool
-    ) async throws {
+        cancelsRequest: Bool) async throws
+    {
         let host = try await BrowserLockHost.make()
         defer { host.remove() }
         let connection = ConnectionSwitch()
+        let connected: @Sendable () -> Bool = { connection.isConnected }
         let request = RequestBox()
         // The last moment before the worker would enter the provider: the registry's own checks have passed.
         host.registry.transferWillStartForTesting = {
@@ -158,7 +159,7 @@ struct PeekabooBridgeBrowserLockTests {
             }
         }
         request.task = Task { @MainActor in
-            try await PeekabooBridgeRequestContext.$clientConnectionProbe.withValue({ connection.isConnected }) {
+            try await PeekabooBridgeRequestContext.$clientConnectionProbe.withValue(connected) {
                 try await host.bootstrapHandoff()
             }
         }

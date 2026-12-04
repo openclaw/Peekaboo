@@ -1,8 +1,8 @@
 import Darwin
 import Foundation
+import os
 import PeekabooAutomationKit
 import PeekabooFoundation
-import os
 
 public struct PeekabooBridgeBrowserSessionBootstrapRequest: Codable, Sendable, Equatable {
     public let receiptBundle: PeekabooBridgeOperationReceiptBundle?
