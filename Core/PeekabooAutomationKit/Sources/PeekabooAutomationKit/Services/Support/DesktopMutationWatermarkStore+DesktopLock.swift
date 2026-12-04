@@ -52,6 +52,17 @@ private struct DesktopLockRecord: Codable {
     let lease: Lease?
 }
 
+/// Every record version keeps these fields, so a build can tell a newer record apart and honor its expiry without
+/// understanding the rest.
+private struct DesktopLockRecordVersion: Decodable {
+    let version: Int
+}
+
+private struct DesktopLockRecordExpiry: Decodable {
+    let bootSessionIdentifier: String
+    let expiresAtNanoseconds: UInt64
+}
+
 private struct DesktopLockDispatchHoldKey: Hashable, Sendable {
     let directory: String
     let processIdentifier: pid_t
@@ -90,6 +101,8 @@ extension DesktopMutationWatermarkStore {
     public static let desktopLockWaitSecondsRange = 0...30
 
     private static let desktopLockFileName = "desktop-lock.json"
+    /// Far above any record of this version, leaving a later version room to add fields.
+    private static let maximumDesktopLockRecordBytes = 65536
     private static let desktopLockPollInterval: Duration = .milliseconds(50)
     /// Real-time allowance for the brief file lock itself on an acquire that does not wait for the lease.
     private static let desktopLockFileLockGrace: Duration = .seconds(1)
@@ -367,12 +380,18 @@ extension DesktopMutationWatermarkStore {
     }
 
     /// A missing record is the ordinary unleased state and needs neither clock nor boot identity. An expired record or
-    /// one from an earlier boot is free. A record that cannot be read at all is `unavailable` and left untouched.
-    /// Readable bytes that do not form a valid record might be a live lease, so they are replaced once by an ownerless
-    /// hold of one maximum TTL: the longest any real lease could still have, and never extended by later reads.
+    /// one from an earlier boot is free. A record that cannot be read at all is `unavailable` and left untouched, as is
+    /// a newer version's record that this build cannot interpret. Other readable bytes that do not form a valid record
+    /// might be a live lease, so they are replaced once by an ownerless hold of one maximum TTL: the longest any real
+    /// lease could still have, and never extended by later reads.
     private func readDesktopLockStateUnlocked() throws -> DesktopLockState {
         guard let data = try self.readDesktopLockDataUnlocked() else { return .free }
         let instant = try self.desktopLockInstant()
+        if let version = try? JSONDecoder().decode(DesktopLockRecordVersion.self, from: data).version,
+           version > DesktopLockRecord.currentVersion
+        {
+            return try Self.newerDesktopLockState(version: version, data: data, at: instant)
+        }
         guard let record = try? JSONDecoder().decode(DesktopLockRecord.self, from: data),
               record.version == DesktopLockRecord.currentVersion
         else {
@@ -387,6 +406,27 @@ extension DesktopMutationWatermarkStore {
         }
         guard let lease = record.lease else { return .unreadable(remaining: remaining) }
         return .held(record, lease, remaining: remaining)
+    }
+
+    /// A newer record is never rewritten, because that would strip a live owner. Its expiry is honored when it is
+    /// from this boot and no further away than the longest hold; otherwise lease state is unavailable.
+    private static func newerDesktopLockState(
+        version: Int,
+        data: Data,
+        at instant: (bootSessionIdentifier: String, nanoseconds: UInt64)) throws -> DesktopLockState
+    {
+        if let expiry = try? JSONDecoder().decode(DesktopLockRecordExpiry.self, from: data) {
+            guard expiry.bootSessionIdentifier == instant.bootSessionIdentifier,
+                  expiry.expiresAtNanoseconds > instant.nanoseconds
+            else { return .free }
+            let remaining = self.duration(from: instant.nanoseconds, to: expiry.expiresAtNanoseconds)
+            if remaining <= self.maximumDesktopLockHold {
+                return .unreadable(remaining: remaining)
+            }
+        }
+        throw DesktopLockError.unavailable(reason: "a newer Peekaboo wrote a version \(version) record that this " +
+            "build cannot interpret. Update this Peekaboo, or remove \(self.desktopLockFileName) from ~/.peekaboo " +
+            "once no newer session holds the desktop")
     }
 
     private func holdUndecodableDesktopLockUnlocked(
@@ -418,9 +458,14 @@ extension DesktopMutationWatermarkStore {
         else {
             throw DesktopLockError.unavailable(reason: "the record is not a regular file owned by the current user")
         }
+        // A truncated read could make a newer record look damaged, so an oversized one is left alone.
+        guard info.st_size <= off_t(Self.maximumDesktopLockRecordBytes) else {
+            throw DesktopLockError.unavailable(reason: "the record is too large to interpret. Update this Peekaboo, " +
+                "or remove \(Self.desktopLockFileName) from ~/.peekaboo once no newer session holds the desktop")
+        }
         do {
             let handle = FileHandle(fileDescriptor: descriptor, closeOnDealloc: false)
-            return try handle.read(upToCount: 4096) ?? Data()
+            return try handle.readToEnd() ?? Data()
         } catch {
             throw DesktopLockError.unavailable(reason: error.localizedDescription)
         }
