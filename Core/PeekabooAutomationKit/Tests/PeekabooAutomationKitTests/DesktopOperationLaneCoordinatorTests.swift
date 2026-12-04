@@ -611,12 +611,14 @@ struct DesktopOperationLaneCoordinatorTests {
     /// The unannotated closure below inherits MainActor isolation by inference, mirroring
     /// production callers such as DesktopOperationExecutor. An explicit @MainActor
     /// annotation would add a thunk that can hide the inference bug, so it is avoided here.
+    /// MainActor work runs on the main thread; checking that records a test failure instead of
+    /// trapping like `MainActor.assertIsolated()`, which would take down the whole test process.
     @MainActor
     static func runLaneFromMainActor(coordinator: DesktopOperationLaneCoordinator) async throws {
         try await coordinator.run(scope: .global, access: .write) {
-            MainActor.assertIsolated()
+            #expect(pthread_main_np() != 0, "lane operation started off the MainActor")
             try await Task.sleep(for: .milliseconds(10))
-            MainActor.assertIsolated()
+            #expect(pthread_main_np() != 0, "lane operation resumed off the MainActor after suspension")
         }
     }
 
