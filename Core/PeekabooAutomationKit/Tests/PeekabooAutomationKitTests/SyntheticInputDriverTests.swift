@@ -73,6 +73,7 @@ struct SyntheticInputDriverTests {
     func `long press yields and always releases after cancellation`() async throws {
         let recorder = PressHoldRecorder()
         let driver = SyntheticInputDriver(
+            postEventAccessEvaluator: { true },
             eventPoster: { event in
                 recorder.eventTypes.append(event.type)
             },

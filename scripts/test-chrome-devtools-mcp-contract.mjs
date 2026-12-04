@@ -65,7 +65,7 @@ const expectedElementReferencePaths = namesInContractSection("element-reference-
 const expectedPageResponseNames = namesInContractSection("page-response");
 const expectedSnapshotResponseNames = namesInContractSection("snapshot-response");
 
-assert.equal(declaredVersion, "1.13.0", "keep the audited browser routing contract pinned exactly");
+assert.equal(declaredVersion, "1.15.0", "keep the audited browser routing contract pinned exactly");
 assert.equal(dependencyPackage.version, declaredVersion, "installed Chrome DevTools MCP must match the pin");
 assert.equal(swiftVersion, declaredVersion, "Swift browser routing contract must match the dependency pin");
 
@@ -111,22 +111,52 @@ const handlers = new Map(
   tools.map((tool) => [tool.name, new ToolHandler(tool, { resolved: serverArgs }, async () => undefined, () => {})]),
 );
 
+assert.equal(dependencyPackage.engines.node, "^20.19.0 || ^22.12.0 || >=23");
+assert.equal(serverArgs.backgroundNewPages, false, "new-page focus remains request-controlled");
+assert.equal(serverArgs.idleTimeout, undefined, "idle disconnection and automatic reconnect must stay disabled");
+assert.notEqual(serverArgs.categoryExtensions, true);
+for (const name of ["get_console_message", "list_console_messages", "get_network_request", "list_network_requests"]) {
+  assert.equal(handlers.get(name).registeredInputSchema.shape.serviceWorkerId, undefined,
+    `${name} must not gain a service-worker route outside the page capability`);
+  const parsed = handlers.get(name).registeredInputSchema.safeParse({
+    pageId: 1, ...(name === "get_console_message" ? { msgid: 1 } : {}), serviceWorkerId: "sw-1",
+  });
+  assert.equal(parsed.success, false, `${name} must reject the disabled extension-only parameter`);
+}
+for (const [name, fields] of [
+  ["mock_network", { abort: true, allowOrigin: "*" }],
+  ["get_css_styles", { uid: "1_0", computedProperties: ["position"] }],
+  ["get_devtools_comments", { includeTransmitted: true }],
+]) {
+  assert.equal(handlers.get(name).registeredInputSchema.safeParse({ pageId: 1, ...fields }).success, true);
+  assert.ok([...expectedUnavailableNames, ...expectedUnsupportedResponseNames].includes(name),
+    `${name}'s new options must not enable an unaudited capability`);
+}
+assert.ok(handlers.get("get_heapsnapshot_duplicate_strings").registeredInputSchema.shape.maxNodeIds);
+assert.equal(handlers.get("get_heapsnapshot_duplicate_strings").disabled, true);
+
 // Exercise the actual screenshot handler: v1.13.0 added a geometry probe to full-page shots.
 assert.equal(serverArgs.screenshotMaxWidth, undefined);
 assert.equal(serverArgs.screenshotMaxHeight, undefined);
 const screenshotTool = tools.find((tool) => tool.name === "take_screenshot");
 let geometryReads = 0;
 let viewportCaptures = 0;
+let screenshotOptions;
 const screenshotPage = {
   pptrPage: {
     async evaluate() { geometryReads++; throw new Error("geometry grants activation"); },
-    async screenshot() { viewportCaptures++; return new Uint8Array([1, 2, 3]); },
+    async screenshot(options) { screenshotOptions = options; viewportCaptures++; return new Uint8Array([1, 2, 3]); },
   },
 };
 const screenshotResponse = { appendResponseLine() {}, attachImage() {} };
 await screenshotTool.handler({ page: screenshotPage, params: { format: "png" } }, screenshotResponse, {});
 assert.equal(geometryReads, 0, "the default viewport screenshot must remain free of page evaluation");
 assert.equal(viewportCaptures, 1);
+await screenshotTool.handler(
+  { page: screenshotPage, params: { format: "png", omitBackground: true } }, screenshotResponse, {},
+);
+assert.equal(screenshotOptions.omitBackground, true);
+assert.equal(geometryReads, 0, "transparent viewport screenshots must not probe page geometry");
 await assert.rejects(screenshotTool.handler(
   { page: screenshotPage, params: { format: "png", fullPage: true } }, screenshotResponse, {},
 ), /geometry grants activation/);
@@ -163,7 +193,7 @@ const fixtureContext = {
 const unpatchedFixture = await new UnpatchedToolHandler(
   structuredFixtureTool, { resolved: serverArgs }, async () => fixtureContext, () => {},
 ).handle({});
-assert.equal(unpatchedFixture.isError, true, "the unfixed 1.13.0 handler must reproduce the telemetry probe");
+assert.equal(unpatchedFixture.isError, true, "the unfixed 1.15.0 handler must reproduce the telemetry probe");
 assert.equal(disabledTelemetryMetadataReads, 1, "the negative control must reach DevTools metadata");
 disabledTelemetryMetadataReads = 0;
 const structuredHandler = new ToolHandler(
@@ -262,6 +292,7 @@ try {
     ["ToolHandler.js", "ToolHandler"],
     ["BrowserManager.js", "browser transport"],
     ["third_party/index.js", "dependencies"],
+    ["third_party/browser.js", "browser dependencies"],
   ]) {
     const path = join(fakePackage, "out/Default/gen/src", module);
     const original = readFileSync(path);
@@ -275,7 +306,7 @@ try {
     writeFileSync(path, original);
   }
 
-  writeFileSync(join(fakePackage, "package.json"), JSON.stringify({ ...dependencyPackage, version: "1.13.1" }));
+  writeFileSync(join(fakePackage, "package.json"), JSON.stringify({ ...dependencyPackage, version: "1.15.1" }));
   const wrongVersion = spawnSync(process.execPath, ["--input-type=module", "--eval", connectionBootstrap], {
     encoding: "utf8", timeout: 10_000, env: { ...process.env, PATH: fakeBin + delimiter + originalPath },
   });
@@ -286,6 +317,7 @@ try {
   mkdirSync(pluginData);
   writeFileSync(join(pluginData, "cd4a.config.json"), JSON.stringify({
     allowUnrestrictedPaths: true, categoryExtensions: true, pageIdRouting: false,
+    idleTimeout: "1s", backgroundNewPages: true,
   }));
   const configProbe = spawnSync(process.execPath, ["--input-type=module", "--eval", connectionBootstrap + `
     const {ConfigParser} = await import(pathToFileURL(join(modules, 'config/ConfigParser.js')).href);
@@ -295,6 +327,8 @@ try {
     assert.notEqual(config.resolved.allowUnrestrictedPaths, true);
     assert.notEqual(config.resolved.categoryExtensions, true);
     assert.equal(config.resolved.pageIdRouting, true);
+    assert.equal(config.resolved.idleTimeout, undefined);
+    assert.equal(config.resolved.backgroundNewPages, false);
   `], {
     encoding: "utf8", timeout: 10_000,
     env: { ...process.env, PATH: localBin + delimiter + originalPath, PLUGIN_DATA: pluginData,
@@ -385,9 +419,41 @@ const textSnapshotImplementationSource = readFileSync(
   "utf8",
 );
 const puppeteerBundleSource = readFileSync(
-  new URL("../node_modules/chrome-devtools-mcp/out/Default/gen/src/third_party/index.js", import.meta.url),
+  new URL("../node_modules/chrome-devtools-mcp/out/Default/gen/src/third_party/browser.js", import.meta.url),
   "utf8",
 );
+const { McpResponse } = await import(new URL(
+  "../node_modules/chrome-devtools-mcp/out/Default/gen/src/McpResponse.js", import.meta.url,
+));
+const { UncaughtError } = await import(new URL(
+  "../node_modules/chrome-devtools-mcp/out/Default/gen/src/collectors/PageCollector.js", import.meta.url,
+));
+const errorResponse = new McpResponse({ resolved: serverArgs });
+const errorPage = {
+  getLatestConsoleMessageId() { return 0; },
+  isClosed() { return false; },
+  getDialog() { return undefined; },
+  getConsoleDataAfter() {
+    return [
+      { type: () => "error", text: () => "synthetic error", args: () => [{
+        remoteObject: () => ({ type: "object", description: "Object" }),
+        jsonValue() { throw new Error("console errors must not evaluate objects"); },
+      }] },
+      new UncaughtError({ text: "uncaught synthetic error" }, "fixture", {
+        send() { throw new Error("concise exceptions must not inspect browser objects"); },
+      }),
+      { type: () => "log", text: () => "not an error", args: () => [] },
+    ];
+  },
+};
+errorResponse.setPage(errorPage);
+errorResponse.includeConsoleErrorsFrom(errorPage);
+errorResponse.attachWaitForResult({ navigatedToUrl: "https://example.test/#same", sameDocument: true });
+const errorsDuringCall = await errorResponse.handle({});
+assert.equal(errorsDuringCall.structuredContent.consoleErrors.length, 2);
+assert.equal(errorsDuringCall.structuredContent.sameDocument, true);
+assert.match(errorsDuringCall.content[0].text, /within the same document/);
+assert.match(errorsDuringCall.content[0].text, /## Console errors during this call/);
 assert.match(mcpPageSource, /Object\.values\(params\)/, "third-party parameter traversal changed");
 assert.match(mcpPageSource, /Object\.keys\(value\)\.length === 1/, "third-party singleton UID rule changed");
 assert.match(
@@ -501,12 +567,12 @@ assert.match(
 );
 assert.match(
   puppeteerBundleSource,
-  /send\("Runtime\.evaluate",[\s\S]{0,500}?userGesture:\s*true/,
+  /send\("Runtime\.evaluate",[\s\S]{0,500}?userGesture:!0/,
   "Puppeteer Runtime.evaluate user-activation behavior changed",
 );
 assert.match(
   puppeteerBundleSource,
-  /send\("Runtime\.callFunctionOn",[\s\S]{0,1000}?userGesture:\s*true/,
+  /send\("Runtime\.callFunctionOn",[\s\S]{0,1000}?userGesture:!0/,
   "Puppeteer Runtime.callFunctionOn user-activation behavior changed",
 );
 assert.match(
