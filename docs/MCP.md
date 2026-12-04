@@ -117,7 +117,8 @@ While one session holds the lock:
 - A waiting `acquire` does not hold back new changes while the desktop is still free, so continuous activity from other sessions can keep it `draining` until its wait ends.
 - A standalone command sent through a Bridge is admitted one host request at a time.
   A lock granted between two of its requests refuses the later one.
-  `click`, `drag`, and `move` then report that their setup focus may have changed the desktop and is not safe to retry.
+  `click`, `drag`, `move`, `scroll`, `set-value`, `action`, and `select-text` then report that an earlier step of theirs, a setup focus or an element refresh that may focus web content, may have changed the desktop and is not safe to retry.
+  When the refresh itself is refused, `click`, `drag`, and `move` leave earlier snapshots in place; the other commands may still discard the latest one after a refusal that dispatched nothing.
   Observe before retrying any command that changes the desktop in more than one step.
 
 The lock is never renewed automatically and ends only by release, expiry, or reboot.

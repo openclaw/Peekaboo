@@ -92,7 +92,7 @@ struct MoveCommand: ActionOutputFormattable, ErrorHandlingCommand, OutputFormatt
 
         do {
             try self.validate()
-            let targetResolution = try await self.resolveTarget(mark: mutationMark)
+            let targetResolution = try await self.resolveTarget(recording: focusSequence, mark: mutationMark)
             let resolvedTarget = targetResolution.target
             let focusResult = targetResolution.focusResult
             try focusSequence.record(focusResult, operation: "Cursor move setup focus")
@@ -188,7 +188,10 @@ struct MoveCommand: ActionOutputFormattable, ErrorHandlingCommand, OutputFormatt
         }
     }
 
-    private func resolveTarget(mark: PreDispatchMutationMark) async throws -> MoveExecutionTargetResolution {
+    private func resolveTarget(
+        recording focusSequence: CommandActionSequenceAccumulator,
+        mark: PreDispatchMutationMark
+    ) async throws -> MoveExecutionTargetResolution {
         if let coordString = self.at {
             let focusResult = try await self.focusForCoordinateTarget(mark: mark)
             let parts = coordString.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }
@@ -222,7 +225,7 @@ struct MoveCommand: ActionOutputFormattable, ErrorHandlingCommand, OutputFormatt
         }
 
         if let elementId = on {
-            return try await self.resolveElementTarget(elementId: elementId, mark: mark)
+            return try await self.resolveElementTarget(elementId: elementId, recording: focusSequence, mark: mark)
         }
 
         throw ValidationError("Specify --at or --on")
@@ -252,6 +255,7 @@ struct MoveCommand: ActionOutputFormattable, ErrorHandlingCommand, OutputFormatt
 
     private func resolveElementTarget(
         elementId: String,
+        recording focusSequence: CommandActionSequenceAccumulator,
         mark: PreDispatchMutationMark
     ) async throws -> MoveExecutionTargetResolution {
         var observation = await InteractionObservationContext.resolve(
@@ -266,6 +270,7 @@ struct MoveCommand: ActionOutputFormattable, ErrorHandlingCommand, OutputFormatt
             target: self.target,
             services: self.services,
             logger: self.logger,
+            recordingIn: focusSequence,
             beforeRefresh: { startedAt in
                 mark.beginRefresh(at: startedAt)
             }

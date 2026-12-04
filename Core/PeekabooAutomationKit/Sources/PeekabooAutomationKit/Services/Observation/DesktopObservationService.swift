@@ -47,7 +47,8 @@ extension DesktopObservationServiceProtocol {
         }
     }
 
-    static func observationMutationDelivery(
+    /// How a request is permitted to change the desktop, or `nil` when it only reads.
+    public static func observationMutationDelivery(
         for request: DesktopObservationRequest) -> DesktopActionOutcome.Delivery?
     {
         let mayOpenMenuBarPopover =

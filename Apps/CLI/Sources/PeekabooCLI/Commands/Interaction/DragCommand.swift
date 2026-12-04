@@ -62,6 +62,7 @@ struct DragCommand: ActionOutputFormattable, ErrorHandlingCommand, OutputFormatt
             observation = try await self.refreshForForegroundDrag(
                 observation,
                 elementIds: [fromInput.element, toInput.element],
+                recording: focusSequence,
                 mark: mutationMark
             )
             if needsSnapshot {
@@ -204,6 +205,7 @@ struct DragCommand: ActionOutputFormattable, ErrorHandlingCommand, OutputFormatt
     private func refreshForForegroundDrag(
         _ observation: InteractionObservationContext,
         elementIds: [String?],
+        recording focusSequence: CommandActionSequenceAccumulator,
         mark: PreDispatchMutationMark
     ) async throws -> InteractionObservationContext {
         guard self.focusOptions.foreground else { return observation }
@@ -213,6 +215,7 @@ struct DragCommand: ActionOutputFormattable, ErrorHandlingCommand, OutputFormatt
             target: self.target,
             services: self.services,
             logger: self.logger,
+            recordingIn: focusSequence,
             beforeRefresh: { startedAt in
                 mark.beginRefresh(at: startedAt)
             }

@@ -151,7 +151,7 @@ final class CommandActionSequenceAccumulator {
         return self.preservingFailure(
             refusal,
             fallbackRoute: fallbackRoute,
-            message: "\(action) was refused after its setup focus had already run.",
+            message: "\(action) was refused after its setup had already run.",
             hint: "Observe the target before deciding whether to retry."
         )
     }

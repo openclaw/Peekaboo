@@ -165,13 +165,12 @@ struct ClickCommand: ActionOutputFormattable, ErrorHandlingCommand, OutputFormat
                 let elementId = self.on
 
                 if let elementId {
-                    if !self.usesBackgroundDelivery, !self.usesModifierClick {
-                        observation = try await self.refreshObservationIfElementMissing(
-                            observation,
-                            elementId: elementId,
-                            mark: mutationMark
-                        )
-                    }
+                    observation = try await self.refreshObservationIfElementMissing(
+                        observation,
+                        elementId: elementId,
+                        recording: focusSequence,
+                        mark: mutationMark
+                    )
                     activeSnapshotId = observation.snapshotId ?? ""
 
                     clickTarget = .elementId(elementId)
@@ -194,13 +193,12 @@ struct ClickCommand: ActionOutputFormattable, ErrorHandlingCommand, OutputFormat
                     }
 
                 } else if let searchQuery = query {
-                    if !self.usesBackgroundDelivery, !self.usesModifierClick {
-                        observation = try await self.refreshObservationIfQueryMissing(
-                            observation,
-                            query: searchQuery,
-                            mark: mutationMark
-                        )
-                    }
+                    observation = try await self.refreshObservationIfQueryMissing(
+                        observation,
+                        query: searchQuery,
+                        recording: focusSequence,
+                        mark: mutationMark
+                    )
                     activeSnapshotId = observation.snapshotId ?? ""
 
                     if self.usesBackgroundDelivery || self.usesModifierClick {
@@ -868,7 +866,7 @@ struct ClickCommand: ActionOutputFormattable, ErrorHandlingCommand, OutputFormat
         )
     }
 
-    /// The failure to report after setup focus. A report that proves nothing was dispatched withdraws `mark`.
+    /// The failure to report after a refresh or setup focus. A report proving nothing was dispatched withdraws `mark`.
     private func preservingSetupFocus(
         _ error: any Error,
         in focusSequence: CommandActionSequenceAccumulator,
@@ -907,14 +905,17 @@ extension ClickCommand {
     private func refreshObservationIfElementMissing(
         _ observation: InteractionObservationContext,
         elementId: String,
+        recording focusSequence: CommandActionSequenceAccumulator,
         mark: PreDispatchMutationMark
     ) async throws -> InteractionObservationContext {
+        guard !self.usesBackgroundDelivery, !self.usesModifierClick else { return observation }
         let refreshed = try await InteractionObservationRefresher.refreshForMissingElementsIfNeeded(
             observation,
             elementIds: [elementId],
             target: self.target,
             services: self.services,
             logger: self.logger,
+            recordingIn: focusSequence,
             beforeRefresh: { startedAt in
                 mark.beginRefresh(at: startedAt)
             }
@@ -926,14 +927,17 @@ extension ClickCommand {
     private func refreshObservationIfQueryMissing(
         _ observation: InteractionObservationContext,
         query: String,
+        recording focusSequence: CommandActionSequenceAccumulator,
         mark: PreDispatchMutationMark
     ) async throws -> InteractionObservationContext {
+        guard !self.usesBackgroundDelivery, !self.usesModifierClick else { return observation }
         let refreshed = try await InteractionObservationRefresher.refreshForMissingQueryIfNeeded(
             observation,
             query: query,
             target: self.target,
             services: self.services,
             logger: self.logger,
+            recordingIn: focusSequence,
             beforeRefresh: { startedAt in
                 mark.beginRefresh(at: startedAt)
             }
