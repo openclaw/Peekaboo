@@ -147,7 +147,7 @@ struct PermissionsToolSelectedHostTests {
 }
 
 @MainActor
-private final class RecordingPermissionsStatusProvider: PermissionsStatusProviding {
+final class RecordingPermissionsStatusProvider: PermissionsStatusProviding {
     private let result: Result<PermissionsStatus, any Error>
     private(set) var callCount = 0
 
