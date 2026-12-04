@@ -1,6 +1,7 @@
 import Commander
 import Darwin
 import Foundation
+import PeekabooBridge
 import PeekabooCore
 import Testing
 @testable import PeekabooCLI
@@ -97,7 +98,8 @@ enum InProcessCommandRunner {
     /// Exercise command routing with an owned mutation journal, without native CLI startup.
     static func runWithOwnedRuntime(
         _ arguments: [String],
-        services: any PeekabooServiceProviding
+        services: any PeekabooServiceProviding,
+        authenticatedHostIdentity: PeekabooBridgeAuthenticatedHostIdentity? = nil
     ) async throws -> CommandRunResult {
         try await self.gate.run {
             let directory = FileManager.default.temporaryDirectory
@@ -117,6 +119,7 @@ enum InProcessCommandRunner {
                             CommandRuntime(
                                 configuration: options.makeConfiguration(),
                                 services: services,
+                                selectedRemoteAuthenticatedHostIdentity: authenticatedHostIdentity,
                                 interactionMutationTracker: InteractionMutationTracker(
                                     desktopMutationWatermarkStore: DesktopMutationWatermarkStore(
                                         directoryURL: directory

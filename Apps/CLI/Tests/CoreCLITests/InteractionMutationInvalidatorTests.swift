@@ -9,6 +9,34 @@ import Testing
 @MainActor
 struct InteractionMutationInvalidatorTests {
     @Test
+    func `A refused capture focus takes back its own mark but not an earlier one`() async throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("peekaboo-capture-mark-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let tracker = InteractionMutationTracker(
+            desktopMutationWatermarkStore: DesktopMutationWatermarkStore(directoryURL: directory)
+        )
+        let runtime = CommandRuntime(
+            configuration: .init(verbose: false, jsonOutput: true, logLevel: nil),
+            services: PeekabooServices(),
+            interactionMutationTracker: tracker
+        )
+        let refusal = DesktopActionFailure.preDispatchRefusal(reason: .targetUnavailable, message: "Focus refused.")
+
+        await #expect(throws: DesktopActionFailure.self) {
+            try await runtime.withCaptureFocusMutation { throw refusal }
+        }
+        #expect(tracker.mutationStartedAt == nil)
+
+        let earlier = runtime.beginInteractionMutation()
+        await #expect(throws: DesktopActionFailure.self) {
+            try await runtime.withCaptureFocusMutation { throw refusal }
+        }
+        #expect(tracker.mutationStartedAt == earlier)
+    }
+
+    @Test
     func `Bridge timeout retries once with a longer budget`() async throws {
         var attemptedTimeouts: [TimeInterval] = []
 

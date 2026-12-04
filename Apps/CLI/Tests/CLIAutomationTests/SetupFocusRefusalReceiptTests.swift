@@ -2,6 +2,7 @@ import CoreGraphics
 import Foundation
 import PeekabooAutomationKit
 import PeekabooAutomationKitTestSupport
+import PeekabooBridge
 import PeekabooFoundation
 import Testing
 @testable import PeekabooCLI
@@ -31,7 +32,17 @@ struct SetupFocusRefusalReceiptTests {
         }
     }
 
-    private static let lockCause = "DESKTOP_LOCK_REFUSAL:held_by_other"
+    /// What the observations for a drag's two endpoints did.
+    enum EndpointRefreshes: String, Sendable {
+        case focusedThenUnchanged, unchangedThenFocused, focusedThenRefused
+    }
+
+    /// The capture commands that focus a target before capturing. `capture video` reads a file and focuses nothing.
+    enum CaptureRoute: String, CaseIterable, Sendable {
+        case live, action
+    }
+
+    fileprivate static let lockCause = "DESKTOP_LOCK_REFUSAL:held_by_other"
 
     @Test(arguments: Scenario.allCases)
     func `a lock refusal after setup focus reports the focus and is not safe to retry`(
@@ -150,7 +161,101 @@ struct SetupFocusRefusalReceiptTests {
         }
     }
 
-    private struct Report {
+    @Test(arguments: [RefreshScenario.click, .drag, .move])
+    func `a refused input after a refresh that changed nothing leaves the fresh snapshot for the next command`(
+        scenario: RefreshScenario
+    ) async throws {
+        let fixture = Fixture(focusOutcome: .confirmedNoChange(route: .bridge))
+        fixture.observation.outcome = .confirmedNoChange(route: .bridge)
+        _ = try await fixture.publishSnapshotWithoutTheElement()
+
+        let refused = try await fixture.run(scenario)
+        let fresh = try #require(fixture.observation.publishedSnapshotIDs.last)
+
+        #expect(refused.mutationDispatched == false)
+        #expect(refused.retrySafe == true)
+        #expect(await fixture.snapshots.getMostRecentSnapshot() == fresh)
+
+        let retried = try await fixture.run(scenario)
+
+        // The retry finds its element in the snapshot the refused command published.
+        #expect(fixture.observation.requestCount == 1, Comment(rawValue: retried.output))
+        #expect(fixture.refusedInputCount == 2, Comment(rawValue: retried.output))
+        #expect(retried.retrySafe == true)
+        #expect(await fixture.snapshots.getMostRecentSnapshot() == fresh)
+    }
+
+    @Test
+    func `a drag whose two endpoint refreshes changed nothing leaves the last snapshot for the next command`()
+    async throws {
+        let fixture = Fixture(focusOutcome: .confirmedNoChange(route: .bridge))
+        fixture.observation.outcome = .confirmedNoChange(route: .bridge)
+        _ = try await fixture.publishSnapshotWithoutTheElement()
+
+        let refused = try await fixture.dragBetweenMissingElements()
+        let fresh = try #require(fixture.observation.publishedSnapshotIDs.last)
+
+        #expect(fixture.observation.publishedSnapshotIDs.count == 2)
+        #expect(fixture.refusedInputCount == 1, Comment(rawValue: refused.output))
+        #expect(refused.mutationDispatched == false)
+        #expect(refused.retrySafe == true)
+        #expect(await fixture.snapshots.getMostRecentSnapshot() == fresh)
+
+        let retried = try await fixture.dragBetweenMissingElements()
+
+        #expect(fixture.observation.requestCount == 2, Comment(rawValue: retried.output))
+        #expect(fixture.refusedInputCount == 2, Comment(rawValue: retried.output))
+        #expect(await fixture.snapshots.getMostRecentSnapshot() == fresh)
+    }
+
+    @Test
+    func `a drag refused at its second endpoint refresh leaves the first snapshot for the next command`()
+    async throws {
+        let fixture = Fixture(focusOutcome: .confirmedNoChange(route: .bridge))
+        fixture.observation.script = [.success(.confirmedNoChange(route: .bridge)), .failure(Fixture.refusal)]
+        fixture.observation.outcome = .confirmedNoChange(route: .bridge)
+        _ = try await fixture.publishSnapshotWithoutTheElement()
+
+        let refused = try await fixture.dragBetweenMissingElements()
+        let first = try #require(fixture.observation.publishedSnapshotIDs.first)
+
+        #expect(fixture.observation.publishedSnapshotIDs.count == 1)
+        #expect(fixture.refusedInputCount == 0)
+        #expect(refused.mutationDispatched == false)
+        #expect(refused.retrySafe == true)
+        #expect(refused.details == Self.lockCause)
+        #expect(await fixture.snapshots.getMostRecentSnapshot() == first)
+
+        _ = try await fixture.dragBetweenMissingElements()
+
+        // Only the second endpoint is observed again.
+        #expect(fixture.observation.requestCount == 3)
+        #expect(fixture.observation.publishedSnapshotIDs.count == 2)
+    }
+
+    @Test(arguments: [EndpointRefreshes.focusedThenUnchanged, .unchangedThenFocused, .focusedThenRefused])
+    func `a drag keeps its mark when either endpoint refresh may have changed the desktop`(
+        refreshes: EndpointRefreshes
+    ) async throws {
+        let fixture = Fixture(focusOutcome: .confirmedNoChange(route: .bridge))
+        let unchanged = DesktopActionOutcome.confirmedNoChange(route: .bridge)
+        let focused = fixture.observation.outcome
+        fixture.observation.script = switch refreshes {
+        case .focusedThenUnchanged: [.success(focused), .success(unchanged)]
+        case .unchangedThenFocused: [.success(unchanged), .success(focused)]
+        case .focusedThenRefused: [.success(focused), .failure(Fixture.refusal)]
+        }
+        _ = try await fixture.publishSnapshotWithoutTheElement()
+
+        let report = try await fixture.dragBetweenMissingElements()
+
+        #expect(fixture.observation.requestCount == 2, Comment(rawValue: report.output))
+        #expect(report.mutationDispatched == true)
+        #expect(report.retrySafe == false)
+        #expect(await fixture.snapshots.getMostRecentSnapshot() == nil)
+    }
+
+    fileprivate struct Report {
         let exitStatus: Int32
         let effect: String?
         let state: String?
@@ -162,7 +267,7 @@ struct SetupFocusRefusalReceiptTests {
     }
 
     @MainActor
-    private struct Fixture {
+    fileprivate struct Fixture {
         static let refusal = DesktopLockError.heldByAnotherSession(remaining: .seconds(30))
             .preDispatchRefusal(route: .bridge)
 
@@ -172,6 +277,10 @@ struct SetupFocusRefusalReceiptTests {
         let windows: SetupFocusWindowService
         let snapshots: StubSnapshotManager
         let observation: RefreshingObservationService
+        let screenCapture = StubScreenCaptureService()
+        /// Exists only if `capture action` released its child command.
+        let childMarker = FileManager.default.temporaryDirectory
+            .appendingPathComponent("peekaboo-capture-focus-child-\(UUID().uuidString)")
 
         init(focusOutcome: DesktopActionOutcome) {
             self.automation = RefusingInputAutomationService(refusal: Fixture.refusal)
@@ -179,9 +288,30 @@ struct SetupFocusRefusalReceiptTests {
             self.windows = SetupFocusWindowService(focusOutcome: focusOutcome)
             let snapshots = StubSnapshotManager()
             self.snapshots = snapshots
-            self.observation = RefreshingObservationService(snapshots: snapshots) { snapshotID in
-                Fixture.detection(snapshotID: snapshotID, elementID: "B2")
+            self.observation = RefreshingObservationService(snapshots: snapshots) { snapshotID, publication in
+                // The first observation finds `B2`; a later one also finds `B3`.
+                Fixture.detection(snapshotID: snapshotID, elementIDs: publication == 1 ? ["B2"] : ["B2", "B3"])
             }
+        }
+
+        func dragBetweenMissingElements() async throws -> Report {
+            try await self.run(arguments: ["drag", "--from", "B2", "--to", "B3"], automation: self.automation)
+        }
+
+        func capture(_ route: CaptureRoute, focus: String, durationMilliseconds: Int = 3000) async throws -> Report {
+            let directory = FileManager.default.temporaryDirectory
+                .appendingPathComponent("peekaboo-capture-focus-\(UUID().uuidString)", isDirectory: true)
+            defer { try? FileManager.default.removeItem(at: directory) }
+            let output = directory.appendingPathComponent("output").path
+            let target = ["--mode", "window", "--app", "InputFixture", "--capture-focus", focus, "--path", output]
+            let arguments = switch route {
+            case .live:
+                ["capture", "live"] + target + ["--duration", "\(durationMilliseconds)ms", "--json"]
+            case .action:
+                ["capture", "action"] + target
+                    + ["--json", "--", "/usr/bin/touch", self.childMarker.path]
+            }
+            return try await self.execute(arguments: arguments, automation: self.automation)
         }
 
         var refusedInputCount: Int {
@@ -194,12 +324,12 @@ struct SetupFocusRefusalReceiptTests {
             let snapshotID = try await self.snapshots.createSnapshot()
             try await self.snapshots.storeDetectionResult(
                 snapshotId: snapshotID,
-                result: Self.detection(snapshotID: snapshotID, elementID: "B1")
+                result: Self.detection(snapshotID: snapshotID, elementIDs: ["B1"])
             )
             self.automation.setWaitForElementResult(
                 WaitForElementResult(
                     found: true,
-                    element: Self.detection(snapshotID: snapshotID, elementID: "B2").elements.findById("B2"),
+                    element: Self.detection(snapshotID: snapshotID, elementIDs: ["B2"]).elements.findById("B2"),
                     waitTime: 0
                 ),
                 for: .elementId("B2")
@@ -207,20 +337,22 @@ struct SetupFocusRefusalReceiptTests {
             return snapshotID
         }
 
-        private static func detection(snapshotID: String, elementID: String) -> ElementDetectionResult {
-            let element = DetectedElement(
-                id: elementID,
-                type: .button,
-                label: "Save",
-                bounds: CGRect(x: 40, y: 60, width: 80, height: 30)
-            )
+        private static func detection(snapshotID: String, elementIDs: [String]) -> ElementDetectionResult {
+            let elements = elementIDs.enumerated().map { index, elementID in
+                DetectedElement(
+                    id: elementID,
+                    type: .button,
+                    label: "Save",
+                    bounds: CGRect(x: 40 + index * 120, y: 60, width: 80, height: 30)
+                )
+            }
             return ElementDetectionResult(
                 snapshotId: snapshotID,
                 screenshotPath: "/tmp/synthetic-setup-focus.png",
-                elements: DetectedElements(buttons: [element]),
+                elements: DetectedElements(buttons: elements),
                 metadata: DetectionMetadata(
                     detectionTime: 0,
-                    elementCount: 1,
+                    elementCount: elements.count,
                     method: "stub",
                     windowContext: WindowContext(
                         applicationName: "InputFixture",
@@ -260,6 +392,11 @@ struct SetupFocusRefusalReceiptTests {
         }
 
         private func run(arguments: [String], automation: StubAutomationService) async throws -> Report {
+            let window = ["--window-id", String(InputFocusFixtures.windowID), "--foreground", "--json"]
+            return try await self.execute(arguments: arguments + window, automation: automation)
+        }
+
+        private func execute(arguments: [String], automation: StubAutomationService) async throws -> Report {
             // A foreground element click checks that the snapshot's application is frontmost.
             let application = ServiceApplicationInfo(
                 processIdentifier: InputFocusFixtures.processIdentifier,
@@ -267,19 +404,23 @@ struct SetupFocusRefusalReceiptTests {
                 bundleIdentifier: nil,
                 name: "InputFixture"
             )
-            let window = ["--window-id", String(InputFocusFixtures.windowID), "--foreground", "--json"]
             let services = InputExecutionHostServices(
                 host: .remote,
                 base: TestServicesFactory.makePeekabooServices(
                     applications: StubApplicationService(applications: [application]),
                     windows: self.windows,
                     snapshots: self.snapshots,
-                    automation: automation
+                    automation: automation,
+                    screenCapture: self.screenCapture
                 ),
                 desktopObservation: self.observation
             )
 
-            let result = try await InProcessCommandRunner.runWithOwnedRuntime(arguments + window, services: services)
+            let result = try await InProcessCommandRunner.runWithOwnedRuntime(
+                arguments,
+                services: services,
+                authenticatedHostIdentity: Self.captureHostIdentity()
+            )
 
             let object = try #require(
                 JSONSerialization.jsonObject(with: Data(result.stdout.utf8)) as? [String: Any]
@@ -294,6 +435,20 @@ struct SetupFocusRefusalReceiptTests {
                 retrySafe: error["retry_safe"] as? Bool,
                 mutationDispatched: error["mutation_dispatched"] as? Bool,
                 output: result.stdout
+            )
+        }
+
+        /// `capture action` runs only against a host with a signed identity; this one is synthetic.
+        private static func captureHostIdentity() throws -> PeekabooBridgeAuthenticatedHostIdentity {
+            try PeekabooBridgeAuthenticatedHostIdentity(
+                processIdentifier: getpid(),
+                processStartIdentity: #require(SystemIdentityResolver.processStartIdentity(getpid())),
+                signingIdentifier: "boo.peekaboo.tests",
+                teamIdentifier: "Y5PE65HELJ",
+                codeSignatureHash: String(repeating: "a", count: 40),
+                sourceCommit: String(repeating: "b", count: 40),
+                bundleShortVersion: "4.2.3",
+                bundleVersion: "1"
             )
         }
 
@@ -317,6 +472,71 @@ struct SetupFocusRefusalReceiptTests {
             )
             return snapshotID
         }
+    }
+}
+
+extension SetupFocusRefusalReceiptTests {
+    @Test(arguments: CaptureRoute.allCases, ["auto", "foreground"])
+    func `a lock refusal of capture focus stays retry safe and keeps the published snapshot`(
+        route: CaptureRoute,
+        focus: String
+    ) async throws {
+        let fixture = Fixture(focusOutcome: InputFocusFixtures.focusOutcome)
+        fixture.windows.focusError = Fixture.refusal
+        let published = try await fixture.publishSnapshotWithoutTheElement()
+
+        let report = try await fixture.capture(route, focus: focus)
+
+        #expect(fixture.windows.focusCallCount == 1, Comment(rawValue: report.output))
+        #expect(report.exitStatus == 1)
+        #expect(report.mutationDispatched == false)
+        #expect(report.retrySafe == true)
+        #expect(report.effect == "refused")
+        #expect(report.details == Self.lockCause)
+        #expect(fixture.screenCapture.captureVisualizerModes.isEmpty)
+        #expect(!FileManager.default.fileExists(atPath: fixture.childMarker.path))
+        #expect(fixture.snapshots.invalidationCutoffs.isEmpty)
+        #expect(await fixture.snapshots.getMostRecentSnapshot() == published)
+    }
+
+    @Test(arguments: CaptureRoute.allCases)
+    func `a capture focus that may have dispatched keeps the mark and is not safe to retry`(
+        route: CaptureRoute
+    ) async throws {
+        let fixture = Fixture(focusOutcome: InputFocusFixtures.focusOutcome)
+        fixture.windows.focusError = DesktopActionFailure.indeterminate(
+            route: .bridge,
+            evidence: .completionUnknown,
+            message: "The host may have focused the window.",
+            hint: "Observe the target before retrying."
+        )
+        _ = try await fixture.publishSnapshotWithoutTheElement()
+
+        let report = try await fixture.capture(route, focus: "foreground")
+
+        #expect(fixture.windows.focusCallCount == 1, Comment(rawValue: report.output))
+        #expect(report.exitStatus == 1)
+        #expect(report.mutationDispatched == true)
+        #expect(report.retrySafe == false)
+        #expect(!FileManager.default.fileExists(atPath: fixture.childMarker.path))
+        #expect(!fixture.snapshots.invalidationCutoffs.isEmpty)
+    }
+
+    @Test
+    func `a live capture that fails after its focus still reports the dispatch`() async throws {
+        let fixture = Fixture(focusOutcome: InputFocusFixtures.focusOutcome)
+        fixture.screenCapture.captureWindowByIdHandler = { _, _ in
+            throw PeekabooError.operationError(message: "The capture fixture produces no frame.")
+        }
+        _ = try await fixture.publishSnapshotWithoutTheElement()
+
+        let report = try await fixture.capture(.live, focus: "foreground", durationMilliseconds: 300)
+
+        #expect(fixture.windows.focusCallCount == 1, Comment(rawValue: report.output))
+        #expect(report.exitStatus == 1, Comment(rawValue: report.output))
+        #expect(report.mutationDispatched == true)
+        #expect(report.retrySafe == false)
+        #expect(!fixture.snapshots.invalidationCutoffs.isEmpty)
     }
 }
 
@@ -369,11 +589,14 @@ private final class RefreshingObservationService: DesktopObservationActionResult
         unitCount: .one
     )
     var refusal: DesktopActionFailure?
+    /// Consumed one per request before `outcome` and `refusal` apply.
+    var script: [Result<DesktopActionOutcome, DesktopActionFailure>] = []
     private(set) var requestCount = 0
+    private(set) var publishedSnapshotIDs: [String] = []
     private let snapshots: StubSnapshotManager
-    private let detection: (String) -> ElementDetectionResult
+    private let detection: (String, Int) -> ElementDetectionResult
 
-    init(snapshots: StubSnapshotManager, detection: @escaping (String) -> ElementDetectionResult) {
+    init(snapshots: StubSnapshotManager, detection: @escaping (String, Int) -> ElementDetectionResult) {
         self.snapshots = snapshots
         self.detection = detection
     }
@@ -386,11 +609,17 @@ private final class RefreshingObservationService: DesktopObservationActionResult
         _ request: DesktopObservationRequest
     ) async throws -> UIAutomationActionResult<DesktopObservationResult> {
         self.requestCount += 1
-        if let refusal {
+        let reported: DesktopActionOutcome
+        if !self.script.isEmpty {
+            reported = try self.script.removeFirst().get()
+        } else if let refusal {
             throw refusal
+        } else {
+            reported = self.outcome
         }
         let snapshotID = try #require(request.output.snapshotID)
-        let elements = self.detection(snapshotID)
+        self.publishedSnapshotIDs.append(snapshotID)
+        let elements = self.detection(snapshotID, self.publishedSnapshotIDs.count)
         try await self.snapshots.storeDetectionResult(snapshotId: snapshotID, result: elements)
         return UIAutomationActionResult(
             payload: DesktopObservationResult(
@@ -402,7 +631,7 @@ private final class RefreshingObservationService: DesktopObservationActionResult
                 elements: elements,
                 diagnostics: DesktopObservationDiagnostics()
             ),
-            outcome: self.outcome
+            outcome: reported
         )
     }
 }

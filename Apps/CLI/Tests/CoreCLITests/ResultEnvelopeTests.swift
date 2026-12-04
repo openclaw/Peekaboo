@@ -565,6 +565,22 @@ struct ResultEnvelopeTests {
         }
         #expect(command.captureMutationDispatched)
     }
+
+    @Test @MainActor func `a refused capture focus takes back only its own provisional receipt`() async {
+        let refusal = DesktopActionFailure.preDispatchRefusal(reason: .targetUnavailable, message: "Focus refused.")
+
+        var first = StubCaptureFocusReceiptCommand()
+        await #expect(throws: DesktopActionFailure.self) {
+            try await first.withCaptureFocusDispatchReceipt { throw refusal }
+        }
+        #expect(!first.captureMutationDispatched)
+
+        var later = StubCaptureFocusReceiptCommand(captureMutationDispatched: true)
+        await #expect(throws: DesktopActionFailure.self) {
+            try await later.withCaptureFocusDispatchReceipt { throw refusal }
+        }
+        #expect(later.captureMutationDispatched)
+    }
 }
 
 @MainActor
