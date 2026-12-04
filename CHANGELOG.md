@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Pick up Tachikoma's realtime wire-format fixes: preserve outgoing event fields, beta session notifications and controls, response usage/status, and function-call identifiers. Thanks @SebTardif! [Tachikoma#128](https://github.com/openclaw/Tachikoma/pull/128).
+
 - Update the audited Chrome DevTools MCP browser provider to 1.15.0 (Puppeteer 26.0.0, MCP SDK 2.4.0). Browser page actions now report console errors raised while they ran, and raw `take_screenshot` accepts `omitBackground` for transparent viewport captures. No new tools become available: Peekaboo verifies both of the provider's split dependency bundles, keeps one connection attempt by disabling its new transient retries, and leaves idle disconnect, network mocking and DevTools comment tools off.
 - Refresh Swift package locks to Swift Crypto 5.2.0, SwiftNIO 2.105.3, Swift Configuration 1.5.2, Swift ASN.1 1.7.6 and EventSource 1.6.1, still keeping Swift Collections 1.6.0, Async Algorithms 1.1.5 and Sparkle 2.10.0 for runtime and release-tool compatibility, and align the AXorcist submodule with Commander 0.3.1.
 - Move CI and the verified qualification runtime to Node 26.14.0 LTS, update pnpm to 11.29.0 for its install and credential-handling security fixes, and update setup-node to v7.2.0.
