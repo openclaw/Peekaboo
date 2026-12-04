@@ -278,6 +278,8 @@ struct SetupFocusRefusalReceiptTests {
         let snapshots: StubSnapshotManager
         let observation: RefreshingObservationService
         let screenCapture = StubScreenCaptureService()
+        /// This user's own snapshots, which a command on a selected Bridge route invalidates too.
+        let localSnapshots = StubSnapshotManager()
         /// Exists only if `capture action` released its child command.
         let childMarker = FileManager.default.temporaryDirectory
             .appendingPathComponent("peekaboo-capture-focus-child-\(UUID().uuidString)")
@@ -312,6 +314,22 @@ struct SetupFocusRefusalReceiptTests {
                     + ["--json", "--", "/usr/bin/touch", self.childMarker.path]
             }
             return try await self.execute(arguments: arguments, automation: self.automation)
+        }
+
+        /// `see --web-focus` on a selected Bridge route, which also invalidates this user's local snapshots.
+        func seeWithWebFocus() async throws -> Report {
+            let directory = FileManager.default.temporaryDirectory
+                .appendingPathComponent("peekaboo-see-web-focus-\(UUID().uuidString)", isDirectory: true)
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            defer { try? FileManager.default.removeItem(at: directory) }
+            return try await self.execute(
+                arguments: [
+                    "see", "--app", "InputFixture", "--web-focus",
+                    "--path", directory.appendingPathComponent("see.png").path, "--json",
+                ],
+                automation: self.automation,
+                selectedRemoteSocketPath: directory.appendingPathComponent("absent.sock").path
+            )
         }
 
         var refusedInputCount: Int {
@@ -395,7 +413,11 @@ struct SetupFocusRefusalReceiptTests {
             return try await self.execute(arguments: arguments + window, automation: automation)
         }
 
-        private func execute(arguments: [String], automation: StubAutomationService) async throws -> Report {
+        private func execute(
+            arguments: [String],
+            automation: StubAutomationService,
+            selectedRemoteSocketPath: String? = nil
+        ) async throws -> Report {
             // A foreground element click checks that the snapshot's application is frontmost.
             let application = ServiceApplicationInfo(
                 processIdentifier: InputFocusFixtures.processIdentifier,
@@ -418,7 +440,9 @@ struct SetupFocusRefusalReceiptTests {
             let result = try await InProcessCommandRunner.runWithOwnedRuntime(
                 arguments,
                 services: services,
-                authenticatedHostIdentity: Self.captureHostIdentity()
+                authenticatedHostIdentity: Self.captureHostIdentity(),
+                selectedRemoteSocketPath: selectedRemoteSocketPath,
+                localSnapshots: self.localSnapshots
             )
 
             let object = try #require(
@@ -540,6 +564,65 @@ extension SetupFocusRefusalReceiptTests {
     }
 }
 
+extension SetupFocusRefusalReceiptTests {
+    /// What went wrong with a `see --web-focus` observation that may already have acted.
+    enum UncertainObservation: String, CaseIterable, Sendable {
+        case uncertainFailure, failureAfterFocus, refusalAfterRecordedDispatch
+    }
+
+    @Test
+    func `a Bridge refusal of see web focus keeps every published snapshot`() async throws {
+        let fixture = Fixture(focusOutcome: .confirmedNoChange(route: .bridge))
+        fixture.observation.refusal = Fixture.refusal
+        let published = try await fixture.publishSnapshotWithoutTheElement()
+
+        let report = try await fixture.seeWithWebFocus()
+
+        #expect(fixture.observation.requestCount == 1, Comment(rawValue: report.output))
+        #expect(report.exitStatus == 1)
+        #expect(report.mutationDispatched == false)
+        #expect(report.retrySafe == true)
+        #expect(report.effect == "refused")
+        #expect(report.details == Self.lockCause)
+        #expect(fixture.snapshots.invalidationCutoffs.isEmpty)
+        #expect(fixture.localSnapshots.invalidationCutoffs.isEmpty)
+        #expect(await fixture.snapshots.getMostRecentSnapshot() == published)
+        // The refused request's own pending snapshot is gone.
+        #expect(try await fixture.snapshots.listSnapshots().map(\.id) == [published])
+    }
+
+    @Test(arguments: UncertainObservation.allCases)
+    func `a see web focus that may have acted still invalidates host and local snapshots`(
+        observation: UncertainObservation
+    ) async throws {
+        let fixture = Fixture(focusOutcome: .confirmedNoChange(route: .bridge))
+        switch observation {
+        case .uncertainFailure:
+            fixture.observation.refusal = DesktopActionFailure.indeterminate(
+                route: .bridge,
+                evidence: .completionUnknown,
+                message: "The host may have focused web content.",
+                hint: "Observe the target before retrying."
+            )
+        case .failureAfterFocus:
+            // The stub observation saves no screenshot, so publication fails after the reported focus.
+            break
+        case .refusalAfterRecordedDispatch:
+            fixture.observation.recordsDispatchBeforeRefusing = true
+            fixture.observation.refusal = Fixture.refusal
+        }
+        _ = try await fixture.publishSnapshotWithoutTheElement()
+
+        let report = try await fixture.seeWithWebFocus()
+
+        #expect(fixture.observation.requestCount == 1, Comment(rawValue: report.output))
+        #expect(report.exitStatus == 1)
+        #expect(!fixture.snapshots.invalidationCutoffs.isEmpty)
+        #expect(!fixture.localSnapshots.invalidationCutoffs.isEmpty)
+        #expect(await fixture.snapshots.getMostRecentSnapshot() == nil)
+    }
+}
+
 /// Refuses every input the way a Bridge client reports a host's pre-dispatch refusal.
 @MainActor
 final class RefusingInputAutomationService: StubAutomationService {
@@ -589,6 +672,8 @@ private final class RefreshingObservationService: DesktopObservationActionResult
         unitCount: .one
     )
     var refusal: DesktopActionFailure?
+    /// An earlier step of the same observation that reported a dispatch before the failure arrives.
+    var recordsDispatchBeforeRefusing = false
     /// Consumed one per request before `outcome` and `refusal` apply.
     var script: [Result<DesktopActionOutcome, DesktopActionFailure>] = []
     private(set) var requestCount = 0
@@ -613,6 +698,11 @@ private final class RefreshingObservationService: DesktopObservationActionResult
         if !self.script.isEmpty {
             reported = try self.script.removeFirst().get()
         } else if let refusal {
+            if self.recordsDispatchBeforeRefusing {
+                DesktopObservationActionProgressContext.record(
+                    UIAutomationActionResult(payload: (), outcome: self.outcome)
+                )
+            }
             throw refusal
         } else {
             reported = self.outcome

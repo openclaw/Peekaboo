@@ -772,7 +772,7 @@ private struct MenuConsentFixture {
 }
 
 @MainActor
-private final class ServicesWithApplicationStub: PeekabooServiceProviding {
+final class ServicesWithApplicationStub: PeekabooServiceProviding {
     private let base = PeekabooServices(snapshotManager: InMemorySnapshotManager())
     private let stubApplications: any ApplicationServiceProtocol
     private let stubAutomation: any UIAutomationServiceProtocol

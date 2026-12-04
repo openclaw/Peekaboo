@@ -99,7 +99,9 @@ enum InProcessCommandRunner {
     static func runWithOwnedRuntime(
         _ arguments: [String],
         services: any PeekabooServiceProviding,
-        authenticatedHostIdentity: PeekabooBridgeAuthenticatedHostIdentity? = nil
+        authenticatedHostIdentity: PeekabooBridgeAuthenticatedHostIdentity? = nil,
+        selectedRemoteSocketPath: String? = nil,
+        localSnapshots: (any SnapshotManagerProtocol)? = nil
     ) async throws -> CommandRunResult {
         try await self.gate.run {
             let directory = FileManager.default.temporaryDirectory
@@ -116,15 +118,21 @@ enum InProcessCommandRunner {
                     try await CommanderRuntimeExecutor.resolveAndRun(
                         arguments: ["peekaboo"] + arguments,
                         runtimeFactory: .init { options in
-                            CommandRuntime(
+                            let store = DesktopMutationWatermarkStore(directoryURL: directory)
+                            let tracker = if let localSnapshots {
+                                InteractionMutationTracker(
+                                    desktopMutationWatermarkStore: store,
+                                    makeLocalSnapshotManager: { localSnapshots }
+                                )
+                            } else {
+                                InteractionMutationTracker(desktopMutationWatermarkStore: store)
+                            }
+                            return CommandRuntime(
                                 configuration: options.makeConfiguration(),
                                 services: services,
+                                selectedRemoteSocketPath: selectedRemoteSocketPath,
                                 selectedRemoteAuthenticatedHostIdentity: authenticatedHostIdentity,
-                                interactionMutationTracker: InteractionMutationTracker(
-                                    desktopMutationWatermarkStore: DesktopMutationWatermarkStore(
-                                        directoryURL: directory
-                                    )
-                                )
+                                interactionMutationTracker: tracker
                             )
                         }
                     )

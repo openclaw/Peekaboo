@@ -767,7 +767,8 @@ extension CommandRuntime {
             targets: .init(
                 snapshots: services.snapshots,
                 selectedRemoteSocketPath: selectedRemoteSocketPath,
-                remoteSocketPaths: snapshotInvalidationRemoteSocketPaths
+                remoteSocketPaths: snapshotInvalidationRemoteSocketPaths,
+                makeLocalSnapshotManager: interactionMutationTracker.makeLocalSnapshotManager
             ),
             logger: logger,
             mutationTracker: interactionMutationTracker,

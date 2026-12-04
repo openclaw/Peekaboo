@@ -1,7 +1,10 @@
 import Foundation
+import MCP
 import PeekabooAgentRuntimeTestSupport
+import PeekabooAutomationKitTestSupport
 import PeekabooBridge
 import PeekabooFoundation
+import TachikomaMCP
 import Testing
 @testable import PeekabooAgentRuntime
 @testable import PeekabooCLI
@@ -199,6 +202,105 @@ struct MCPDesktopLockRouteTests {
         }
     }
 
+    /// A launch that can only verify a running application is read-only to a host that guarantees that check.
+    @Test(arguments: [false, true], [MCPToolExecutionPolicy.backgroundOnly, .foregroundAllowed])
+    func `a verified running application check stays available under another session's lock`(
+        bridge: Bool,
+        policy: MCPToolExecutionPolicy
+    ) async throws {
+        let root = Root()
+        defer { root.remove() }
+        let applications = VerifiedLaunchApplicationService()
+        let call = Self.launchCall(applications, root: root, policy: policy, bridge: bridge)
+        let published = try await call.services.snapshots.createSnapshot()
+        try await root.grant(Self.foreign)
+
+        let response = try await call.run([:])
+
+        #expect(!response.isError, Comment(rawValue: "\(response.content)"))
+        #expect(response.meta?.objectValue?["mutation_dispatched"] == .bool(false))
+        #expect(applications.verifications.map(\.activates) == [false])
+        #expect(!call.tracker.hasPendingDurableMutation)
+        #expect(call.tracker.mutationStartedAt == nil)
+        #expect(await call.services.snapshots.getMostRecentSnapshot() == published)
+    }
+
+    @Test(arguments: LaunchThatCanAct.allCases)
+    func `a launch that can act is still refused under another session's lock`(
+        launch: LaunchThatCanAct
+    ) async throws {
+        let root = Root()
+        defer { root.remove() }
+        let applications = VerifiedLaunchApplicationService(
+            guaranteesNoOp: launch != .runtimeWithoutTheGuarantee
+        )
+        let call = Self.launchCall(applications, root: root, policy: .foregroundAllowed, bridge: false)
+        try await root.grant(Self.foreign)
+
+        let response = try await call.run(launch == .foreground ? ["foreground": true] : [:])
+
+        #expect(response.isError)
+        #expect(response.meta?.objectValue?["error_code"] == .string("DESKTOP_LOCK_REFUSAL"))
+        #expect(applications.verifications.isEmpty)
+    }
+
+    @Test
+    func `a running application check that reports a dispatch still invalidates snapshots`() async throws {
+        let root = Root()
+        defer { root.remove() }
+        let applications = VerifiedLaunchApplicationService(outcome: .dispatchedUnverified(
+            delivery: .init(mechanism: .nativeFramework, mode: .background),
+            evidence: .deliveryAccepted,
+            unitCount: .one
+        ))
+        let call = Self.launchCall(applications, root: root, policy: .backgroundOnly, bridge: false)
+        _ = try await call.services.snapshots.createSnapshot()
+
+        let response = try await call.run([:])
+
+        #expect(response.isError)
+        #expect(await call.services.snapshots.getMostRecentSnapshot() == nil)
+    }
+
+    enum LaunchThatCanAct: String, CaseIterable, Sendable {
+        case foreground, runtimeWithoutTheGuarantee
+    }
+
+    private struct LaunchCall {
+        let services: ServicesWithApplicationStub
+        let tracker: InteractionMutationTracker
+        let run: @MainActor ([String: Any]) async throws -> ToolResponse
+    }
+
+    /// The `app` tool on the context `peekaboo mcp serve` builds, with the production mutation coordinator.
+    private static func launchCall(
+        _ applications: VerifiedLaunchApplicationService,
+        root: Root,
+        policy: MCPToolExecutionPolicy,
+        bridge: Bool
+    ) -> LaunchCall {
+        let services = ServicesWithApplicationStub(applications: applications)
+        let tracker = root.tracker()
+        let runtime = root.runtime(
+            services: services,
+            tracker: tracker,
+            remoteSocketPath: bridge ? root.url.appendingPathComponent("absent.sock").path : nil
+        )
+        let context = MCPCommand.Serve.makeToolContext(
+            services: services,
+            snapshotMutationCoordinator: runtime.toolSnapshotMutationCoordinator,
+            executionAuthority: .init(basePolicy: policy)
+        )
+        return LaunchCall(services: services, tracker: tracker) { extra in
+            var arguments: [String: Any] = ["action": "launch", "name": "TextEdit"]
+            arguments.merge(extra) { _, new in new }
+            return try await context.execute(
+                tool: AppTool(context: context),
+                arguments: ToolArguments(raw: arguments)
+            )
+        }
+    }
+
     private struct Root {
         let url = FileManager.default.temporaryDirectory
             .appendingPathComponent("peekaboo-cli-lock-route-\(UUID().uuidString)", isDirectory: true)
@@ -247,5 +349,62 @@ struct MCPDesktopLockRouteTests {
         func remove() {
             try? FileManager.default.removeItem(at: self.url)
         }
+    }
+}
+
+/// One running application. Every launch request is recorded and answered with `outcome`.
+@MainActor
+private final class VerifiedLaunchApplicationService: ScriptedApplicationInventoryService,
+ApplicationServiceActionResultProviding {
+    private static let textEdit = ServiceApplicationInfo(
+        processIdentifier: 89,
+        processStartIdentity: 89,
+        bundleIdentifier: "com.apple.TextEdit",
+        name: "TextEdit"
+    )
+
+    private let guaranteesNoOp: Bool
+    private let outcome: DesktopActionOutcome
+    private(set) var verifications: [ApplicationLaunchRequest] = []
+
+    init(guaranteesNoOp: Bool = true, outcome: DesktopActionOutcome = .confirmedNoChange()) {
+        self.guaranteesNoOp = guaranteesNoOp
+        self.outcome = outcome
+        super.init(applications: [Self.textEdit], supportsApplicationLaunchOptions: true)
+    }
+
+    override var supportsSafeBackgroundApplicationLaunchNoOp: Bool {
+        self.guaranteesNoOp
+    }
+
+    func launchApplicationActionResult(
+        request: ApplicationLaunchRequest
+    ) async throws -> DesktopActionResult<ServiceApplicationInfo> {
+        self.verifications.append(request)
+        return DesktopActionResult(payload: Self.textEdit, outcome: self.outcome)
+    }
+
+    func relaunchApplicationActionResult(
+        request _: ApplicationRelaunchRequest
+    ) async throws -> DesktopActionResult<ServiceApplicationInfo> {
+        throw PeekabooError.notImplemented("Fixture relaunch")
+    }
+
+    func activateApplicationActionResult(
+        request _: ApplicationActivationRequest
+    ) async throws -> DesktopActionResult<Void> {
+        throw PeekabooError.notImplemented("Fixture activate")
+    }
+
+    func quitApplicationActionResult(request _: ApplicationQuitRequest) async throws -> DesktopActionResult<Bool> {
+        throw PeekabooError.notImplemented("Fixture quit")
+    }
+
+    func hideApplicationActionResult(identifier _: String) async throws -> DesktopActionResult<Void> {
+        throw PeekabooError.notImplemented("Fixture hide")
+    }
+
+    func unhideApplicationActionResult(identifier _: String) async throws -> DesktopActionResult<Void> {
+        throw PeekabooError.notImplemented("Fixture unhide")
     }
 }

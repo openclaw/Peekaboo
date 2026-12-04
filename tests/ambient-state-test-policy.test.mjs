@@ -608,6 +608,11 @@ test("hosted mocked interaction CI enables only its exact injected-service suite
   assert.match(setupFocusSource, /RefusingInputAutomationService: StubAutomationService/);
   assert.match(setupFocusSource, /InProcessCommandRunner\.runWithOwnedRuntime\(/);
   assert.doesNotMatch(setupFocusSource, /executePeekabooCLI|runShared|NSWorkspace|NSApplication|NSPasteboard|AXUIElement|CGEvent/);
+  // Native process startup belongs to the executable wrapper, never to the argv routing that tests enter.
+  const nativeEntry = readFileSync(`${repositoryRoot}/Apps/CLI/Sources/PeekabooCLI/CLI/PeekabooEntryPoint.swift`, "utf8");
+  const [executableWrapper, argvEntry] = nativeEntry.split("func executePeekabooCLI(");
+  assert.match(executableWrapper, /registerCurrentProcessCapability\(\)[\s\S]*executePeekabooCLI\(arguments: CommandLine\.arguments\)/);
+  assert.doesNotMatch(argvEntry, /registerCurrentProcessCapability/);
   // The one suite that enters through the shipped argv path must replace the live runtime factory.
   const entryPointSource = readFileSync(
     `${repositoryRoot}/Apps/CLI/Tests/CLIAutomationTests/LocalLockRefusalEntryPointTests.swift`, "utf8",

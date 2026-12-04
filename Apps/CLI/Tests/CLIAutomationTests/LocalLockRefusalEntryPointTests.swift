@@ -1,9 +1,11 @@
 import Commander
 import Foundation
-import PeekabooAutomationKit
 import PeekabooAutomationKitTestSupport
+import PeekabooBridge
+import PeekabooCore
 import PeekabooFoundation
 import Testing
+@testable import PeekabooAutomationKit
 @testable import PeekabooCLI
 
 /// The shipped argv entry point while another session holds the desktop lock in a temporary coordination directory.
@@ -135,7 +137,7 @@ struct LocalLockRefusalEntryPointTests {
     ]
     private static let otherSession = DesktopLockSession(processIdentifier: 1, processStartIdentity: 1)
 
-    private static func expectLockRefusal(_ report: Report) {
+    fileprivate static func expectLockRefusal(_ report: Report) {
         #expect(report.exitStatus == 1)
         #expect(report.code == "INTERACTION_FAILED")
         #expect(report.details == "DESKTOP_LOCK_REFUSAL:held_by_other")
@@ -144,7 +146,7 @@ struct LocalLockRefusalEntryPointTests {
         #expect(report.mutationDispatched == false)
     }
 
-    private struct Report {
+    fileprivate struct Report {
         let exitStatus: Int32
         let effect: String?
         let code: String?
@@ -156,7 +158,7 @@ struct LocalLockRefusalEntryPointTests {
     }
 
     @MainActor
-    private struct Fixture {
+    fileprivate struct Fixture {
         let root: URL
         let coordinationDirectory: URL
         let automation: StubAutomationService
@@ -253,6 +255,105 @@ struct LocalLockRefusalEntryPointTests {
         func remove() {
             try? FileManager.default.removeItem(at: self.root)
         }
+    }
+}
+
+extension LocalLockRefusalEntryPointTests {
+    /// Meaningful in a process that has registered nothing yet, such as a run filtered to this test.
+    @Test
+    func `the argv entry registers no ScreenCaptureKit capability before the injected runtime`() async throws {
+        let identity = try #require(SystemIdentityResolver.processStartIdentity(getpid()))
+        let marker = ScreenCaptureKitProcessCapabilityRegistry.markerURL(
+            processIdentifier: getpid(),
+            processStartIdentity: identity
+        )
+        guard !FileManager.default.fileExists(atPath: marker.path) else { return }
+        let fixture = Fixture()
+        defer { fixture.remove() }
+        try await fixture.holdLockAsAnotherSession()
+
+        let report = try await fixture.run(["click", "--at", "100,200", "--foreground", "--json"])
+
+        Self.expectLockRefusal(report)
+        #expect(!FileManager.default.fileExists(atPath: marker.path))
+    }
+
+    /// The routes on which `peekaboo mcp serve` would offer the lock, and one on which it would not.
+    enum CatalogRoute: String, CaseIterable, Sendable {
+        case local, admittingBridge, bridgeWithoutAdmission
+
+        var offersLock: Bool {
+            self != .bridgeWithoutAdmission
+        }
+    }
+
+    @Test(arguments: CatalogRoute.allCases)
+    func `tools list and describe offer the desktop lock exactly where serve would`(
+        route: CatalogRoute
+    ) async throws {
+        let services = Self.catalogServices(route)
+
+        let list = try await InProcessCommandRunner.runWithOwnedRuntime(["tools", "--json"], services: services)
+        let described = try await InProcessCommandRunner.runWithOwnedRuntime(
+            ["tools", "describe", "desktop_lock", "--json"],
+            services: services
+        )
+
+        let names = try Self.toolNames(list.stdout)
+        #expect(list.exitStatus == 0)
+        #expect(names.contains("clipboard"))
+        #expect(names.contains("desktop_lock") == route.offersLock)
+        #expect((described.exitStatus == 0) == route.offersLock, Comment(rawValue: described.stdout))
+        if route.offersLock {
+            let data = try Self.data(described.stdout)
+            let schema = try #require(data["input_schema"] as? [String: Any])
+            let properties = try #require(schema["properties"] as? [String: Any])
+            #expect(data["name"] as? String == "desktop_lock")
+            #expect(Set(properties.keys) == ["action", "ttl_seconds", "wait_seconds", "lease_id"])
+        }
+    }
+
+    @Test
+    func `a disabled desktop lock stays out of the tools catalog`() async throws {
+        let previous = getenv("PEEKABOO_DISABLE_TOOLS").map { String(cString: $0) }
+        setenv("PEEKABOO_DISABLE_TOOLS", "desktop_lock", 1)
+        defer {
+            if let previous {
+                setenv("PEEKABOO_DISABLE_TOOLS", previous, 1)
+            } else {
+                unsetenv("PEEKABOO_DISABLE_TOOLS")
+            }
+        }
+        let services = Self.catalogServices(.local)
+
+        let list = try await InProcessCommandRunner.runWithOwnedRuntime(["tools", "--json"], services: services)
+        let described = try await InProcessCommandRunner.runWithOwnedRuntime(
+            ["tools", "describe", "desktop_lock", "--json"],
+            services: services
+        )
+
+        #expect(try Self.toolNames(list.stdout).contains("clipboard"))
+        #expect(try !Self.toolNames(list.stdout).contains("desktop_lock"))
+        #expect(described.exitStatus == 1)
+    }
+
+    private static func catalogServices(_ route: CatalogRoute) -> any PeekabooServiceProviding {
+        let client = PeekabooBridgeClient(socketPath: "/tmp/peekaboo-absent-\(UUID().uuidString).sock")
+        return switch route {
+        case .local: TestServicesFactory.makePeekabooServices()
+        case .admittingBridge: RemotePeekabooServices(client: client, supportsDesktopLockAdmission: true)
+        case .bridgeWithoutAdmission: RemotePeekabooServices(client: client)
+        }
+    }
+
+    private static func data(_ output: String) throws -> [String: Any] {
+        let object = try #require(JSONSerialization.jsonObject(with: Data(output.utf8)) as? [String: Any])
+        return try #require(object["data"] as? [String: Any], Comment(rawValue: output))
+    }
+
+    private static func toolNames(_ output: String) throws -> Set<String> {
+        let tools = try #require(self.data(output)["tools"] as? [[String: Any]])
+        return Set(tools.compactMap { $0["name"] as? String })
     }
 }
 

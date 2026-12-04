@@ -124,6 +124,7 @@ if includeAutomationTests {
             dependencies: [
                 "PeekabooCLI",
                 .product(name: "PeekabooBridge", package: "PeekabooCore"),
+                .product(name: "PeekabooAutomationKit", package: "PeekabooAutomationKit"),
                 .product(name: "PeekabooAutomationKitTestSupport", package: "PeekabooAutomationKit"),
                 .product(name: "PeekabooFoundation", package: "PeekabooFoundation"),
                 .product(name: "PeekabooFoundationTestSupport", package: "PeekabooFoundation"),

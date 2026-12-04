@@ -363,6 +363,10 @@ open class ScriptedApplicationInventoryService:
         self.launchOptionsSupported
     }
 
+    open var supportsSafeBackgroundApplicationLaunchNoOp: Bool {
+        false
+    }
+
     open var supportsApplicationRelaunch: Bool {
         self.relaunchSupported
     }
