@@ -819,7 +819,8 @@ enum PeekabooBridgeDesktopObservationBinding {
     /// localize the stable browser name to "Chrome", so the accessible title is
     /// "{page} - Chrome - {profile}" while WindowServer still reports "{page}". The macOS
     /// application name stays "Google Chrome", which is why the plain application suffix misses
-    /// this form. The fixed marker " - Chrome - " and a non-empty opaque profile are removed
+    /// this form. British English resources use "{page} – {profile}" (U+2013) instead. The fixed
+    /// marker " - Chrome - ", or the last " – ", and a non-empty opaque profile are removed
     /// from the preserved title first. The recovered page must then agree with the other title
     /// exactly, or through that other title's application suffix and the middle-elision rule.
     private static func chromeLocalizedProfileTitlesAgree(
@@ -842,7 +843,7 @@ enum PeekabooBridgeDesktopObservationBinding {
         return false
     }
 
-    /// Document prefixes of one "{page} - Chrome - {profile}" title.
+    /// Document prefixes of one "{page} - Chrome - {profile}" or "{page} – {profile}" title.
     ///
     /// The profile is the non-empty text after a " - Chrome - " marker. A page title or a profile
     /// name may itself contain that marker, so every split is kept and the caller decides which
@@ -861,7 +862,28 @@ enum PeekabooBridgeDesktopObservationBinding {
             }
             searchRange = title.index(after: markerRange.lowerBound)..<title.endIndex
         }
+        if let document = Self.chromeEnDashProfileDocument(title) {
+            documents.append(document)
+        }
         return documents
+    }
+
+    /// Document prefix of one en-GB "{page} – {profile}" title, split at its last en dash.
+    ///
+    /// British English resources translate `IDS_ACCESSIBLE_WINDOW_TITLE_WITH_PROFILE_FORMAT` as
+    /// "{window title} – {profile}" (U+2013), and on macOS the window title is the bare page, so
+    /// Accessibility reports "{page} – {profile}" while WindowServer reports "{page}". Page titles
+    /// often contain en dashes themselves ("Article – Site"), so only the last " – " is the profile
+    /// separator. A profile name that itself contains " – " is therefore not recovered, and a title
+    /// such as "{page} – Chrome – {profile}" keeps "{page} – Chrome" as its document.
+    private static func chromeEnDashProfileDocument(_ title: String) -> String? {
+        guard let markerRange = title.range(of: " \u{2013} ", options: .backwards) else { return nil }
+        let document = String(title[..<markerRange.lowerBound])
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let profile = String(title[markerRange.upperBound...])
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !document.isEmpty, !profile.isEmpty else { return nil }
+        return document
     }
 
     /// The recovered page agrees with the other layer's title.
