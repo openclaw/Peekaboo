@@ -6,9 +6,9 @@ import TachikomaMCP
 /// Administers the opt-in timed desktop lock for this MCP server process.
 ///
 /// The tool takes neither the mutation gate nor the mutation barrier, whose own pending record would block the grant
-/// it requests. It exists only on a context carrying `MCPDesktopLockAuthority`.
+/// it requests. It acts only on a context carrying `MCPDesktopLockAuthority`; a catalog listing carries none.
 public struct DesktopLockTool: MCPTool, MCPToolArgumentSemanticValidating {
-    private let authority: MCPDesktopLockAuthority
+    private let authority: MCPDesktopLockAuthority?
 
     public let name = "desktop_lock"
 
@@ -62,6 +62,13 @@ public struct DesktopLockTool: MCPTool, MCPToolArgumentSemanticValidating {
         self.authority = authority
     }
 
+    /// The name and schema a catalog listing shows for a route that would offer the lock, with nothing to act on.
+    static let catalogListing = DesktopLockTool()
+
+    private init() {
+        self.authority = nil
+    }
+
     func validateArgumentSemantics(_ arguments: ToolArguments) throws {
         _ = try Request(arguments)
     }
@@ -74,16 +81,19 @@ public struct DesktopLockTool: MCPTool, MCPToolArgumentSemanticValidating {
         } catch {
             return ToolResponse.error(error.localizedDescription)
         }
+        guard let authority = self.authority else {
+            return ToolResponse.error("This desktop_lock catalog listing cannot be called.")
+        }
         do {
-            return try await self.perform(request)
+            return try await self.perform(request, with: authority)
         } catch let error as DesktopLockError {
             return Self.failure(error)
         }
     }
 
-    private func perform(_ request: Request) async throws -> ToolResponse {
-        let store = self.authority.store
-        let session = self.authority.session
+    private func perform(_ request: Request, with authority: MCPDesktopLockAuthority) async throws -> ToolResponse {
+        let store = authority.store
+        let session = authority.session
         switch request {
         case let .acquire(ttlSeconds, waitSeconds):
             switch try await store.acquireDesktopLock(

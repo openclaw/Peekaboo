@@ -30,14 +30,20 @@ public enum MCPToolCatalog {
         }
     }
 
+    /// `listingDesktopLock` adds an entry that cannot be called, for a listing on a route that would offer the lock to
+    /// a server. It passes the same authority and filter rules as every other tool.
     public static func tools(
         context: MCPToolContext,
         inputPolicy: UIInputPolicy,
         filters: ToolFilters = ToolFiltering.currentFilters(),
+        listingDesktopLock: Bool = false,
         log: ((String) -> Void)? = nil) -> [any MCPTool]
     {
-        self.filteredTools(
-            self.unfilteredTools(context: context),
+        let listing: [any MCPTool] = listingDesktopLock && context.desktopLock == nil
+            ? [DesktopLockTool.catalogListing]
+            : []
+        return self.filteredTools(
+            self.unfilteredTools(context: context) + listing,
             context: context,
             inputPolicy: inputPolicy,
             filters: filters,

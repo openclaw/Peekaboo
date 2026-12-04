@@ -35,6 +35,11 @@ final class InteractionMutationTracker {
         self.makeLocalSnapshotManager = makeLocalSnapshotManager
     }
 
+    /// Whether this process generation can be named as a lease owner.
+    var identifiesDesktopLockSession: Bool {
+        self.desktopLockSession != nil
+    }
+
     /// Authority over the lease in the same store, and for the same session, that these barriers check.
     var desktopLockAuthority: MCPDesktopLockAuthority? {
         self.desktopLockSession.map {

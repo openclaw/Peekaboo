@@ -134,6 +134,7 @@ If an `acquire` reply is lost, `status` from the same running server returns the
 
 The tool is listed only when the server's route enforces the lock: a local `peekaboo mcp` server, or a Bridge host that advertises the `desktopLockAdmission` capability.
 Older hosts and applications that embed `PeekabooMCPServer` without a mutation coordinator do not offer it.
+`peekaboo tools` and `peekaboo tools describe desktop_lock` list its schema on the same routes.
 `PEEKABOO_DISABLE_TOOLS=desktop_lock` or a tool allow list hides it like any other tool.
 
 The lock coordinates Peekaboo builds that support it under one macOS user account.
