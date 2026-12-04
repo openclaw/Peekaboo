@@ -513,9 +513,7 @@ extension MCPToolContext {
                 }
 
                 await self.releaseMutationLane(mutationLane)
-                return Self.mutationCompletionWarningResponse(
-                    response,
-                    toolName: tool.name)
+                return Self.mutationCompletionWarningResponse(response, toolName: tool.name)
             }
             await self.releaseMutationLane(mutationLane)
             return response
