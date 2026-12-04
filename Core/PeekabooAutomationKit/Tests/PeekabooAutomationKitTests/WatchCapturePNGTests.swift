@@ -116,7 +116,8 @@ struct WatchCapturePNGTests {
         #expect(straightAlpha.alphaInfo == .last)
         let straightFrame = WatchCaptureFrame(
             imageData: straightAlphaData,
-            metadata: CaptureMetadata(size: CGSize(width: 64, height: 64), mode: .screen))
+            metadata: CaptureMetadata(size: CGSize(width: 64, height: 64), mode: .screen),
+            transform: { $0 })
         let straightOutput = try self.save(straightFrame, image: straightAlpha, highlight: [topBox])
         let straightPixels = try Self.countRedPixels(
             in: straightOutput.data,
