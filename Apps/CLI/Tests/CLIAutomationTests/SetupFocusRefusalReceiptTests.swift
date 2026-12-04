@@ -319,21 +319,20 @@ struct SetupFocusRefusalReceiptTests {
                 + self.elementAutomation.uiAutomationOutcomeScript.callCount(for: .setValue)
         }
 
-        /// The latest snapshot holds only `B1`, so a command naming `B2` observes again.
+        /// The latest snapshot holds only `B1`, so a command naming `B2` or `B3` observes again.
         func publishSnapshotWithoutTheElement() async throws -> String {
             let snapshotID = try await self.snapshots.createSnapshot()
             try await self.snapshots.storeDetectionResult(
                 snapshotId: snapshotID,
                 result: Self.detection(snapshotID: snapshotID, elementIDs: ["B1"])
             )
-            self.automation.setWaitForElementResult(
-                WaitForElementResult(
-                    found: true,
-                    element: Self.detection(snapshotID: snapshotID, elementIDs: ["B2"]).elements.findById("B2"),
-                    waitTime: 0
-                ),
-                for: .elementId("B2")
-            )
+            let observed = Self.detection(snapshotID: snapshotID, elementIDs: ["B2", "B3"]).elements
+            for elementID in ["B2", "B3"] {
+                self.automation.setWaitForElementResult(
+                    WaitForElementResult(found: true, element: observed.findById(elementID), waitTime: 0),
+                    for: .elementId(elementID)
+                )
+            }
             return snapshotID
         }
 
@@ -491,8 +490,9 @@ extension SetupFocusRefusalReceiptTests {
         #expect(report.exitStatus == 1)
         #expect(report.mutationDispatched == false)
         #expect(report.retrySafe == true)
-        #expect(report.effect == "refused")
-        #expect(report.details == Self.lockCause)
+        // `capture live` is not an action command, so its envelope carries neither an effect nor a cause.
+        #expect(report.effect == (route == .action ? "refused" : nil))
+        #expect(report.details == (route == .action ? Self.lockCause : nil))
         #expect(fixture.screenCapture.captureVisualizerModes.isEmpty)
         #expect(!FileManager.default.fileExists(atPath: fixture.childMarker.path))
         #expect(fixture.snapshots.invalidationCutoffs.isEmpty)
