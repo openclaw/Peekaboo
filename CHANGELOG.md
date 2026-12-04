@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Refresh Swift package locks to Swift Crypto 5.2.0, SwiftNIO 2.105.3, Swift Configuration 1.5.2, Swift ASN.1 1.7.6 and EventSource 1.6.1, still keeping Swift Collections 1.6.0, Async Algorithms 1.1.5 and Sparkle 2.10.0 for runtime and release-tool compatibility, and align the AXorcist submodule with Commander 0.3.1.
+- Move CI and the verified qualification runtime to Node 26.14.0 LTS, update pnpm to 11.29.0 for its install and credential-handling security fixes, and update setup-node to v7.2.0.
+
 ## 4.9.10 - 2026-11-20
 
 **Highlights:** Start the MCP server's native tools inside embedded Bridges that offer no browser handoff, such as OpenClaw.app; move browser automation to the audited Chrome DevTools MCP 1.13.0, keeping its new tools unavailable and making full-page captures foreground-only; stop Tachikoma's realtime calculator from crashing on malformed input; and refresh the submodules, Swift package locks, Node 26.13.1 and pnpm 11.28.13.
