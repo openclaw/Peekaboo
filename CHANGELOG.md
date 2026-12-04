@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Update the audited Chrome DevTools MCP browser provider to 1.15.0 (Puppeteer 26.0.0, MCP SDK 2.4.0). Browser page actions now report console errors raised while they ran, and raw `take_screenshot` accepts `omitBackground` for transparent viewport captures. No new tools become available: Peekaboo verifies both of the provider's split dependency bundles, keeps one connection attempt by disabling its new transient retries, and leaves idle disconnect, network mocking and DevTools comment tools off.
+
 ## 4.9.10 - 2026-11-20
 
 **Highlights:** Start the MCP server's native tools inside embedded Bridges that offer no browser handoff, such as OpenClaw.app; move browser automation to the audited Chrome DevTools MCP 1.13.0, keeping its new tools unavailable and making full-page captures foreground-only; stop Tachikoma's realtime calculator from crashing on malformed input; and refresh the submodules, Swift package locks, Node 26.13.1 and pnpm 11.28.13.
