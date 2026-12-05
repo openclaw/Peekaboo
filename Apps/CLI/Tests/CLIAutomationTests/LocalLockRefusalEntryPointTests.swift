@@ -389,7 +389,7 @@ extension LocalLockRefusalEntryPointTests {
 
 extension LocalLockRefusalEntryPointTests {
     @Test(arguments: ["screen-recording", "accessibility"])
-    func `a Bridge permission prompt that opens in the caller is refused under another session's lock`(
+    func `a permission prompt that opens in the caller is refused under another session's lock`(
         kind: String
     ) async throws {
         let prompts = PromptRecorder()
@@ -398,7 +398,8 @@ extension LocalLockRefusalEntryPointTests {
         defer { fixture.remove() }
         try await fixture.holdLockAsAnotherSession()
 
-        let report = try await fixture.run(["permissions", "request", kind, "--json"], bridge: true)
+        // These two requests always run in a local runtime, even with a Bridge socket selected.
+        let report = try await fixture.run(["permissions", "request", kind, "--json"])
 
         // Like `capture live`, a permission request is not an action command, so its error carries no effect fields.
         #expect(report.exitStatus == 1)
@@ -409,12 +410,12 @@ extension LocalLockRefusalEntryPointTests {
     }
 
     @Test
-    func `a Bridge screen recording prompt runs when no session holds the lock`() async throws {
+    func `a screen recording prompt runs when no session holds the lock`() async throws {
         let prompts = PromptRecorder()
         let fixture = Fixture(permissions: prompts.service)
         defer { fixture.remove() }
 
-        let report = try await fixture.run(["permissions", "request", "screen-recording", "--json"], bridge: true)
+        let report = try await fixture.run(["permissions", "request", "screen-recording", "--json"])
 
         #expect(report.exitStatus == 0, Comment(rawValue: report.message ?? ""))
         #expect(prompts.screenRecordingRequests == 1)

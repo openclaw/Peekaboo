@@ -93,10 +93,11 @@ enum CommanderCLIBinder {
             }
             options.explicitSnapshotID = snapshotID
         }
-        options.requiresCallerDesktopMutationBarrier = Self.requiresCallerDesktopMutationBarrier(
-            commandType,
-            values: commandValues
-        )
+        let clipboardMayMutate = Self.clipboardMayMutate(commandType)
+        options.requiresCallerDesktopMutationBarrier = commandType == SwitchSubcommand.self ||
+            commandType == MoveWindowSubcommand.self ||
+            commandType == CaptureActionCommand.self ||
+            clipboardMayMutate
         options.requiresExactWindowTargetedClicks = Self.requiresExactWindowTargetedClicks(
             commandType,
             parsedValues: parsedValues
@@ -506,21 +507,6 @@ enum CommanderCLIBinder {
         _ commandType: (any ParsableCommand.Type)?
     ) -> Bool {
         commandType == PermissionsCommand.RequestSubcommand.self
-    }
-
-    /// Commands that take the client's own barrier even with a Bridge host selected. Accessibility and Screen
-    /// Recording prompts open in this process; Event Synthesizing is requested from the selected host.
-    private static func requiresCallerDesktopMutationBarrier(
-        _ commandType: (any ParsableCommand.Type)?,
-        values: CommanderBindableValues
-    ) -> Bool {
-        if self.isInteractivePermissionRequest(commandType) {
-            return ["accessibility", "screen-recording"].contains(values.positionalValue(at: 0) ?? "")
-        }
-        return commandType == SwitchSubcommand.self ||
-            commandType == MoveWindowSubcommand.self ||
-            commandType == CaptureActionCommand.self ||
-            self.clipboardMayMutate(commandType)
     }
 
     private static func clipboardMayMutate(_ commandType: (any ParsableCommand.Type)?) -> Bool {
