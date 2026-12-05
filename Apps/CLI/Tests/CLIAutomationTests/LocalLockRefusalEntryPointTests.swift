@@ -561,7 +561,9 @@ extension LocalLockRefusalEntryPointTests {
             // The first byte means the read has returned and its output is being written.
             var first: UInt8 = 0
             while read(descriptor, &first, 1) != 1 {
-                if commandReturned.withLock({ $0 }) { return nil }
+                if commandReturned.withLock({ $0 }) {
+                    return nil
+                }
                 usleep(10000)
             }
             let held = (try? FileManager.default.contentsOfDirectory(atPath: reservations).count) ?? 0
