@@ -464,6 +464,153 @@ struct WindowStateMutationPolicyTests {
     }
 
     @Test
+    @MainActor
+    func `confirmed exact close uses restored identity and skips foreground fallback`() async throws {
+        let minimized = self.identity.withMinimizedState(true)
+        let restored = self.identity.withMinimizedState(false)
+        var events: [String] = []
+        var sequence = DesktopActionSequenceAccumulator()
+
+        let outcome = try await WindowManagementService.closeAfterPreparingForegroundIdentity(
+            expectedIdentity: minimized,
+            restoreMinimized: {
+                events.append("restore")
+                ForegroundCloseRecoveryAccounting.recordAcceptedDispatch(in: &sequence)
+                return restored
+            },
+            attemptExactClose: { identity in
+                events.append("exact close")
+                #expect(identity == restored)
+                return PinnedWindowCloseAttemptResult(dispatchCount: 1, disappeared: true)
+            },
+            recordExactClose: { outcome in
+                sequence.record(.outcome(outcome))
+                return sequence
+            },
+            foregroundFallback: { _ in
+                Issue.record("A confirmed exact close must not reach the foreground fallback")
+                return .confirmedNoChange()
+            })
+
+        #expect(events == ["restore", "exact close"])
+        #expect(outcome.state == .confirmedChange)
+        #expect(outcome.dispatchState.unitCount == DesktopActionOutcome.DispatchUnitCount(2))
+        #expect(outcome.delivery == .init(mechanism: .composite, mode: .background))
+    }
+
+    @Test
+    @MainActor
+    func `unconfirmed exact close records dispatch before foreground fallback`() async throws {
+        let restored = self.identity.withMinimizedState(false)
+        var events: [String] = []
+        var sequence = DesktopActionSequenceAccumulator()
+
+        let outcome = try await WindowManagementService.closeAfterPreparingForegroundIdentity(
+            expectedIdentity: self.identity.withMinimizedState(true),
+            restoreMinimized: {
+                events.append("restore")
+                ForegroundCloseRecoveryAccounting.recordAcceptedDispatch(in: &sequence)
+                return restored
+            },
+            attemptExactClose: { _ in
+                events.append("exact close")
+                return PinnedWindowCloseAttemptResult(dispatchCount: 1, disappeared: false)
+            },
+            recordExactClose: { outcome in
+                #expect(outcome.state == .suspectedNoop)
+                sequence.record(.outcome(outcome))
+                return sequence
+            },
+            foregroundFallback: { identity in
+                events.append("fallback")
+                #expect(identity == restored)
+                #expect(sequence.mutationDisposition == .definite(unitCount: DesktopActionOutcome.DispatchUnitCount(2)))
+                return .confirmedNoChange()
+            })
+
+        #expect(events == ["restore", "exact close", "fallback"])
+        #expect(outcome == .confirmedNoChange())
+    }
+
+    @Test
+    @MainActor
+    func `undispatched exact close proceeds to foreground fallback`() async throws {
+        let restored = self.identity.withMinimizedState(false)
+        var events: [String] = []
+
+        _ = try await WindowManagementService.closeAfterPreparingForegroundIdentity(
+            expectedIdentity: self.identity.withMinimizedState(true),
+            restoreMinimized: {
+                events.append("restore")
+                return restored
+            },
+            attemptExactClose: { _ in
+                events.append("exact close")
+                return PinnedWindowCloseAttemptResult(dispatchCount: 0, disappeared: false)
+            },
+            recordExactClose: { _ in
+                Issue.record("An undispatched exact close must not add a sequence step")
+                return DesktopActionSequenceAccumulator()
+            },
+            foregroundFallback: { _ in
+                events.append("fallback")
+                return .confirmedNoChange()
+            })
+
+        #expect(events == ["restore", "exact close", "fallback"])
+    }
+
+    @Test
+    @MainActor
+    func `non-minimized foreground fallback skips restore and further exact close`() async throws {
+        let unminimized = self.identity.withMinimizedState(false)
+        var fallbackIdentity: WindowMutationIdentity?
+
+        _ = try await WindowManagementService.closeAfterPreparingForegroundIdentity(
+            expectedIdentity: unminimized,
+            restoreMinimized: {
+                Issue.record("A non-minimized window must not be restored")
+                return unminimized
+            },
+            attemptExactClose: { _ in
+                Issue.record("The initial background attempt already ran for the non-minimized window")
+                return PinnedWindowCloseAttemptResult(dispatchCount: 0, disappeared: false)
+            },
+            recordExactClose: { _ in
+                Issue.record("There must be no post-restore close to record")
+                return DesktopActionSequenceAccumulator()
+            },
+            foregroundFallback: { identity in
+                fallbackIdentity = identity
+                return .confirmedNoChange()
+            })
+
+        #expect(fallbackIdentity == unminimized)
+    }
+
+    @Test
+    @MainActor
+    func `failed restore skips exact close and foreground fallback`() async {
+        await #expect(throws: ForegroundCloseTestError.restore) {
+            _ = try await WindowManagementService.closeAfterPreparingForegroundIdentity(
+                expectedIdentity: self.identity.withMinimizedState(true),
+                restoreMinimized: { throw ForegroundCloseTestError.restore },
+                attemptExactClose: { _ in
+                    Issue.record("A failed restore must not attempt exact close")
+                    return PinnedWindowCloseAttemptResult(dispatchCount: 0, disappeared: false)
+                },
+                recordExactClose: { _ in
+                    Issue.record("There must be no exact close to record after a failed restore")
+                    return DesktopActionSequenceAccumulator()
+                },
+                foregroundFallback: { _ in
+                    Issue.record("A failed restore must not reach foreground fallback")
+                    return .confirmedNoChange()
+                })
+        }
+    }
+
+    @Test
     func `foreground close rejects same-process sibling key window`() {
         let readiness = pinnedForegroundCloseReadiness(
             focusSucceeded: true,
@@ -1128,6 +1275,7 @@ struct WindowStateMutationPolicyTests {
 }
 
 private enum ForegroundCloseTestError: Error {
+    case restore
     case focus
     case hotkey
     case sheet
