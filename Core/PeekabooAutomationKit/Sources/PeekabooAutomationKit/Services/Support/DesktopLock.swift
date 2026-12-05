@@ -149,8 +149,16 @@ extension DesktopLockError {
             route: route,
             reason: .targetUnavailable,
             message: "The desktop lock refused this change before dispatch. \(self.localizedDescription)",
-            hint: "Keep observing, and retry once desktop_lock status reports that the desktop is free.",
+            hint: self.refusalHint,
             causeDescription: "\(Self.mutationRefusalCode):\(self.lockStateName)")
+    }
+
+    private var refusalHint: String {
+        // A changed lease refuses only the session that now holds it, so there is nothing to wait for.
+        if case .leaseChanged = self {
+            return "This session holds the desktop lock now. Send the call again."
+        }
+        return "Keep observing, and retry once desktop_lock status reports that the desktop is free."
     }
 
     /// The lease state named by a refusal's cause, or `nil` for any other failure.
