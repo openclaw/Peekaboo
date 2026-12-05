@@ -147,7 +147,8 @@ Through such a host, taking the browser connection every session of the host sha
 Recovering the reply to a handoff that already started is not.
 Ending a scoped browser session, opening one without a handoff, and the host's own cleanup are not.
 A Bridge host without that capability checks nothing, so through it only calls that check the lock in the client are refused: MCP servers, `peekaboo agent`, `peekaboo browser` except `browser disconnect`, `space switch`, `space move-window`, `clipboard set`, `clipboard clear`, `clipboard restore`, a `paste` that writes a temporary clipboard, `capture action`, `dialog file`, and `permissions request accessibility` or `screen-recording`, whose prompts open in the client.
-An MCP or `agent` observation with `web_focus` through such a host keeps every session from being granted the lock until the host replies.
+An MCP or `agent` observation with `web_focus` through such a host keeps every session from being granted the lock until the host replies or the client stops waiting.
+After a client timeout or disconnect, a host that is still focusing can therefore finish under a lock granted meanwhile.
 Other standalone commands change the desktop through such a host during a live lock: `click`, `type`, `press`, `paste` of the current clipboard or of plain text to a background target, `scroll`, `drag`, `move`, `set-value`, `select-text`, `action`, `app launch --foreground`, `app relaunch|quit|hide|unhide|switch|focus`, `window focus|close|minimize|restore|maximize|move|resize|set-bounds`, `menu click`, `menu list --foreground`, `menubar click`, `dialog click|dismiss|input`, `dock launch|right-click|hide|show`, `capture live` with window focus, `see --web-focus`, `see --menubar`, and `permissions request event-synthesizing`.
 The `agent` tool inside the owning server acts under its owner's lock and cannot administer it.
 
