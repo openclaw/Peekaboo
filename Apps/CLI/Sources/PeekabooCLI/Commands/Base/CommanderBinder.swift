@@ -97,7 +97,8 @@ enum CommanderCLIBinder {
         options.requiresCallerDesktopMutationBarrier = commandType == SwitchSubcommand.self ||
             commandType == MoveWindowSubcommand.self ||
             commandType == CaptureActionCommand.self ||
-            clipboardMayMutate
+            clipboardMayMutate ||
+            Self.opensPermissionPromptInCaller(commandType, values: commandValues)
         options.requiresExactWindowTargetedClicks = Self.requiresExactWindowTargetedClicks(
             commandType,
             parsedValues: parsedValues
@@ -507,6 +508,19 @@ enum CommanderCLIBinder {
         _ commandType: (any ParsableCommand.Type)?
     ) -> Bool {
         commandType == PermissionsCommand.RequestSubcommand.self
+    }
+
+    /// Accessibility and Screen Recording prompts open in this process even with a Bridge host selected, so only a
+    /// caller barrier checks the desktop lock for them. Event Synthesizing is requested from the selected host.
+    private static func opensPermissionPromptInCaller(
+        _ commandType: (any ParsableCommand.Type)?,
+        values: CommanderBindableValues
+    ) -> Bool {
+        guard self.isInteractivePermissionRequest(commandType) else { return false }
+        switch values.positionalValue(at: 0) {
+        case "accessibility", "screen-recording": return true
+        default: return false
+        }
     }
 
     private static func clipboardMayMutate(_ commandType: (any ParsableCommand.Type)?) -> Bool {
