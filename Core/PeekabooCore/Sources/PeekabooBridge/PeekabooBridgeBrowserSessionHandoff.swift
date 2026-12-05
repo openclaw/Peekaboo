@@ -460,34 +460,6 @@ final class PeekabooBridgeBrowserHandoffGrantRegistry {
         self.grants[requestID] = grant
     }
 
-    func bootstrap(
-        request: PeekabooBridgeBrowserSessionBootstrapRequest,
-        authority: PeekabooBridgeOperationReceiptAuthority,
-        caller: PeekabooBridgeBrowserSessionCaller,
-        admittingTransfer: PeekabooBridgeBrowserTransferAdmission? = nil) async throws
-        -> PeekabooBridgeBrowserSessionBootstrapResponse
-    {
-        func attempt() async throws -> PeekabooBridgeBrowserSessionBootstrapResponse {
-            try await self.claimOrJoinBootstrap(
-                request: request,
-                authority: authority,
-                caller: caller,
-                admittingTransfer: admittingTransfer)
-        }
-        do {
-            return try await attempt()
-        } catch let unstarted as UnstartedTransfer {
-            // The request that started this claim left, or was refused, before anything moved. A retry that joined
-            // it makes the claim itself, under its own checks.
-            guard unstarted.joined else { throw unstarted.cause }
-            do {
-                return try await attempt()
-            } catch let again as UnstartedTransfer {
-                throw again.cause
-            }
-        }
-    }
-
     private func claimOrJoinBootstrap(
         request: PeekabooBridgeBrowserSessionBootstrapRequest,
         authority: PeekabooBridgeOperationReceiptAuthority,
@@ -1112,6 +1084,35 @@ final class PeekabooBridgeBrowserHandoffGrantRegistry {
 
 /// A transfer that has not reached its provider has moved nothing, whatever ended it.
 extension PeekabooBridgeBrowserHandoffGrantRegistry {
+    /// Returns the session for a claim, starting its transfer or joining the one in flight.
+    func bootstrap(
+        request: PeekabooBridgeBrowserSessionBootstrapRequest,
+        authority: PeekabooBridgeOperationReceiptAuthority,
+        caller: PeekabooBridgeBrowserSessionCaller,
+        admittingTransfer: PeekabooBridgeBrowserTransferAdmission? = nil) async throws
+        -> PeekabooBridgeBrowserSessionBootstrapResponse
+    {
+        func attempt() async throws -> PeekabooBridgeBrowserSessionBootstrapResponse {
+            try await self.claimOrJoinBootstrap(
+                request: request,
+                authority: authority,
+                caller: caller,
+                admittingTransfer: admittingTransfer)
+        }
+        do {
+            return try await attempt()
+        } catch let unstarted as UnstartedTransfer {
+            // The request that started this claim left, or was refused, before anything moved. A retry that joined
+            // it makes the claim itself, under its own checks.
+            guard unstarted.joined else { throw unstarted.cause }
+            do {
+                return try await attempt()
+            } catch let again as UnstartedTransfer {
+                throw again.cause
+            }
+        }
+    }
+
     /// What a new claim's worker needs before it may enter the provider.
     private struct TransferStart {
         let grantID: UUID
