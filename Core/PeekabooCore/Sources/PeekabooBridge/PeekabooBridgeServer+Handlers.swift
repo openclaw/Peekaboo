@@ -66,7 +66,7 @@ extension PeekabooBridgeServer {
                 throw Self.invalidRequest(for: request)
             }
             try PeekabooBridgeRequestContext.checkRequestIsActive()
-            let admitTransfer = await self.browserTransferAdmission(for: payload, peer: peer)
+            let admitTransfer = self.browserTransferAdmission(for: payload, peer: peer)
             return try await .init(response: .browserSessionBootstrap(
                 self.browserHandoffGrantRegistry.bootstrap(
                     request: payload,

@@ -190,12 +190,13 @@ A host that coordinates the default per-user directory advertises the `desktopLo
 Neither changes desktop state: the host refuses it past another session's lock and holds back a grant until the connection has been taken.
 It does so with a lock reservation rather than a pending mutation, so no session's snapshots are hidden or invalidated.
 Only a new transfer is checked: the authenticated retry of a claim gets a completed handoff back, or joins one still in flight, even under another session's lock.
+The host reads the lock for a handoff where its new transfer starts, so such a retry does not wait for the lock files.
 A transfer holds back that grant until it settles, even if its reply has already timed out or been cancelled.
 Neither starts once its caller has disconnected, and a handoff that never reached its provider keeps its claim available for a retry.
 An empty bootstrap and scoped browser session cleanup are not checked.
 The host owns no lock itself.
 It identifies each caller by the process generation in the connection's kernel audit token, never by request fields, and refuses a peer without one while any lock is live.
-It observes the lock when the request arrives, before any lane wait, and rechecks it in the same step that records the mutation.
+For a desktop change or a disconnect it observes the lock when the request arrives, before any lane wait, and rechecks it in the same step that records the mutation or reservation.
 A refusal is a pre-dispatch `target_unavailable` outcome whose cause is `DESKTOP_LOCK_REFUSAL:<state>`; it adds no wire enum value or operation.
 
 Releasing, revoking, or disconnecting a held pointer that the host records for the same authenticated peer stays admitted after another session's grant, so a mouse button is not left down.

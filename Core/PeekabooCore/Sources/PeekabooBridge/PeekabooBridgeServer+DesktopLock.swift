@@ -69,22 +69,22 @@ extension PeekabooBridgeServer {
         return try await operation()
     }
 
-    /// What a browser handoff's new transfer needs from the desktop lock. The lock is observed now, as the request
-    /// arrives, but only a transfer the registry starts is held to it: retrieving or joining an earlier claim moves
-    /// nothing. Returns `nil` for a bootstrap without a handoff, which takes no connection.
+    /// What a browser handoff's new transfer needs from the desktop lock. Only a transfer the registry starts is held
+    /// to it, and the lock is read there: retrieving or joining an earlier claim moves nothing, so it never waits for
+    /// the coordination files. Returns `nil` for a bootstrap without a handoff, which takes no connection.
     func browserTransferAdmission(
         for request: PeekabooBridgeBrowserSessionBootstrapRequest,
-        peer: PeekabooBridgePeer?) async -> PeekabooBridgeBrowserTransferAdmission?
+        peer: PeekabooBridgePeer?) -> PeekabooBridgeBrowserTransferAdmission?
     {
         guard request.receiptBundle != nil, let store = self.desktopMutationWatermarkStore else { return nil }
         let session = self.desktopLockSession(for: peer)
-        let observed: Result<DesktopLockAdmission, any Error>
-        do {
-            observed = try await .success(store.desktopLockAdmission(session: session))
-        } catch {
-            observed = .failure(error)
-        }
         return {
+            let observed: Result<DesktopLockAdmission, any Error>
+            do {
+                observed = try await .success(store.desktopLockAdmission(session: session))
+            } catch {
+                observed = .failure(error)
+            }
             let reservation = try await Self.reserveDesktopLock(observed, in: store)
             return { store.endDesktopLockDispatchHold(reservation) }
         }
