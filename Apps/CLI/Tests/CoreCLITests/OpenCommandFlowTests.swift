@@ -213,6 +213,111 @@ struct AppCommandLaunchFlowTests {
     }
 
     @Test
+    func `Switch verify accepts the process that was activated`() async throws {
+        let application = ServiceApplicationInfo(
+            processIdentifier: 88,
+            processStartIdentity: 8001,
+            bundleIdentifier: "com.example.notes",
+            name: "Notes"
+        )
+        let applicationService = RecordingApplicationService(applications: [application])
+        var command = AppCommand.SwitchSubcommand()
+        command.to = "com.example.notes"
+        command.foreground = true
+        command.verify = true
+
+        try await command.run(using: self.makeRuntime(applicationService: applicationService))
+
+        #expect(applicationService.activateCalls == ["PID:88"])
+        #expect(applicationService.frontmostCallCount > 0)
+    }
+
+    @Test
+    func `Switch verify rejects a different process with the same display name`() async throws {
+        let impostor = ServiceApplicationInfo(
+            processIdentifier: 77,
+            processStartIdentity: 7001,
+            bundleIdentifier: "com.example.notes.helper",
+            name: "Notes"
+        )
+        let target = ServiceApplicationInfo(
+            processIdentifier: 88,
+            processStartIdentity: 8001,
+            bundleIdentifier: "com.example.notes",
+            name: "Notes"
+        )
+        let applicationService = RecordingApplicationService(applications: [impostor, target])
+        var command = AppCommand.SwitchSubcommand()
+        command.to = "com.example.notes"
+        command.foreground = true
+        command.verify = true
+
+        await #expect(throws: ExitCode.self) {
+            try await command.run(using: self.makeRuntime(applicationService: applicationService))
+        }
+
+        #expect(applicationService.activateCalls == ["PID:88"])
+        #expect(applicationService.frontmostCallCount > 0)
+    }
+
+    @Test
+    func `Switch verify rejects another process of the same bundle`() async throws {
+        let impostor = ServiceApplicationInfo(
+            processIdentifier: 77,
+            processStartIdentity: 7001,
+            bundleIdentifier: "com.example.notes",
+            name: "Notes"
+        )
+        let target = ServiceApplicationInfo(
+            processIdentifier: 88,
+            processStartIdentity: 8001,
+            bundleIdentifier: "com.example.notes",
+            name: "Notes"
+        )
+        let applicationService = RecordingApplicationService(applications: [impostor, target])
+        var command = AppCommand.SwitchSubcommand()
+        command.to = "PID:88"
+        command.foreground = true
+        command.verify = true
+
+        await #expect(throws: ExitCode.self) {
+            try await command.run(using: self.makeRuntime(applicationService: applicationService))
+        }
+
+        #expect(applicationService.activateCalls == ["PID:88"])
+        #expect(applicationService.frontmostCallCount > 0)
+    }
+
+    @Test
+    func `Switch verify rejects a reused process id`() async throws {
+        let target = ServiceApplicationInfo(
+            processIdentifier: 88,
+            processStartIdentity: 8001,
+            bundleIdentifier: "com.example.notes",
+            name: "Notes"
+        )
+        let reused = ServiceApplicationInfo(
+            processIdentifier: 88,
+            processStartIdentity: 7001,
+            bundleIdentifier: "com.example.notes",
+            name: "Notes"
+        )
+        let applicationService = RecordingApplicationService(applications: [target])
+        applicationService.frontmostApplication = reused
+        var command = AppCommand.SwitchSubcommand()
+        command.to = "com.example.notes"
+        command.foreground = true
+        command.verify = true
+
+        await #expect(throws: ExitCode.self) {
+            try await command.run(using: self.makeRuntime(applicationService: applicationService))
+        }
+
+        #expect(applicationService.activateCalls == ["PID:88"])
+        #expect(applicationService.frontmostCallCount > 0)
+    }
+
+    @Test
     func `Switch refuses without foreground consent before application lookup`() async {
         let applicationService = self.makeLaunchService(
             name: "Finder",
@@ -937,6 +1042,7 @@ ApplicationMutationInventoryProviding {
 
     private let applications: [ServiceApplicationInfo]
     private let launchResponse: ServiceApplicationInfo?
+    var frontmostApplication: ServiceApplicationInfo?
     private var runningPIDs: Set<Int32>
     private(set) var activateCalls: [String] = []
     private(set) var activationRequests: [ApplicationActivationRequest] = []
@@ -1011,6 +1117,9 @@ ApplicationMutationInventoryProviding {
 
     func getFrontmostApplication() async throws -> ServiceApplicationInfo {
         self.frontmostCallCount += 1
+        if let frontmostApplication {
+            return frontmostApplication
+        }
         guard let first = applications.first else {
             throw PeekabooError.appNotFound("frontmost")
         }
