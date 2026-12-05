@@ -195,7 +195,11 @@ extension DesktopMutationWatermarkStore {
         return try await self.withDesktopLockFileLock {
             var (record, lease) = try self.ownedDesktopLockUnlocked(session: session, token: token)
             let ttl = Duration.seconds(ttlSeconds)
-            record.expiresAtNanoseconds = try self.desktopLockInstant().nanoseconds + Self.nanoseconds(ttl)
+            // The reading that sets the new expiry must itself fall within the old one: a host that slept since the
+            // ownership check may have outlived the lease.
+            let instant = try self.desktopLockInstant()
+            guard instant.nanoseconds < record.expiresAtNanoseconds else { throw DesktopLockError.notOwner }
+            record.expiresAtNanoseconds = instant.nanoseconds + Self.nanoseconds(ttl)
             try Task.checkCancellation()
             try self.writeDesktopLockRecordUnlocked(record)
             return DesktopLockGrant(token: token, generation: lease.generation, remaining: ttl)
