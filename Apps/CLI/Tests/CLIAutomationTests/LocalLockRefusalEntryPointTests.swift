@@ -1,4 +1,5 @@
 import Commander
+import Darwin
 import Foundation
 import PeekabooAutomationKitTestSupport
 import PeekabooBridge
@@ -537,6 +538,34 @@ extension LocalLockRefusalEntryPointTests {
         #expect(duringRead?.pending == 0)
         #expect(fixture.reservationCount() == 0)
         try await fixture.holdLockAsAnotherSession()
+    }
+
+    @Test(.timeLimit(.minutes(1)))
+    func `a prompting clipboard read releases its reservation before its output is written`() async throws {
+        let fixture = Fixture()
+        defer { fixture.remove() }
+        fixture.clipboard.readAccess = ClipboardReadAccessStatus(policy: .ask)
+        let pipe = fixture.root.appendingPathComponent("stalled-output").path
+        try #require(mkfifo(pipe, S_IRUSR | S_IWUSR) == 0)
+        let reservations = fixture.coordinationDirectory.appendingPathComponent("desktop-lock-reservations").path
+        // Writing to the pipe stalls until this reader opens it, long after the read has returned.
+        let consumer = Task.detached { () -> (reservations: Int, output: Data) in
+            try await Task.sleep(for: .seconds(1))
+            let held = (try? FileManager.default.contentsOfDirectory(atPath: reservations).count) ?? 0
+            // Opening without blocking cannot hang if no writer ever came.
+            let descriptor = open(pipe, O_RDONLY | O_NONBLOCK)
+            try #require(descriptor >= 0)
+            try #require(fcntl(descriptor, F_SETFL, 0) == 0)
+            let handle = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
+            return try (held, handle.readToEnd() ?? Data())
+        }
+
+        let report = try await fixture.run(["clipboard", "get", "--allow-prompt", "--output", pipe, "--json"])
+        let consumed = try await consumer.value
+
+        #expect(report.exitStatus == 0, Comment(rawValue: report.message ?? ""))
+        #expect(consumed.output == Fixture.priorClipboard)
+        #expect(consumed.reservations == 0)
     }
 }
 
