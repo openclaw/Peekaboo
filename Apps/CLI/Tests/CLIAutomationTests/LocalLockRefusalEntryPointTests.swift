@@ -164,11 +164,19 @@ struct LocalLockRefusalEntryPointTests {
         let automation: StubAutomationService
         let dialogs: StubDialogService
         let clipboard: StubClipboardService
+        let applications: any ApplicationServiceProtocol
+        let permissions: PermissionsService
         let localSnapshots = StubSnapshotManager()
 
         static let priorClipboard = Data("prior".utf8)
 
-        init(automation: StubAutomationService = StubAutomationService()) {
+        init(
+            automation: StubAutomationService = StubAutomationService(),
+            applications: any ApplicationServiceProtocol = StubApplicationService(applications: []),
+            permissions: PermissionsService = PermissionsService()
+        ) {
+            self.applications = applications
+            self.permissions = permissions
             self.root = FileManager.default.temporaryDirectory
                 .appendingPathComponent("peekaboo-lock-entry-\(UUID().uuidString)", isDirectory: true)
             self.coordinationDirectory = self.root.appendingPathComponent("coordination", isDirectory: true)
@@ -198,9 +206,11 @@ struct LocalLockRefusalEntryPointTests {
             let services = InputExecutionHostServices(
                 host: bridge ? .remote : .local,
                 base: TestServicesFactory.makePeekabooServices(
+                    applications: self.applications,
                     dialogs: self.dialogs,
                     clipboard: self.clipboard,
-                    automation: self.automation
+                    automation: self.automation,
+                    permissions: self.permissions
                 )
             )
             let socketPath = bridge ? self.root.appendingPathComponent("absent.sock").path : nil
@@ -367,6 +377,88 @@ extension LocalLockRefusalEntryPointTests {
     }
 }
 
+extension LocalLockRefusalEntryPointTests {
+    @Test(arguments: ["screen-recording", "accessibility"])
+    func `a Bridge permission prompt that opens in the caller is refused under another session's lock`(
+        kind: String
+    ) async throws {
+        let prompts = PromptRecorder()
+        // The accessibility stub reports an existing grant, so neither kind can reach a real system prompt.
+        let fixture = Fixture(permissions: prompts.service)
+        defer { fixture.remove() }
+        try await fixture.holdLockAsAnotherSession()
+
+        let report = try await fixture.run(["permissions", "request", kind, "--json"], bridge: true)
+
+        Self.expectLockRefusal(report)
+        #expect(prompts.screenRecordingRequests == 0)
+        #expect(try fixture.pendingMutationCount() == 0)
+    }
+
+    @Test
+    func `a Bridge screen recording prompt runs when no session holds the lock`() async throws {
+        let prompts = PromptRecorder()
+        let fixture = Fixture(permissions: prompts.service)
+        defer { fixture.remove() }
+
+        let report = try await fixture.run(["permissions", "request", "screen-recording", "--json"], bridge: true)
+
+        #expect(report.exitStatus == 0, Comment(rawValue: report.message ?? ""))
+        #expect(prompts.screenRecordingRequests == 1)
+        #expect(try fixture.pendingMutationCount() == 0)
+    }
+
+    @Test
+    func `a Bridge event synthesizing request takes no caller barrier`() async throws {
+        let prompts = PromptRecorder()
+        let fixture = Fixture(permissions: prompts.service)
+        defer { fixture.remove() }
+        try await fixture.holdLockAsAnotherSession()
+
+        // A selected Bridge host performs this request and checks the lock itself.
+        let report = try await fixture.run(["permissions", "request", "event-synthesizing", "--json"], bridge: true)
+
+        #expect(report.exitStatus == 0, Comment(rawValue: report.message ?? ""))
+        #expect(prompts.postEventRequests == 1)
+    }
+
+    @Test
+    func `a local running application check stays available under another session's lock`() async throws {
+        let applications = LaunchCheckApplicationService(guaranteesNoOp: true)
+        let fixture = Fixture(applications: applications)
+        defer { fixture.remove() }
+        try await fixture.holdLockAsAnotherSession()
+
+        let report = try await fixture.run(["app", "launch", "TextEdit", "--no-remote", "--json"])
+
+        #expect(report.exitStatus == 0, Comment(rawValue: report.message ?? ""))
+        #expect(applications.launchCalls == ["TextEdit"])
+        #expect(try fixture.pendingMutationCount() == 0)
+    }
+
+    enum LaunchThatCanAct: CaseIterable, Sendable {
+        case foreground, serviceWithoutTheGuarantee
+    }
+
+    @Test(arguments: LaunchThatCanAct.allCases)
+    func `a local launch that can act is still refused under another session's lock`(
+        launch: LaunchThatCanAct
+    ) async throws {
+        let applications = LaunchCheckApplicationService(guaranteesNoOp: launch == .foreground)
+        let fixture = Fixture(applications: applications)
+        defer { fixture.remove() }
+        try await fixture.holdLockAsAnotherSession()
+
+        let report = try await fixture.run(
+            ["app", "launch", "TextEdit", "--no-remote", "--json"] + (launch == .foreground ? ["--foreground"] : [])
+        )
+
+        Self.expectLockRefusal(report)
+        #expect(applications.launchCalls.isEmpty)
+        #expect(try fixture.pendingMutationCount() == 0)
+    }
+}
+
 @MainActor
 private final class HotkeyObservingAutomationService: StubAutomationService {
     /// Another session that asks for the lock while the paste keystroke is in flight.
@@ -381,5 +473,45 @@ private final class HotkeyObservingAutomationService: StubAutomationService {
             )
         }
         try await super.hotkey(keys: keys, holdDuration: holdDuration)
+    }
+}
+
+/// Records permission prompts instead of opening them.
+@MainActor
+private final class PromptRecorder {
+    private(set) var screenRecordingRequests = 0
+    private(set) var postEventRequests = 0
+
+    lazy var service = PermissionsService(dependencies: .init(
+        screenRecordingPreflight: { false },
+        screenRecordingRequest: { [unowned self] in
+            self.screenRecordingRequests += 1
+            return true
+        },
+        screenRecordingEvaluator: ScreenRecordingPermissionChecker(),
+        postEventPreflight: { false },
+        postEventRequest: { [unowned self] in
+            self.postEventRequests += 1
+            return true
+        }
+    ))
+}
+
+@MainActor
+private final class LaunchCheckApplicationService: StubApplicationService {
+    private let guaranteesNoOp: Bool
+
+    init(guaranteesNoOp: Bool) {
+        self.guaranteesNoOp = guaranteesNoOp
+        super.init(applications: [ServiceApplicationInfo(
+            processIdentifier: 89,
+            processStartIdentity: 89,
+            bundleIdentifier: "com.apple.TextEdit",
+            name: "TextEdit"
+        )])
+    }
+
+    override var supportsSafeBackgroundApplicationLaunchNoOp: Bool {
+        self.guaranteesNoOp
     }
 }
