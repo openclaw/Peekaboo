@@ -1103,6 +1103,11 @@ extension PeekabooBridgeBrowserHandoffGrantRegistry {
               case let .inFlight(current, _) = grant.state,
               current == start.claim
         else { return }
+        // An empty bootstrap has nothing for a retry to recover, and would hold a registry slot until it expired.
+        guard grant.receiptBundleSHA256 != nil else {
+            self.grants.removeValue(forKey: start.grantID)
+            return
+        }
         grant.state = .pending
         self.grants[start.grantID] = grant
     }
