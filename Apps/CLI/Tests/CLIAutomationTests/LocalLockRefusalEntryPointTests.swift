@@ -521,8 +521,7 @@ extension LocalLockRefusalEntryPointTests {
 
     @Test
     func `a clipboard read that may be waiting on its alert holds back a grant without a pending change`()
-        async throws
-    {
+        async throws {
         let fixture = Fixture()
         defer { fixture.remove() }
         fixture.clipboard.readAccess = ClipboardReadAccessStatus(policy: .ask)
