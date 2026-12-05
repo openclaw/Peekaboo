@@ -74,6 +74,17 @@ extension ClipboardCommand {
             self.runtime = runtime
             self.logger.setJsonOutputMode(self.jsonOutput)
 
+            let promptHold = try await clipboardPromptHold(
+                allowPrompt: self.allowPrompt,
+                clipboard: self.services.clipboard,
+                tracker: runtime.interactionMutationTracker
+            )
+            defer {
+                if let promptHold {
+                    runtime.interactionMutationTracker.endDesktopLockDispatchHold(promptHold)
+                }
+            }
+
             do {
                 let preferType = self.prefer.flatMap { UTType($0) }
                 guard let result = try readClipboard(
@@ -268,6 +279,17 @@ extension ClipboardCommand {
             self.runtime = runtime
             self.logger.setJsonOutputMode(self.jsonOutput)
 
+            let promptHold = try await clipboardPromptHold(
+                allowPrompt: self.allowPrompt,
+                clipboard: self.services.clipboard,
+                tracker: runtime.interactionMutationTracker
+            )
+            defer {
+                if let promptHold {
+                    runtime.interactionMutationTracker.endDesktopLockDispatchHold(promptHold)
+                }
+            }
+
             do {
                 let slotName = self.slot ?? "0"
                 if self.allowPrompt {
@@ -448,6 +470,27 @@ private func clipboardReadAccessProvider(
         throw PeekabooError.serviceUnavailable("This clipboard provider does not report native read access policy.")
     }
     return provider
+}
+
+/// `--allow-prompt` can open a native alert in this process, which no Bridge host sees. Unless this caller's reads are
+/// already admitted, check the desktop lock first and hold back grants until the read returns. A read changes no
+/// desktop state, so this is a reservation rather than a pending mutation.
+@MainActor
+private func clipboardPromptHold(
+    allowPrompt: Bool,
+    clipboard: any ClipboardServiceProtocol,
+    tracker: InteractionMutationTracker
+) async throws -> DesktopLockDispatchHold? {
+    // A provider without a read policy refuses the read itself.
+    guard allowPrompt,
+          let provider = clipboard as? any ClipboardReadAccessProviding,
+          !provider.readAccessStatus().readAdmitted
+    else { return nil }
+    do {
+        return try await tracker.holdDesktopLockAdmission(nil, blockingEveryGrant: true)
+    } catch let error as DesktopLockError {
+        throw error.preDispatchRefusal(route: .local)
+    }
 }
 
 @MainActor
