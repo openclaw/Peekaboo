@@ -1,6 +1,7 @@
 import Commander
 import Darwin
 import Foundation
+import os
 import PeekabooAutomationKitTestSupport
 import PeekabooBridge
 import PeekabooCore
@@ -545,26 +546,36 @@ extension LocalLockRefusalEntryPointTests {
         let fixture = Fixture()
         defer { fixture.remove() }
         fixture.clipboard.readAccess = ClipboardReadAccessStatus(policy: .ask)
+        // Larger than a pipe buffer, so the write cannot finish before the reader below drains it.
+        let contents = Data(repeating: 0x61, count: 4 << 20)
+        fixture.clipboard.current = ClipboardReadResult(utiIdentifier: "public.data", data: contents, textPreview: nil)
         let pipe = fixture.root.appendingPathComponent("stalled-output").path
         try #require(mkfifo(pipe, S_IRUSR | S_IWUSR) == 0)
+        // Held open from before the command, so its writer never waits for a reader to appear.
+        let descriptor = open(pipe, O_RDONLY | O_NONBLOCK)
+        try #require(descriptor >= 0)
         let reservations = fixture.coordinationDirectory.appendingPathComponent("desktop-lock-reservations").path
-        // Writing to the pipe stalls until this reader opens it, long after the read has returned.
-        let consumer = Task.detached { () -> (reservations: Int, output: Data) in
-            try await Task.sleep(for: .seconds(1))
+        let commandReturned = OSAllocatedUnfairLock(initialState: false)
+        let consumer = Task.detached { () -> (reservations: Int, output: Data)? in
+            defer { close(descriptor) }
+            // The first byte means the read has returned and its output is being written.
+            var first: UInt8 = 0
+            while read(descriptor, &first, 1) != 1 {
+                if commandReturned.withLock({ $0 }) { return nil }
+                usleep(10000)
+            }
             let held = (try? FileManager.default.contentsOfDirectory(atPath: reservations).count) ?? 0
-            // Opening without blocking cannot hang if no writer ever came.
-            let descriptor = open(pipe, O_RDONLY | O_NONBLOCK)
-            try #require(descriptor >= 0)
             try #require(fcntl(descriptor, F_SETFL, 0) == 0)
-            let handle = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
-            return try (held, handle.readToEnd() ?? Data())
+            let rest = try FileHandle(fileDescriptor: descriptor, closeOnDealloc: false).readToEnd() ?? Data()
+            return (held, Data([first]) + rest)
         }
 
         let report = try await fixture.run(["clipboard", "get", "--allow-prompt", "--output", pipe, "--json"])
-        let consumed = try await consumer.value
+        commandReturned.withLock { $0 = true }
+        let consumed = try #require(try await consumer.value, Comment(rawValue: report.message ?? "nothing written"))
 
         #expect(report.exitStatus == 0, Comment(rawValue: report.message ?? ""))
-        #expect(consumed.output == Fixture.priorClipboard)
+        #expect(consumed.output == contents)
         #expect(consumed.reservations == 0)
     }
 }
