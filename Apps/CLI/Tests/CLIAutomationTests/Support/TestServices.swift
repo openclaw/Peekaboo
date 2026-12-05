@@ -1487,7 +1487,8 @@ enum TestServicesFactory {
         clipboard: any ClipboardServiceProtocol = StubClipboardService(),
         screens: [ScreenInfo] = [],
         automation: any UIAutomationServiceProtocol = StubAutomationService(),
-        screenCapture: any ScreenCaptureServiceProtocol = StubScreenCaptureService()
+        screenCapture: any ScreenCaptureServiceProtocol = StubScreenCaptureService(),
+        permissions: PermissionsService = PermissionsService()
     ) -> PeekabooServices {
         let screenService = StubScreenService(screens: screens)
         return PeekabooServices(
@@ -1502,7 +1503,7 @@ enum TestServicesFactory {
             snapshots: snapshots,
             files: files,
             clipboard: clipboard,
-            permissions: PermissionsService(),
+            permissions: permissions,
             audioInput: AudioInputService(aiService: PeekabooAIService()),
             agent: nil,
             configuration: ConfigurationManager.shared,

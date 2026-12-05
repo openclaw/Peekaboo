@@ -1,5 +1,6 @@
 import Commander
 import Foundation
+import PeekabooAutomationKit
 import PeekabooCore
 import PeekabooFoundation
 import TachikomaMCP
@@ -136,6 +137,12 @@ InjectedRuntimeBackedCommand {
                 capturePreflightRefusal: runtime.toolCapturePreflightRefusal
             )
             let tool = BrowserTool(context: context, instructionAudience: .commandLine)
+            let rollbackHold = try await self.admitHandoffRollback(using: runtime)
+            defer {
+                if let rollbackHold {
+                    runtime.interactionMutationTracker.endDesktopLockDispatchHold(rollbackHold)
+                }
+            }
             let response = try await context.execute(
                 tool: tool,
                 arguments: ToolArguments(raw: arguments)
@@ -181,6 +188,18 @@ InjectedRuntimeBackedCommand {
         } catch {
             self.handleError(error)
             throw ExitCode(1)
+        }
+    }
+
+    /// A handoff connect that cannot be published is rolled back through the explicit disconnect a desktop lock can
+    /// refuse. Hold back every grant from before the connect, so none lands between the two. The connect takes its own
+    /// barrier; a pending change held here would hide snapshots for a connection that changes no page or window.
+    private func admitHandoffRollback(using runtime: CommandRuntime) async throws -> DesktopLockDispatchHold? {
+        guard self.handoffFile != nil else { return nil }
+        do {
+            return try await runtime.interactionMutationTracker.holdDesktopLockAdmission(nil, blockingEveryGrant: true)
+        } catch let error as DesktopLockError {
+            throw error.preDispatchRefusal(route: .local)
         }
     }
 

@@ -264,6 +264,8 @@ struct DialogCommand: ParsableCommand {
         logger.setJsonOutputMode(jsonOutput)
         let actionSequence = CommandActionSequenceAccumulator()
         let actionRoute = commandActionRoute(for: runtime.services)
+        // A refusal that proves nothing was dispatched, such as `dialog file`'s own barrier, keeps every snapshot.
+        let mutationMark = PreDispatchMutationMark(tracker: runtime.interactionMutationTracker, steps: actionSequence)
 
         do {
             do {
@@ -347,12 +349,14 @@ struct DialogCommand: ParsableCommand {
                     )
                 )
             } catch {
-                throw actionSequence.preservingFailure(
+                let reported = actionSequence.preservingFailure(
                     error,
                     fallbackRoute: actionRoute,
                     message: "Dialog action failed after foreground focus may have changed desktop state.",
                     hint: "Observe the exact dialog before deciding whether to retry the action."
                 )
+                mutationMark.withdraw(refusedBy: reported)
+                throw reported
             }
         } catch let failure as DesktopActionFailure {
             renderDesktopActionFailure(

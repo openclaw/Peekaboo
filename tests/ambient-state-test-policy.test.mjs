@@ -533,6 +533,27 @@ test("initial observed focus probe reserves the existing traversal deadline thro
   assert.doesNotMatch(proof, /DetachedAXObservationWorker\.inspect\(|AXUIElement|Task\.sleep|Thread\.sleep|NSWorkspace|NSApplication|executePeekabooCLI/);
 });
 
+test("hosted desktop lock admission contracts select every lease suite with pass guards", () => {
+  const workflow = readFileSync(`${repositoryRoot}/.github/workflows/macos-ci.yml`, "utf8");
+  const body = workflow.split("      - name: Run desktop lock MCP and Bridge admission contracts\n")[1];
+  assert.ok(body, "Missing desktop lock admission CI step");
+  const step = body.split("\n      - name:")[0];
+  assert.match(step, /working-directory: Core\/PeekabooCore/);
+  const suites = [
+    ["DesktopLockToolTests", "MCP/DesktopLockToolTests.swift"],
+    ["PeekabooBridgeDesktopLockTests", "PeekabooBridgeDesktopLockTests.swift"],
+    ["PeekabooBridgeBrowserLockTests", "PeekabooBridgeBrowserLockTests.swift"],
+    ["PeekabooBridgeHeldPointerLifecycleTests", "PeekabooBridgeHeldPointerLifecycleTests.swift"],
+  ];
+  assert.ok(step.includes(`--filter '${suites.map(([suite]) => suite).join("|")}'`));
+  for (const [suite, file] of suites) {
+    assert.ok(step.includes(`grep -Fq 'Suite ${suite} passed after ' "$test_log"`), suite);
+    const source = readFileSync(`${repositoryRoot}/Core/PeekabooCore/Tests/PeekabooTests/${file}`, "utf8");
+    assert.match(source, new RegExp(`struct ${suite}\\b`));
+  }
+  assert.ok(step.includes("grep -Eq 'Test run with [1-9][0-9]* tests?( in [0-9]+ suites?)? passed after '"));
+});
+
 test("hosted mocked interaction CI enables only its exact injected-service suites", () => {
   const workflow = readFileSync(`${repositoryRoot}/.github/workflows/macos-ci.yml`, "utf8");
   const body = workflow.split("      - name: Run mocked interaction receipt regressions\n")[1];
@@ -545,7 +566,8 @@ test("hosted mocked interaction CI enables only its exact injected-service suite
   for (const name of ["RUN_AUTOMATION_TESTS", "RUN_AUTOMATION_ACTIONS", "RUN_LOCAL_TESTS"]) {
     assert.ok(step.includes(`${name}: "false"`));
   }
-  const suites = ["PressCommandTests", "ClickCommandTests", "ClickCommandActionResultTests", "ClickSnapshotWindowSelectionTests", "SelectTextCommandTests", "DialogCommandTests"];
+  const suites = ["PressCommandTests", "ClickCommandTests", "ClickCommandActionResultTests", "ClickSnapshotWindowSelectionTests", "SelectTextCommandTests", "DialogCommandTests",
+    "SetupFocusRefusalReceiptTests", "LocalLockRefusalEntryPointTests"];
   const filter = `^CLIAutomationTests[.](${suites.join("|")})/`;
   assert.ok(step.includes(`--filter '${filter}'`));
   assert.equal(step.match(/--filter/g)?.length, 2);
@@ -580,6 +602,38 @@ test("hosted mocked interaction CI enables only its exact injected-service suite
   assert.match(dialogSource, /TestServicesFactory\.makePeekabooServices\(/);
   assert.doesNotMatch(dialogSource, /executePeekabooCLI|runShared|NSWorkspace|NSApplication|NSPasteboard|AXUIElement|CGEvent/);
   assert.match(dialogSource, /\.enabled\(if: CLITestEnvironment\.runAutomationActions\)\n\)$/);
+  const setupFocusSource = readFileSync(
+    `${repositoryRoot}/Apps/CLI/Tests/CLIAutomationTests/SetupFocusRefusalReceiptTests.swift`, "utf8",
+  );
+  assert.match(setupFocusSource, /RefusingInputAutomationService: StubAutomationService/);
+  assert.match(setupFocusSource, /InProcessCommandRunner\.runWithOwnedRuntime\(/);
+  assert.doesNotMatch(setupFocusSource, /executePeekabooCLI|runShared|NSWorkspace|NSApplication|NSPasteboard|AXUIElement|CGEvent/);
+  // Native process startup belongs to the executable wrapper, never to the argv routing that tests enter.
+  const nativeEntry = readFileSync(`${repositoryRoot}/Apps/CLI/Sources/PeekabooCLI/CLI/PeekabooEntryPoint.swift`, "utf8");
+  const [executableWrapper, argvEntry] = nativeEntry.split("func executePeekabooCLI(");
+  assert.match(executableWrapper, /registerCurrentProcessCapability\(\)[\s\S]*executePeekabooCLI\(arguments: CommandLine\.arguments\)/);
+  assert.doesNotMatch(argvEntry, /registerCurrentProcessCapability/);
+  // The one suite that enters through the shipped argv path must replace the live runtime factory.
+  const entryPointSource = readFileSync(
+    `${repositoryRoot}/Apps/CLI/Tests/CLIAutomationTests/LocalLockRefusalEntryPointTests.swift`, "utf8",
+  );
+  assert.equal(entryPointSource.match(/executePeekabooCLI\(/g)?.length, 1);
+  assert.match(entryPointSource, /executePeekabooCLI\(\s*arguments: \["peekaboo"\] \+ arguments,\s*runtimeFactory: \.init/);
+  assert.match(entryPointSource, /TestServicesFactory\.makePeekabooServices\(\s*applications: self\.applications,\s*dialogs: self\.dialogs,\s*clipboard: self\.clipboard,\s*automation: self\.automation,\s*permissions: self\.permissions\s*\)/);
+  assert.match(entryPointSource, /applications: any ApplicationServiceProtocol = StubApplicationService\(applications: \[\]\)/);
+  assert.match(entryPointSource, /class LaunchCheckApplicationService: StubApplicationService/);
+  // Permission requests in this suite are recorded, never prompted. Accessibility cannot be injected, so the stub
+  // automation must keep reporting an existing grant before the command would reach the system prompt.
+  assert.match(entryPointSource, /screenRecordingRequest: \{ \[unowned self\] in\s*self\.screenRecordingRequests \+= 1/);
+  assert.match(entryPointSource, /postEventRequest: \{ \[unowned self\] in\s*self\.postEventRequests \+= 1/);
+  assert.doesNotMatch(entryPointSource, /CGRequest|AXPermissionHelpers|accessibilityPermissionGranted = false/);
+  const testServices = readFileSync(`${repositoryRoot}/Apps/CLI/Tests/CLIAutomationTests/Support/TestServices.swift`, "utf8");
+  assert.match(testServices, /var accessibilityPermissionGranted = true/);
+  // A Bridge-route paste reaches the clipboard and local snapshot invalidation, so both must stay in memory.
+  assert.match(entryPointSource, /self\.clipboard = StubClipboardService\(/);
+  assert.match(entryPointSource, /let localSnapshots = StubSnapshotManager\(\)/);
+  assert.match(entryPointSource, /makeLocalSnapshotManager: \{ localSnapshots \}/);
+  assert.doesNotMatch(entryPointSource, /\.live\b|runShared|NSWorkspace|NSApplication|NSPasteboard|AXUIElement|CGEvent/);
 });
 
 test("hosted coordinate scroll CLI proof enters skip-automation mode without ambient input opt-ins", () => {

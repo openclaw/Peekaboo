@@ -906,6 +906,43 @@ extension MCPToolSnapshotMutationTests {
         await manager.removeAllSnapshots()
     }
 
+    @Test(arguments: ["status", "acquire"])
+    func `desktop lock calls keep the latest UI snapshot while another change is pending`(
+        action: String) async throws
+    {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("peekaboo-ui-lock-admin-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = DesktopMutationWatermarkStore(directoryURL: root)
+        let snapshots = InMemorySnapshotManager(desktopMutationWatermarkStore: store)
+        let manager = self.uiSnapshots
+        await manager.removeAllSnapshots()
+        let published = await manager.createSnapshot(at: Date().addingTimeInterval(-1))
+        let publishedID = await published.id
+        let authority = MCPDesktopLockAuthority(
+            store: store,
+            session: DesktopLockSession(processIdentifier: 5101, processStartIdentity: 11))
+        var context = await MCPToolTestHelpers.makeContext(
+            snapshots: snapshots,
+            snapshotOwner: manager.owner,
+            executionPolicy: .unrestricted)
+        context.desktopLock = authority
+        // Another process's change is admitted but not dispatched, and is later withdrawn.
+        let pending = try await store.beginMutationCancellable()
+
+        let response = try await context.execute(
+            tool: DesktopLockTool(authority: authority),
+            arguments: ToolArguments(raw: action == "status"
+                ? ["action": action]
+                : ["action": action, "ttl_seconds": 30]))
+        try store.cancelMutation(pending)
+
+        // Behind a pending change a grant is not available yet, which `acquire` reports as an error.
+        #expect(response.isError == (action == "acquire"))
+        #expect(await manager.getSnapshot(id: nil)?.id == publishedID)
+        await manager.removeAllSnapshots()
+    }
+
     @Test
     func `Fresh observation adopts host completion watermark before publication`() async throws {
         let root = FileManager.default.temporaryDirectory

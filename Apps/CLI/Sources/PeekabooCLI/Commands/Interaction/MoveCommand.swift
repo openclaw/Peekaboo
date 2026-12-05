@@ -87,12 +87,15 @@ struct MoveCommand: ActionOutputFormattable, ErrorHandlingCommand, OutputFormatt
         self.runtime = runtime
         let startTime = Date()
         self.logger.setJsonOutputMode(self.jsonOutput)
+        let focusSequence = CommandActionSequenceAccumulator()
+        let mutationMark = PreDispatchMutationMark(tracker: runtime.interactionMutationTracker, steps: focusSequence)
 
         do {
             try self.validate()
-            let targetResolution = try await self.resolveTarget()
+            let targetResolution = try await self.resolveTarget(recording: focusSequence, mark: mutationMark)
             let resolvedTarget = targetResolution.target
             let focusResult = targetResolution.focusResult
+            try focusSequence.record(focusResult, operation: "Cursor move setup focus")
             let targetLocation = resolvedTarget.location
             let targetDescription = resolvedTarget.description
 
@@ -116,6 +119,7 @@ struct MoveCommand: ActionOutputFormattable, ErrorHandlingCommand, OutputFormatt
                 steps: movement.steps,
                 profile: movement.profile
             )
+            mutationMark.commit()
             let actionResult = try withPreservedActionResultOnFailure(
                 pointerAction,
                 targetIdentity: pointerAction.targetIdentity,
@@ -173,14 +177,23 @@ struct MoveCommand: ActionOutputFormattable, ErrorHandlingCommand, OutputFormatt
             }
 
         } catch {
-            self.handleError(error)
+            let reported = focusSequence.preservingSetupBeforeRefusal(
+                error,
+                fallbackRoute: commandActionRoute(for: self.services),
+                action: "Cursor move"
+            )
+            mutationMark.withdraw(refusedBy: reported)
+            self.handleError(reported)
             throw ExitCode.failure
         }
     }
 
-    private func resolveTarget() async throws -> MoveExecutionTargetResolution {
+    private func resolveTarget(
+        recording focusSequence: CommandActionSequenceAccumulator,
+        mark: PreDispatchMutationMark
+    ) async throws -> MoveExecutionTargetResolution {
         if let coordString = self.at {
-            let focusResult = try await self.focusForCoordinateTarget()
+            let focusResult = try await self.focusForCoordinateTarget(mark: mark)
             let parts = coordString.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }
             let x = Double(parts[0])!
             let y = Double(parts[1])!
@@ -212,24 +225,39 @@ struct MoveCommand: ActionOutputFormattable, ErrorHandlingCommand, OutputFormatt
         }
 
         if let elementId = on {
-            return try await self.resolveElementTarget(elementId: elementId)
+            return try await self.resolveElementTarget(elementId: elementId, recording: focusSequence, mark: mark)
         }
 
         throw ValidationError("Specify --at or --on")
     }
 
-    private func focusForCoordinateTarget() async throws -> UIAutomationActionResult<Void> {
+    private func focusForCoordinateTarget(
+        mark: PreDispatchMutationMark
+    ) async throws -> UIAutomationActionResult<Void> {
         self.resolvedRuntime.beginInteractionMutation()
-        return try await ensureConfirmedForegroundFocus(
-            snapshotId: nil,
+        return try await self.setupFocus(snapshotId: nil, mark: mark)
+    }
+
+    private func setupFocus(
+        snapshotId: String?,
+        mark: PreDispatchMutationMark
+    ) async throws -> UIAutomationActionResult<Void> {
+        guard let focus = try await ensureConfirmedForegroundFocus(
+            snapshotId: snapshotId,
             target: self.target,
             options: self.focusOptions,
             services: self.services,
             operation: "Cursor move setup focus"
-        ) ?? UIAutomationActionResult(payload: (), outcome: nil)
+        ) else { return UIAutomationActionResult(payload: (), outcome: nil) }
+        mark.commit(after: focus)
+        return focus
     }
 
-    private func resolveElementTarget(elementId: String) async throws -> MoveExecutionTargetResolution {
+    private func resolveElementTarget(
+        elementId: String,
+        recording focusSequence: CommandActionSequenceAccumulator,
+        mark: PreDispatchMutationMark
+    ) async throws -> MoveExecutionTargetResolution {
         var observation = await InteractionObservationContext.resolve(
             explicitSnapshot: self.snapshot,
             fallbackToLatest: true,
@@ -242,18 +270,16 @@ struct MoveCommand: ActionOutputFormattable, ErrorHandlingCommand, OutputFormatt
             target: self.target,
             services: self.services,
             logger: self.logger,
+            recordingIn: focusSequence,
             beforeRefresh: { startedAt in
-                self.resolvedRuntime.beginInteractionMutation(at: startedAt)
+                mark.beginRefresh(at: startedAt)
             }
         )
         self.resolvedRuntime.beginInteractionMutation()
-        let focusResult = try await ensureConfirmedForegroundFocus(
+        let focusResult = try await self.setupFocus(
             snapshotId: observation.focusSnapshotId(for: self.target),
-            target: self.target,
-            options: self.focusOptions,
-            services: self.services,
-            operation: "Cursor move setup focus"
-        ) ?? UIAutomationActionResult(payload: (), outcome: nil)
+            mark: mark
+        )
 
         let detectionResult = try await observation.requireDetectionResult(using: self.services.snapshots)
         guard let element = detectionResult.elements.findById(elementId) else {

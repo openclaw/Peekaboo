@@ -240,6 +240,17 @@ jobs:
           grep -Fq 'Suite DesktopOperationLaneCoordinatorTests passed after ' "$test_log"
           grep -Eq 'Test run with [1-9][0-9]* tests?( in [0-9]+ suites?)? passed after ' "$test_log"
 
+      - name: Run desktop lock lease contracts
+        working-directory: Core/PeekabooAutomationKit
+        run: |
+          set -euo pipefail
+          test_log="$RUNNER_TEMP/desktop-lock-lease-contracts.log"
+          swift test --no-parallel --filter 'DesktopLockStoreTests|DesktopLockRouteStoreTests' \
+            2>&1 | tee "$test_log"
+          grep -Fq 'Suite DesktopLockStoreTests passed after ' "$test_log"
+          grep -Fq 'Suite DesktopLockRouteStoreTests passed after ' "$test_log"
+          grep -Eq 'Test run with [1-9][0-9]* tests?( in [0-9]+ suites?)? passed after ' "$test_log"
+
       - name: Run SDK and background text route regressions
         working-directory: Core/PeekabooAutomationKit
         env:
@@ -296,6 +307,20 @@ jobs:
         run: |
           swift test --no-parallel --filter 'PeekabooMCPServerTests|PeekabooMCPInitializationTests'
           swift test --no-parallel --filter 'MCPToolArgumentValidationTests|MCPToolExecutionPolicyTests|MCPPolicyAwareCatalogTests|MCPBackgroundPolicyExecutionTests'
+
+      - name: Run desktop lock MCP and Bridge admission contracts
+        working-directory: Core/PeekabooCore
+        run: |
+          set -euo pipefail
+          test_log="$RUNNER_TEMP/desktop-lock-admission-contracts.log"
+          swift test --no-parallel \
+            --filter 'DesktopLockToolTests|PeekabooBridgeDesktopLockTests|PeekabooBridgeBrowserLockTests|PeekabooBridgeHeldPointerLifecycleTests' \
+            2>&1 | tee "$test_log"
+          grep -Fq 'Suite DesktopLockToolTests passed after ' "$test_log"
+          grep -Fq 'Suite PeekabooBridgeDesktopLockTests passed after ' "$test_log"
+          grep -Fq 'Suite PeekabooBridgeBrowserLockTests passed after ' "$test_log"
+          grep -Fq 'Suite PeekabooBridgeHeldPointerLifecycleTests passed after ' "$test_log"
+          grep -Eq 'Test run with [1-9][0-9]* tests?( in [0-9]+ suites?)? passed after ' "$test_log"
 
       - name: Run MCP action fixtures and outcome contract tests
         working-directory: Core/PeekabooCore
@@ -609,13 +634,15 @@ jobs:
           set -o pipefail
           test_log="$RUNNER_TEMP/interaction-receipt-contracts.log"
           swift test --disable-xctest --enable-swift-testing --no-parallel \
-            --filter '^CLIAutomationTests[.](PressCommandTests|ClickCommandTests|ClickCommandActionResultTests|ClickSnapshotWindowSelectionTests|SelectTextCommandTests|DialogCommandTests)/' 2>&1 | tee "$test_log"
+            --filter '^CLIAutomationTests[.](PressCommandTests|ClickCommandTests|ClickCommandActionResultTests|ClickSnapshotWindowSelectionTests|SelectTextCommandTests|DialogCommandTests|SetupFocusRefusalReceiptTests|LocalLockRefusalEntryPointTests)/' 2>&1 | tee "$test_log"
           grep -Fq 'Suite PressCommandTests passed after ' "$test_log"
           grep -Fq 'Suite ClickCommandTests passed after ' "$test_log"
           grep -Fq 'Suite ClickCommandActionResultTests passed after ' "$test_log"
           grep -Fq 'Suite ClickSnapshotWindowSelectionTests passed after ' "$test_log"
           grep -Fq 'Suite SelectTextCommandTests passed after ' "$test_log"
           grep -Fq 'Suite DialogCommandTests passed after ' "$test_log"
+          grep -Fq 'Suite SetupFocusRefusalReceiptTests passed after ' "$test_log"
+          grep -Fq 'Suite LocalLockRefusalEntryPointTests passed after ' "$test_log"
           grep -Eq 'Test run with [1-9][0-9]* tests?( in [0-9]+ suites?)? passed after ' "$test_log"
 
           scroll_log="$RUNNER_TEMP/background-coordinate-scroll-cli.log"

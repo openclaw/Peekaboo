@@ -3,6 +3,13 @@ import Foundation
 import os.log
 import PeekabooFoundation
 
+/// How a pending record is admitted against the desktop lease.
+private enum DesktopMutationLeaseCheck {
+    /// Without a captured admission the calling process is checked.
+    case admission(DesktopLockAdmission?)
+    case heldPointerTerminalCleanup
+}
+
 /// Cross-process high-water mark for mutations that make implicit UI snapshots stale.
 ///
 /// Snapshot backends remain free to keep their own watermarks. This store carries the
@@ -100,13 +107,15 @@ public final class DesktopMutationWatermarkStore: @unchecked Sendable {
     private static let scopedEntryRetentionSeconds: TimeInterval = 3600
     @TaskLocal private static var visiblePendingMutationIDs: Set<UUID> = []
 
-    private let logger = Logger(subsystem: "boo.peekaboo.core", category: "DesktopMutationWatermark")
+    let logger = Logger(subsystem: "boo.peekaboo.core", category: "DesktopMutationWatermark")
     let directoryURL: URL
     let watermarkURL: URL
     private let lockURL: URL
     private let pendingDirectoryURL: URL
     let scopedLedgerURL: URL
+    let lockEnvironment: DesktopLockEnvironment
     private let processStartIdentityProvider: @Sendable (pid_t) -> UInt64?
+    private let processExistsProvider: @Sendable (pid_t) -> Bool
     private let pendingRecordRemover: @Sendable (URL) throws -> Void
 
     public convenience init() {
@@ -119,13 +128,19 @@ public final class DesktopMutationWatermarkStore: @unchecked Sendable {
         self.lockURL = directoryURL.appendingPathComponent(Self.lockFileName, isDirectory: false)
         self.pendingDirectoryURL = directoryURL.appendingPathComponent(Self.pendingDirectoryName, isDirectory: true)
         self.scopedLedgerURL = directoryURL.appendingPathComponent(Self.scopedLedgerFileName, isDirectory: false)
+        self.lockEnvironment = .system
         self.processStartIdentityProvider = SystemIdentityResolver.processStartIdentity
+        self.processExistsProvider = { DesktopMutationWatermarkStore.processExists($0) }
         self.pendingRecordRemover = { try FileManager.default.removeItem(at: $0) }
     }
 
     init(
         directoryURL: URL,
+        lockEnvironment: DesktopLockEnvironment = .system,
         processStartIdentityProvider: @escaping @Sendable (pid_t) -> UInt64?,
+        processExistsProvider: @escaping @Sendable (pid_t) -> Bool = {
+            DesktopMutationWatermarkStore.processExists($0)
+        },
         pendingRecordRemover: @escaping @Sendable (URL) throws -> Void = {
             try FileManager.default.removeItem(at: $0)
         })
@@ -135,7 +150,9 @@ public final class DesktopMutationWatermarkStore: @unchecked Sendable {
         self.lockURL = directoryURL.appendingPathComponent(Self.lockFileName, isDirectory: false)
         self.pendingDirectoryURL = directoryURL.appendingPathComponent(Self.pendingDirectoryName, isDirectory: true)
         self.scopedLedgerURL = directoryURL.appendingPathComponent(Self.scopedLedgerFileName, isDirectory: false)
+        self.lockEnvironment = lockEnvironment
         self.processStartIdentityProvider = processStartIdentityProvider
+        self.processExistsProvider = processExistsProvider
         self.pendingRecordRemover = pendingRecordRemover
     }
 
@@ -263,6 +280,9 @@ public final class DesktopMutationWatermarkStore: @unchecked Sendable {
     }
 
     /// Installs a durable, cross-process barrier before a mutation is dispatched.
+    ///
+    /// Throws `DesktopLockError` without writing a pending record when a desktop lease does not admit the calling
+    /// process, which is only admitted past a lease it owns.
     public func beginMutation(
         at startedAt: Date = Date(),
         target: DesktopOperationScope = .global) throws -> PendingMutation
@@ -282,29 +302,11 @@ public final class DesktopMutationWatermarkStore: @unchecked Sendable {
         exclusiveWaitNanoseconds: UInt64 = DesktopMutationWatermarkStore.defaultExclusiveWaitNanoseconds)
         async throws -> PendingMutation
     {
-        let descriptor = try self.openLockDescriptor()
-        defer { close(descriptor) }
-
-        let waitStarted = DispatchTime.now().uptimeNanoseconds
-        while flock(descriptor, LOCK_EX | LOCK_NB) != 0 {
-            let code = errno
-            guard code == EWOULDBLOCK || code == EAGAIN || code == EINTR else {
-                throw self.lockError(code: code)
-            }
-            try Task.checkCancellation()
-            if DispatchTime.now().uptimeNanoseconds &- waitStarted >= exclusiveWaitNanoseconds {
-                throw PeekabooError.timeout(
-                    "Timed out waiting for the exclusive desktop mutation watermark lock")
-            }
-            try await Task.sleep(for: .milliseconds(10))
-        }
-        defer { _ = flock(descriptor, LOCK_UN) }
-
-        try Task.checkCancellation()
-        return try self.beginMutationUnlocked(
+        try await self.beginCancellableMutation(
             at: startedAt,
-            ownerProcessIdentifier: getpid(),
-            target: target)
+            target: target,
+            exclusiveWaitNanoseconds: exclusiveWaitNanoseconds,
+            leaseCheck: .admission(nil))
     }
 
     func beginMutation(
@@ -316,15 +318,26 @@ public final class DesktopMutationWatermarkStore: @unchecked Sendable {
             try self.beginMutationUnlocked(
                 at: startedAt,
                 ownerProcessIdentifier: ownerProcessIdentifier,
-                target: target)
+                target: target,
+                leaseCheck: .admission(nil))
         }
     }
 
     private func beginMutationUnlocked(
         at startedAt: Date,
         ownerProcessIdentifier: pid_t,
-        target: DesktopOperationScope) throws -> PendingMutation
+        target: DesktopOperationScope,
+        leaseCheck: DesktopMutationLeaseCheck) throws -> PendingMutation
     {
+        lazy var ownerStartIdentity = self.processStartIdentityProvider(ownerProcessIdentifier)
+        // Same exclusive lock as the pending record below, so a lease grant cannot land between the two.
+        if case let .admission(lockAdmission) = leaseCheck {
+            try self.requireDesktopLockAdmissionUnlocked(
+                lockAdmission,
+                defaultSession: ownerStartIdentity.map {
+                    DesktopLockSession(processIdentifier: ownerProcessIdentifier, processStartIdentity: $0)
+                })
+        }
         try FileManager.default.createDirectory(
             at: self.pendingDirectoryURL,
             withIntermediateDirectories: true,
@@ -340,7 +353,7 @@ public final class DesktopMutationWatermarkStore: @unchecked Sendable {
         let record = PendingMutationRecord(
             version: Self.currentVersion,
             ownerProcessIdentifier: ownerProcessIdentifier,
-            ownerProcessStartIdentity: self.processStartIdentityProvider(ownerProcessIdentifier),
+            ownerProcessStartIdentity: ownerStartIdentity,
             startedAtReferenceDateSeconds: startedAt.timeIntervalSinceReferenceDate,
             target: target,
             resolution: nil)
@@ -709,7 +722,7 @@ public final class DesktopMutationWatermarkStore: @unchecked Sendable {
         return record.completionGeneration ?? 0
     }
 
-    private func hasPendingMutationUnlocked(
+    func hasPendingMutationUnlocked(
         recoveredAt: Date,
         excluding excludedMutationIDs: Set<UUID> = [],
         relevantTo target: DesktopOperationScope? = nil) throws -> Bool
@@ -840,25 +853,6 @@ public final class DesktopMutationWatermarkStore: @unchecked Sendable {
         self.pendingDirectoryURL.appendingPathComponent("\(mutation.id.uuidString).json", isDirectory: false)
     }
 
-    private static func processExists(_ processIdentifier: pid_t) -> Bool {
-        guard processIdentifier > 0 else { return false }
-        if kill(processIdentifier, 0) == 0 {
-            return true
-        }
-        return errno == EPERM
-    }
-
-    private func processMatches(_ record: PendingMutationRecord) -> Bool {
-        guard Self.processExists(record.ownerProcessIdentifier) else { return false }
-        guard let recordedIdentity = record.ownerProcessStartIdentity,
-              let currentIdentity = self.processStartIdentityProvider(record.ownerProcessIdentifier)
-        else {
-            // Old records and temporarily uninspectable live processes stay fail-closed.
-            return true
-        }
-        return currentIdentity == recordedIdentity
-    }
-
     private func withLock<T>(operation: Int32, _ body: () throws -> T) throws -> T {
         let descriptor = try self.openLockDescriptor()
         defer { close(descriptor) }
@@ -914,7 +908,114 @@ public final class DesktopMutationWatermarkStore: @unchecked Sendable {
     }
 }
 
+/// Whether the process that owns a record may still be running, shared by pending mutations and lock reservations.
 extension DesktopMutationWatermarkStore {
+    /// The start identity of a running process as a new record would carry it, or `nil` if it cannot be read.
+    func processStartIdentity(of processIdentifier: pid_t) -> UInt64? {
+        self.processStartIdentityProvider(processIdentifier)
+    }
+
+    static func processExists(_ processIdentifier: pid_t) -> Bool {
+        guard processIdentifier > 0 else { return false }
+        if kill(processIdentifier, 0) == 0 {
+            return true
+        }
+        return errno == EPERM
+    }
+
+    /// Whether the process generation named by a record may still be running. Only a confirmed exit or a different
+    /// generation says otherwise: a record without an identity, and a live process that cannot be inspected for the
+    /// moment, stay fail-closed.
+    func mayStillBeRunning(_ processIdentifier: pid_t, startIdentity: UInt64?) -> Bool {
+        guard self.processExistsProvider(processIdentifier) else { return false }
+        guard let startIdentity,
+              let currentIdentity = self.processStartIdentityProvider(processIdentifier)
+        else { return true }
+        return currentIdentity == startIdentity
+    }
+
+    private func processMatches(_ record: PendingMutationRecord) -> Bool {
+        self.mayStillBeRunning(record.ownerProcessIdentifier, startIdentity: record.ownerProcessStartIdentity)
+    }
+}
+
+extension DesktopMutationWatermarkStore {
+    /// The same barrier for a call whose identity and observed lease were captured in `lockAdmission`, which replaces
+    /// the calling process as the caller.
+    public func beginMutationCancellable(
+        at startedAt: Date = Date(),
+        target: DesktopOperationScope = .global,
+        exclusiveWaitNanoseconds: UInt64 = DesktopMutationWatermarkStore.defaultExclusiveWaitNanoseconds,
+        lockAdmission: DesktopLockAdmission)
+        async throws -> PendingMutation
+    {
+        try await self.beginCancellableMutation(
+            at: startedAt,
+            target: target,
+            exclusiveWaitNanoseconds: exclusiveWaitNanoseconds,
+            leaseCheck: .admission(lockAdmission))
+    }
+
+    /// The barrier for the terminal half of input a host admitted earlier and still records for its authenticated
+    /// owner, such as a held pointer's mouse-up, whose refusal would leave the desktop stuck. It writes a pending
+    /// record, so grants drain behind it, and checks no lease. The caller must have established that record and
+    /// ownership; this is not a general exemption.
+    @_spi(Bridge) public func beginHeldPointerTerminalCleanup(
+        target: DesktopOperationScope = .global) async throws -> PendingMutation
+    {
+        try await self.beginCancellableMutation(
+            at: Date(),
+            target: target,
+            exclusiveWaitNanoseconds: Self.defaultExclusiveWaitNanoseconds,
+            leaseCheck: .heldPointerTerminalCleanup)
+    }
+
+    private func beginCancellableMutation(
+        at startedAt: Date,
+        target: DesktopOperationScope,
+        exclusiveWaitNanoseconds: UInt64,
+        leaseCheck: DesktopMutationLeaseCheck) async throws -> PendingMutation
+    {
+        try await self.withCancellableExclusiveLock(waitNanoseconds: exclusiveWaitNanoseconds) {
+            try self.beginMutationUnlocked(
+                at: startedAt,
+                ownerProcessIdentifier: getpid(),
+                target: target,
+                leaseCheck: leaseCheck)
+        }
+    }
+
+    /// `waitNanoseconds` is measured in uptime, which stops while the Mac sleeps. A lease wait also passes its
+    /// `leaseDeadline`, on the clock that keeps counting, and that ends the wait too.
+    func withCancellableExclusiveLock<T>(
+        waitNanoseconds: UInt64,
+        leaseDeadline: UInt64? = nil,
+        _ body: () throws -> T) async throws -> T
+    {
+        let descriptor = try self.openLockDescriptor()
+        defer { close(descriptor) }
+
+        let waitStarted = DispatchTime.now().uptimeNanoseconds
+        while flock(descriptor, LOCK_EX | LOCK_NB) != 0 {
+            let code = errno
+            guard code == EWOULDBLOCK || code == EAGAIN || code == EINTR else {
+                throw self.lockError(code: code)
+            }
+            try Task.checkCancellation()
+            if try DispatchTime.now().uptimeNanoseconds &- waitStarted >= waitNanoseconds ||
+                self.isPastDesktopLockDeadline(leaseDeadline)
+            {
+                throw PeekabooError.timeout(
+                    "Timed out waiting for the exclusive desktop mutation watermark lock")
+            }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        defer { _ = flock(descriptor, LOCK_UN) }
+
+        try Task.checkCancellation()
+        return try body()
+    }
+
     private func pruneScopedEntries(in ledger: inout ScopedLedger, now: Date = Date()) {
         let cutoff = now.addingTimeInterval(-Self.scopedEntryRetentionSeconds)
         var processTombstones: [String: ScopedMark] = [:]

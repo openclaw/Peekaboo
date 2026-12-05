@@ -46,6 +46,7 @@ RuntimeBackedCommand {
         let startTime = Date()
         self.logger.setJsonOutputMode(self.jsonOutput)
         let actionSequence = CommandActionSequenceAccumulator()
+        let refreshSequence = CommandActionSequenceAccumulator()
         let actionRoute = commandActionRoute(for: runtime.services)
 
         do {
@@ -58,16 +59,10 @@ RuntimeBackedCommand {
             )
 
             if let elementId = self.on {
-                let refreshRuntime = self.resolvedRuntime
-                observation = try await InteractionObservationRefresher.refreshForMissingElementsIfNeeded(
+                observation = try await self.refreshObservation(
                     observation,
-                    elementIds: [elementId],
-                    target: self.target,
-                    services: self.services,
-                    logger: self.logger,
-                    beforeRefresh: { startedAt in
-                        refreshRuntime.beginInteractionMutation(at: startedAt)
-                    }
+                    elementId: elementId,
+                    recording: refreshSequence
                 )
                 _ = try await observation.requireDetectionResult(using: self.services.snapshots)
             } else {
@@ -200,9 +195,33 @@ RuntimeBackedCommand {
                 message: "Scroll failed after foreground focus may have changed desktop state.",
                 hint: "Observe the exact target before deciding whether to retry scrolling."
             )
-            self.handleError(preservedError)
+            self.handleError(refreshSequence.preservingFailure(
+                preservedError,
+                fallbackRoute: actionRoute,
+                message: "Scroll failed after an element refresh that may have changed desktop state.",
+                hint: "Observe the exact target before deciding whether to retry scrolling."
+            ))
             throw ExitCode.failure
         }
+    }
+
+    private func refreshObservation(
+        _ observation: InteractionObservationContext,
+        elementId: String,
+        recording refreshSequence: CommandActionSequenceAccumulator
+    ) async throws -> InteractionObservationContext {
+        let refreshRuntime = self.resolvedRuntime
+        return try await InteractionObservationRefresher.refreshForMissingElementsIfNeeded(
+            observation,
+            elementIds: [elementId],
+            target: self.target,
+            services: self.services,
+            logger: self.logger,
+            recordingIn: refreshSequence,
+            beforeRefresh: { startedAt in
+                refreshRuntime.beginInteractionMutation(at: startedAt)
+            }
+        )
     }
 
     private func resolveCoordinateScroll(

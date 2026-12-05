@@ -84,6 +84,75 @@ The stdio server reserves stdout exclusively for newline-delimited JSON-RPC mess
 bytes onto that channel. In particular, MCP `clipboard` rejects `outputPath: "-"`; omit `outputPath` for UTF-8 text or
 provide a filesystem path for binary clipboard data. The separate CLI `clipboard get --output -` contract is unchanged.
 
+## Timed desktop lock
+
+`desktop_lock` lets one MCP session reserve desktop changes for a bounded time while other sessions keep observing.
+Nothing is locked until a session asks for it, and no session needs the lock while the desktop is free.
+
+| `action` | Fields | Result |
+| --- | --- | --- |
+| `acquire` | `ttl_seconds` 1-300, optional `wait_seconds` 0-30 (default 0) | A grant with a private `lease_id`, or `DESKTOP_LOCK_BUSY` naming `held_by_other`, `draining`, or `unreadable`. The current owner gets `DESKTOP_LOCK_ALREADY_HELD`. |
+| `renew` | `lease_id`, `ttl_seconds` 1-300 | The expiry becomes `ttl_seconds` from now, which may shorten it. |
+| `release` | `lease_id` | The lock ends immediately. A wrong, expired, or foreign `lease_id` gets `DESKTOP_LOCK_NOT_OWNER`. |
+| `status` | none | `free`, `held_by_self` with its `lease_id`, or `held_by_other`. |
+
+```json
+{ "action": "acquire", "ttl_seconds": 120, "wait_seconds": 20 }
+```
+
+Responses carry a `desktop_lock` object in `_meta` with `state`, `remaining_seconds` where known, and `lease_id` only
+for its owner.
+`ttl_seconds` and `wait_seconds` must be JSON integers.
+Unlike other tools, `desktop_lock` rejects numeric strings and decimal forms that are not decoded as integers.
+
+While one session holds the lock:
+
+- Observation keeps working for every session.
+- Another session's call that would change UI, focus, clipboard, browser, or shell state is refused before dispatch with `error_code: "DESKTOP_LOCK_REFUSAL"`, `desktop_lock.state: "held_by_other"`, and a retry-safe refusal outcome.
+  So is a browser read that would first have to start a browser connection; reads served by a live connection are not.
+  An `app` `launch` that can only verify a running application, with no foreground activation, new instance, or open targets, is not refused where the runtime guarantees that check.
+- A call is admitted against the lock observed when it arrived.
+  A lock granted after that, even to the same session, refuses the call with state `lease_changed`, so send actions after the `acquire` response instead of alongside it.
+- A change admitted before a grant finishes first.
+  Until it does, `acquire` reports `draining`.
+- A waiting `acquire` does not hold back new changes while the desktop is still free, so continuous activity from other sessions can keep it `draining` until its wait ends.
+- A standalone command sent through a Bridge is admitted one host request at a time.
+  A lock granted between two of its requests refuses the later one.
+  `click`, `drag`, `move`, `scroll`, `set-value`, `action`, and `select-text` then report that an earlier step of theirs, a setup focus or an element refresh that may focus web content, may have changed the desktop and is not safe to retry.
+  When a refresh is refused, or reports that it changed nothing and a later step is refused, `click`, `drag`, and `move` leave the published snapshots in place, the refreshed one included; the other commands may still discard the latest one after a refusal that dispatched nothing.
+  A `capture live` or `capture action` whose setup focus is refused reports that nothing was dispatched and leaves snapshots alone.
+  A `see --web-focus` whose observation is refused before dispatch also leaves snapshots alone.
+  Observe before retrying any command that changes the desktop in more than one step.
+
+The lock is never renewed automatically and ends only by release, expiry, or reboot.
+A lock record written by a newer Peekaboo is never rewritten.
+While its expiry is from the current boot and at most 300 seconds away, this build reports the desktop as `unreadable` until then.
+A newer record that this build cannot interpret makes the lock state `unavailable`, which refuses changes until you update Peekaboo, or remove `~/.peekaboo/desktop-lock.json` after confirming that no newer session holds the desktop.
+Closing or restarting the MCP server does not release it, and a new process cannot take it over.
+If an `acquire` reply is lost, `status` from the same running server returns the `lease_id`.
+`wait_seconds` bounds one call, waiting sessions have no ordering, and the value should stay well below the client's tool-call timeout.
+
+The tool is listed only when the server's route enforces the lock: a local `peekaboo mcp` server, or a Bridge host that advertises the `desktopLockAdmission` capability.
+Older hosts and applications that embed `PeekabooMCPServer` without a mutation coordinator do not offer it.
+`peekaboo tools` and `peekaboo tools describe desktop_lock` list its schema on the same routes.
+`PEEKABOO_DISABLE_TOOLS=desktop_lock` or a tool allow list hides it like any other tool.
+
+The lock coordinates Peekaboo builds that support it under one macOS user account.
+It is not a security boundary: every session offered the tool, including a background-only server, can hold back the others' changes, and any process of that user can alter the lock's files.
+Older Peekaboo binaries, manual input, KVM devices, other automation tools, the Peekaboo.app built-in agent, and applications that drive automation services without a mutation coordinator are not blocked.
+Standalone `peekaboo` commands and `peekaboo agent` runs are separate sessions.
+Run locally, or through a Bridge host with `desktopLockAdmission`, their changes are refused while another session holds the lock.
+A background `peekaboo app launch`, which only verifies a running application, is not refused where the runtime guarantees that check.
+A `peekaboo clipboard get` or `save` with `--allow-prompt` is refused too, unless the caller's reads are already admitted and no alert can open.
+Through such a host, taking the browser connection every session of the host shares is refused too: `peekaboo browser disconnect`, and starting `peekaboo mcp serve` with a browser handoff, which moves that connection into one session.
+Recovering the reply to a handoff that already started is not.
+Ending a scoped browser session, opening one without a handoff, and the host's own cleanup are not.
+A Bridge host without that capability checks nothing, so through it only calls that check the lock in the client are refused: MCP servers, `peekaboo agent`, `peekaboo browser` except `browser disconnect`, `space switch`, `space move-window`, `clipboard set`, `clipboard clear`, `clipboard restore`, a `paste` that writes a temporary clipboard, `capture action`, `dialog file`, `permissions request accessibility` or `screen-recording`, and a `clipboard get` or `save` whose `--allow-prompt` could open an alert; those prompts open in the client.
+An MCP or `agent` observation with `web_focus` through such a host keeps every session from being granted the lock until the host replies or the client stops waiting.
+After a client timeout or disconnect, a host that is still focusing can therefore finish under a lock granted meanwhile.
+Other standalone commands change the desktop through such a host during a live lock: `click`, `type`, `press`, `paste` of the current clipboard or of plain text to a background target, `scroll`, `drag`, `move`, `set-value`, `select-text`, `action`, `app launch --foreground`, `app relaunch|quit|hide|unhide|switch|focus`, `window focus|close|minimize|restore|maximize|move|resize|set-bounds`, `menu click`, `menu list --foreground`, `menubar click`, `dialog click|dismiss|input`, `dock launch|right-click|hide|show`, `capture live` with window focus, `see --web-focus`, `see --menubar`, and `permissions request event-synthesizing`.
+The `agent` tool inside the owning server acts under its owner's lock and cannot administer it.
+
 ## Analyzing existing image files
 
 The `analyze` tool accepts existing `.png`, `.jpg`, `.jpeg`, and `.webp` files. Image-file analysis accepts

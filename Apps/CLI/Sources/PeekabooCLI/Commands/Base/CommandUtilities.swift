@@ -204,12 +204,20 @@ func withMainActorCommandTimeout<T: Sendable>(
     }
 
     let race = TimeoutRace()
-    let pendingMutation = try await desktopMutationWatermarkStore?.beginMutationCancellable()
+    let pendingMutation: DesktopMutationWatermarkStore.PendingMutation?
+    do {
+        pendingMutation = try await desktopMutationWatermarkStore?.beginMutationCancellable()
+    } catch let error as DesktopLockError {
+        throw error.preDispatchRefusal(route: .local)
+    }
     do {
         try await interactionMutationTracker?.retainDurableMutationLease()
     } catch {
         if let desktopMutationWatermarkStore, let pendingMutation {
             try? desktopMutationWatermarkStore.cancelMutation(pendingMutation)
+        }
+        if let lockError = error as? DesktopLockError {
+            throw lockError.preDispatchRefusal(route: .local)
         }
         throw error
     }

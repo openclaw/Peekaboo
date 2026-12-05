@@ -1,5 +1,6 @@
 import Commander
 import Foundation
+import PeekabooAutomationKit
 import PeekabooCore
 import PeekabooFoundation
 import UniformTypeIdentifiers
@@ -909,6 +910,41 @@ extension PasteCommand {
         return provider
     }
 
+    /// A temporary paste writes this process's own clipboard. Behind a Bridge, whose host admits only its own
+    /// requests, nothing else checks the desktop lock before that write, so take the caller's barrier from before it
+    /// until restoration. A local runtime already holds one for the whole command.
+    private func withClipboardWriteAdmission<T: Sendable>(
+        _ clipboardMutation: PasteClipboardMutation?,
+        _ operation: @MainActor () async throws -> T
+    ) async throws -> T {
+        guard let clipboardMutation, self.resolvedRuntime.selectedRemoteSocketPath != nil else {
+            return try await operation()
+        }
+        let tracker = self.resolvedRuntime.interactionMutationTracker
+        let barrier = UUID()
+        do {
+            try await tracker.beginConcurrentDurableMutation(id: barrier)
+        } catch let error as CancellationError {
+            throw error
+        } catch let error as DesktopLockError {
+            throw error.preDispatchRefusal(route: .local)
+        } catch {
+            throw self.preDispatchActionError(for: error, reason: .targetUnavailable)
+        }
+        defer {
+            do {
+                if clipboardMutation.wasAttempted {
+                    _ = try tracker.completeConcurrentDurableMutation(id: barrier, through: Date())
+                } else {
+                    try tracker.cancelConcurrentDurableMutation(id: barrier)
+                }
+            } catch {
+                self.logger.error("Failed to end the clipboard write barrier: \(error.localizedDescription)")
+            }
+        }
+        return try await operation()
+    }
+
     private func withInteractionMutationInvalidation<T: Sendable>(
         actionSequence: CommandActionSequenceAccumulator? = nil,
         clipboardMutation: PasteClipboardMutation? = nil,
@@ -919,7 +955,7 @@ extension PasteCommand {
         let boundary = self.resolvedRuntime.beginInteractionMutation()
         let sequence = tracker.mutationSequence
         do {
-            let result = try await operation()
+            let result = try await self.withClipboardWriteAdmission(clipboardMutation, operation)
             await InteractionObservationInvalidator.invalidateAfterMutation(
                 targets: self.resolvedRuntime.interactionMutationTargets,
                 logger: self.logger,
@@ -927,15 +963,9 @@ extension PasteCommand {
             )
             return result
         } catch {
-            let metadata = actionErrorEnvelopeMetadata(for: error, isActionCommand: true)
             if clipboardMutation?.wasAttempted != true,
                actionSequence?.mutationDisposition.mutationDispatched != true,
-               let outcome = metadata.outcome,
-               outcome.state == .refused,
-               outcome.dispatchState == .none,
-               outcome.retrySafety == .safe,
-               metadata.retrySafe == true,
-               metadata.mutationDispatched == false {
+               InteractionMutationTracker.provesNothingWasDispatched(error) {
                 // Refusal proves no new effects, not ownership of another operation's pending mark.
                 if !hadPriorMark,
                    sequence < UInt64.max,

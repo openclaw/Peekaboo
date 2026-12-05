@@ -311,6 +311,7 @@ public final class PeekabooBridgeServer {
             services: services,
             supportedVersions: supportedVersions,
             allowedOperations: self.allowedOperations)
+        Self.updateDesktopLockCapability(to: &resolvedHostCapabilities, store: desktopMutationWatermarkStore)
         self.hostCapabilities = resolvedHostCapabilities
         self.daemonControl = daemonControl
         self.desktopMutationWatermarkStore = desktopMutationWatermarkStore
@@ -806,6 +807,8 @@ public final class PeekabooBridgeServer {
         if request.bypassesOuterDesktopMutationLane {
             return try await self.handleAuthorized(request, peer: peer, permissions: permissions)
         }
+        // Observed before any lane wait: a lease granted from here on does not admit this request.
+        let admission = try await self.desktopMutationAdmission(for: plan, peer: peer)
         let nativeLeafOwnsLane = plan.nativeServiceOwnsDesktopOperationLane &&
             self.services.ownsDesktopOperationLane(for: request.operation)
         if let proposedReadLane = plan.desktopReadOperationLane, !nativeLeafOwnsLane {
@@ -816,7 +819,8 @@ public final class PeekabooBridgeServer {
                 try await self.handleAuthorizedWithOwnedDesktopOperationLane(
                     plan,
                     peer: peer,
-                    permissions: permissions)
+                    permissions: permissions,
+                    admission: admission)
             }
         }
 
@@ -828,23 +832,28 @@ public final class PeekabooBridgeServer {
                 try await self.handleAuthorizedWithOwnedDesktopOperationLane(
                     plan,
                     peer: peer,
-                    permissions: permissions)
+                    permissions: permissions,
+                    admission: admission)
             }
         }
         return try await self.handleAuthorizedWithOwnedDesktopOperationLane(
             plan,
             peer: peer,
-            permissions: permissions)
+            permissions: permissions,
+            admission: admission)
     }
 
     private func handleAuthorizedWithOwnedDesktopOperationLane(
         _ plan: PeekabooBridgeOperationResultSemantics.PeekabooBridgeRequestPlan,
         peer: PeekabooBridgePeer?,
-        permissions: PermissionsStatus) async throws -> PeekabooBridgeHandledResponse
+        permissions: PermissionsStatus,
+        admission: PeekabooBridgeDesktopMutationAdmission?) async throws -> PeekabooBridgeHandledResponse
     {
         let request = plan.request
         guard plan.result.completion.mutatesDesktop else {
-            return try await self.handleAuthorized(request, peer: peer, permissions: permissions)
+            return try await self.withNonMutatingRequestAdmission(admission, plan: plan) {
+                try await self.handleAuthorized(request, peer: peer, permissions: permissions)
+            }
         }
 
         guard let desktopMutationWatermarkStore else {
@@ -852,16 +861,10 @@ public final class PeekabooBridgeServer {
             return try await self.handleAuthorized(request, peer: peer, permissions: permissions)
         }
         try self.validatePreDispatchState(for: plan)
-        let mutation: DesktopMutationWatermarkStore.PendingMutation
-        do {
-            mutation = try await desktopMutationWatermarkStore.beginMutationCancellable(
-                target: plan.desktopOperationScope)
-        } catch {
-            throw PeekabooBridgeErrorEnvelope(
-                code: .internalError,
-                message: "Could not establish the desktop mutation barrier; operation was not executed",
-                details: error.localizedDescription)
-        }
+        let mutation = try await self.beginDesktopMutation(
+            admission,
+            scope: plan.desktopOperationScope,
+            store: desktopMutationWatermarkStore)
 
         do {
             try self.validatePreDispatchState(for: plan)
@@ -923,7 +926,7 @@ public final class PeekabooBridgeServer {
         return completedLegacyResponse.map(response.replacingResponse) ?? response
     }
 
-    private func validatePreDispatchState(
+    func validatePreDispatchState(
         for plan: PeekabooBridgeOperationResultSemantics.PeekabooBridgeRequestPlan) throws
     {
         do {

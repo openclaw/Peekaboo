@@ -5,7 +5,12 @@ import PeekabooFoundation
 
 @MainActor
 final class InteractionMutationTracker {
-    private let desktopMutationWatermarkStore: DesktopMutationWatermarkStore
+    /// Commands that take a barrier of their own use this store, so one runtime has one coordination directory.
+    let desktopMutationWatermarkStore: DesktopMutationWatermarkStore
+    /// This process generation, as the desktop lease knows it.
+    private let desktopLockSession: DesktopLockSession?
+    /// A remote-selected command also invalidates this user's local snapshots through a manager from here.
+    let makeLocalSnapshotManager: () -> any SnapshotManagerProtocol
     private var pendingDesktopMutation: DesktopMutationWatermarkStore.PendingMutation?
     private var pendingConcurrentDesktopMutations: [UUID: DesktopMutationWatermarkStore.PendingMutation] = [:]
     private var concurrentMutationAcquisitionsInFlight: Set<UUID> = []
@@ -18,8 +23,69 @@ final class InteractionMutationTracker {
     private(set) var preservedSnapshotID: String?
     private(set) var preservedAt: Date?
 
-    init(desktopMutationWatermarkStore: DesktopMutationWatermarkStore = DesktopMutationWatermarkStore()) {
+    init(
+        desktopMutationWatermarkStore: DesktopMutationWatermarkStore = DesktopMutationWatermarkStore(),
+        desktopLockSession: DesktopLockSession? = .currentProcess(),
+        makeLocalSnapshotManager: @escaping () -> any SnapshotManagerProtocol = {
+            SnapshotManager(desktopMutationWatermarkStore: DesktopMutationWatermarkStore())
+        }
+    ) {
         self.desktopMutationWatermarkStore = desktopMutationWatermarkStore
+        self.desktopLockSession = desktopLockSession
+        self.makeLocalSnapshotManager = makeLocalSnapshotManager
+    }
+
+    /// Whether this process generation can be named as a lease owner.
+    var identifiesDesktopLockSession: Bool {
+        self.desktopLockSession != nil
+    }
+
+    /// Authority over the lease in the same store, and for the same session, that these barriers check.
+    var desktopLockAuthority: MCPDesktopLockAuthority? {
+        self.desktopLockSession.map {
+            MCPDesktopLockAuthority(store: self.desktopMutationWatermarkStore, session: $0)
+        }
+    }
+
+    func desktopLockAdmission() async throws -> DesktopLockAdmission {
+        try await self.desktopMutationWatermarkStore.desktopLockAdmission(session: self.desktopLockSession)
+    }
+
+    /// For a call whose barrier the executing host takes. Pass `nil` for a call without an earlier observation.
+    /// `blockingEveryGrant` is for a host that checks no lease, so grants to any session must wait for its reply.
+    func holdDesktopLockAdmission(
+        _ admission: DesktopLockAdmission?,
+        blockingEveryGrant: Bool = false
+    ) async throws -> DesktopLockDispatchHold {
+        if let admission {
+            return try await self.desktopMutationWatermarkStore.holdDesktopLockAdmission(
+                admission,
+                blockingEveryGrant: blockingEveryGrant
+            )
+        }
+        let observed = try await self.desktopLockAdmission()
+        return try await self.desktopMutationWatermarkStore.holdDesktopLockAdmission(
+            observed,
+            blockingEveryGrant: blockingEveryGrant
+        )
+    }
+
+    func endDesktopLockDispatchHold(_ hold: DesktopLockDispatchHold) {
+        self.desktopMutationWatermarkStore.endDesktopLockDispatchHold(hold)
+    }
+
+    private func installBarrier(
+        at startedAt: Date,
+        lockAdmission: DesktopLockAdmission?
+    ) async throws -> DesktopMutationWatermarkStore.PendingMutation {
+        guard let lockAdmission else {
+            // Without an earlier observation the calling process is checked against the lease at the barrier.
+            return try await self.desktopMutationWatermarkStore.beginMutationCancellable(at: startedAt)
+        }
+        return try await self.desktopMutationWatermarkStore.beginMutationCancellable(
+            at: startedAt,
+            lockAdmission: lockAdmission
+        )
     }
 
     var hasFailedInvalidationAttempt: Bool {
@@ -76,16 +142,17 @@ final class InteractionMutationTracker {
     }
 
     @discardableResult
-    func beginDurableMutation(at startedAt: Date = Date()) async throws -> Bool {
+    func beginDurableMutation(
+        at startedAt: Date = Date(),
+        lockAdmission: DesktopLockAdmission? = nil
+    ) async throws -> Bool {
         guard self.pendingDesktopMutation == nil else { return false }
         guard !self.durableMutationAcquisitionInFlight else {
             throw PeekabooError.operationError(message: "A previous local desktop mutation barrier is still pending")
         }
         self.durableMutationAcquisitionInFlight = true
         defer { self.durableMutationAcquisitionInFlight = false }
-        self.pendingDesktopMutation = try await self.desktopMutationWatermarkStore.beginMutationCancellable(
-            at: startedAt
-        )
+        self.pendingDesktopMutation = try await self.installBarrier(at: startedAt, lockAdmission: lockAdmission)
         self.durableMutationLeaseCount = 1
         return true
     }
@@ -108,15 +175,21 @@ final class InteractionMutationTracker {
         self.durableMutationLeaseCount = 1
     }
 
-    func beginConcurrentDurableMutation(id: UUID, at startedAt: Date = Date()) async throws {
+    func beginConcurrentDurableMutation(
+        id: UUID,
+        at startedAt: Date = Date(),
+        lockAdmission: DesktopLockAdmission? = nil
+    ) async throws {
         guard self.pendingConcurrentDesktopMutations[id] == nil,
               self.concurrentMutationAcquisitionsInFlight.insert(id).inserted
         else {
             throw PeekabooError.operationError(message: "Concurrent desktop mutation was prepared more than once")
         }
         defer { self.concurrentMutationAcquisitionsInFlight.remove(id) }
-        self.pendingConcurrentDesktopMutations[id] = try await self.desktopMutationWatermarkStore
-            .beginMutationCancellable(at: startedAt)
+        self.pendingConcurrentDesktopMutations[id] = try await self.installBarrier(
+            at: startedAt,
+            lockAdmission: lockAdmission
+        )
     }
 
     func completeConcurrentDurableMutation(
@@ -201,6 +274,14 @@ final class InteractionMutationTracker {
         self.preservedAt = nil
     }
 
+    /// Whether `error` is a refusal that proves its request dispatched nothing and is safe to retry.
+    static func provesNothingWasDispatched(_ error: any Error) -> Bool {
+        let metadata = actionErrorEnvelopeMetadata(for: error, isActionCommand: true)
+        guard let outcome = metadata.outcome else { return false }
+        return outcome.state == .refused && outcome.dispatchState == .none && outcome.retrySafety == .safe
+            && metadata.retrySafe == true && metadata.mutationDispatched == false
+    }
+
     func cancelUncommittedMutation(sequence: UInt64) {
         guard self.mutationSequence == sequence else { return }
         self.mutationStartedAt = nil
@@ -208,6 +289,55 @@ final class InteractionMutationTracker {
         self.failedInvalidationCutoff = nil
         self.preservedSnapshotID = nil
         self.preservedAt = nil
+    }
+}
+
+/// The mutation mark one command makes ahead of its input. A refusal that proves nothing was dispatched takes it
+/// back, so that command invalidates nobody's snapshots. An earlier owner's mark, a step that may already have changed
+/// the desktop, and a failed or preserved boundary all keep it.
+@MainActor
+final class PreDispatchMutationMark {
+    private let tracker: InteractionMutationTracker
+    /// What the command's earlier steps, observation refreshes among them, reported they did.
+    private let steps: CommandActionSequenceAccumulator?
+    private let hadPriorMark: Bool
+    private var isCommitted = false
+
+    init(tracker: InteractionMutationTracker, steps: CommandActionSequenceAccumulator? = nil) {
+        self.tracker = tracker
+        self.steps = steps
+        self.hadPriorMark = tracker.mutationStartedAt != nil
+    }
+
+    /// Call once a step that may have changed the desktop has run.
+    func commit() {
+        self.isCommitted = true
+    }
+
+    /// Call after a setup focus ran. Only a result that proves it dispatched nothing leaves the mark withdrawable.
+    func commit(after setupFocus: UIAutomationActionResult<Void>) {
+        if setupFocus.outcome?.dispatchState.mutationDispatched != false {
+            self.commit()
+        }
+    }
+
+    /// `beforeRefresh` of an observation refresh, which may change the desktop. What it did is judged by its report.
+    func beginRefresh(at startedAt: Date) {
+        self.tracker.begin(at: startedAt)
+    }
+
+    /// Call with the failure the command is about to report.
+    func withdraw(refusedBy error: any Error) {
+        guard !self.isCommitted,
+              self.steps?.mutationDisposition.mutationDispatched != true,
+              !self.hadPriorMark,
+              self.tracker.mutationStartedAt != nil,
+              !self.tracker.hasFailedInvalidationAttempt,
+              self.tracker.preservedSnapshotID == nil,
+              self.tracker.preservedAt == nil,
+              InteractionMutationTracker.provesNothingWasDispatched(error)
+        else { return }
+        self.tracker.cancelUncommittedMutation(sequence: self.tracker.mutationSequence)
     }
 }
 
@@ -591,8 +721,14 @@ extension CommandRuntime {
     func withCaptureFocusMutation(
         _ operation: () async throws -> Void
     ) async rethrows {
+        let mark = PreDispatchMutationMark(tracker: self.interactionMutationTracker)
         self.beginInteractionMutation()
-        try await operation()
+        do {
+            try await operation()
+        } catch {
+            mark.withdraw(refusedBy: error)
+            throw error
+        }
         self.beginInteractionMutation(preservingSnapshotsCreatedAfterBoundary: true)
     }
 
@@ -626,6 +762,7 @@ extension CommandRuntime {
             snapshots: services.snapshots,
             selectedRemoteSocketPath: selectedRemoteSocketPath,
             remoteSocketPaths: snapshotInvalidationRemoteSocketPaths,
+            makeLocalSnapshotManager: interactionMutationTracker.makeLocalSnapshotManager,
             mutationTracker: interactionMutationTracker
         )
     }
@@ -635,10 +772,12 @@ extension CommandRuntime {
             targets: .init(
                 snapshots: services.snapshots,
                 selectedRemoteSocketPath: selectedRemoteSocketPath,
-                remoteSocketPaths: snapshotInvalidationRemoteSocketPaths
+                remoteSocketPaths: snapshotInvalidationRemoteSocketPaths,
+                makeLocalSnapshotManager: interactionMutationTracker.makeLocalSnapshotManager
             ),
             logger: logger,
-            mutationTracker: interactionMutationTracker
+            mutationTracker: interactionMutationTracker,
+            hostAdmitsDesktopLock: (services as? RemotePeekabooServices)?.supportsDesktopLockAdmission == true
         )
     }
 }
@@ -653,8 +792,10 @@ private final class RuntimeMCPToolSnapshotMutationCoordinator: MCPToolSnapshotMu
     private let logger: Logger
     private let mutationTracker: InteractionMutationTracker
     private let hasRemoteSelection: Bool
+    private let hostAdmitsDesktopLock: Bool
     private var preparedLocalMutationIDs: Set<UUID> = []
     private var preparedConcurrentMutationIDs: Set<UUID> = []
+    private var desktopLockDispatchHolds: [UUID: DesktopLockDispatchHold] = [:]
     private var completedPreparedMutationIDs: Set<UUID> = []
     private var trackingReceipts: [UUID: TrackingReceipt] = [:]
     private var latestPreparedSequenceByBoundary: [Date: UInt64] = [:]
@@ -663,16 +804,28 @@ private final class RuntimeMCPToolSnapshotMutationCoordinator: MCPToolSnapshotMu
     init(
         targets: InteractionObservationInvalidator.MutationTargets,
         logger: Logger,
-        mutationTracker: InteractionMutationTracker
+        mutationTracker: InteractionMutationTracker,
+        hostAdmitsDesktopLock: Bool
     ) {
         self.targets = targets
         self.logger = logger
         self.mutationTracker = mutationTracker
+        self.hostAdmitsDesktopLock = hostAdmitsDesktopLock
         self.hasRemoteSelection = targets.selectedRemoteSocketPath != nil
+    }
+
+    func captureDesktopLockAdmission() async throws -> DesktopLockAdmission? {
+        try await self.mutationTracker.desktopLockAdmission()
     }
 
     func prepareMutation(_ scope: MCPToolSnapshotMutationScope) async throws {
         try await self.prepareMutation(scope, durableBarrier: .exclusive)
+    }
+
+    func reserveDesktopLock() async throws -> @MainActor @Sendable () -> Void {
+        let hold = try await self.mutationTracker.holdDesktopLockAdmission(nil, blockingEveryGrant: true)
+        let tracker = self.mutationTracker
+        return { tracker.endDesktopLockDispatchHold(hold) }
     }
 
     func prepareConcurrentMutation(_ scope: MCPToolSnapshotMutationScope) async throws {
@@ -689,20 +842,10 @@ private final class RuntimeMCPToolSnapshotMutationCoordinator: MCPToolSnapshotMu
         durableBarrier: DurableBarrierMode
     ) async throws {
         guard scope.effect != .freshObservation else { return }
-        let needsCallerBarrier = !self.hasRemoteSelection || scope.effect != .mutationProducingFreshObservation
-        if needsCallerBarrier {
-            switch durableBarrier {
-            case .exclusive:
-                guard try await self.mutationTracker.beginDurableMutation(at: scope.startedAt) else {
-                    throw PeekabooError.operationError(
-                        message: "A previous local desktop mutation barrier is still pending"
-                    )
-                }
-                self.preparedLocalMutationIDs.insert(scope.id)
-            case .concurrent:
-                try await self.mutationTracker.beginConcurrentDurableMutation(id: scope.id, at: scope.startedAt)
-                self.preparedConcurrentMutationIDs.insert(scope.id)
-            }
+        // A request that cannot act takes no barrier, whose record a lease would refuse and which would hide the
+        // lock holder's observations. Its snapshot accounting below is the same.
+        if scope.requiresDesktopLock {
+            try await self.takeBarrier(for: scope, durableBarrier: durableBarrier)
         }
         self.mutationTracker.begin(
             at: scope.startedAt,
@@ -713,6 +856,42 @@ private final class RuntimeMCPToolSnapshotMutationCoordinator: MCPToolSnapshotMu
         self.trackingReceipts[scope.id] = TrackingReceipt(
             boundaryStartedAt: boundaryStartedAt
         )
+    }
+
+    private func takeBarrier(
+        for scope: MCPToolSnapshotMutationScope,
+        durableBarrier: DurableBarrierMode
+    ) async throws {
+        let needsCallerBarrier = !self.hasRemoteSelection || scope.effect != .mutationProducingFreshObservation
+        if needsCallerBarrier {
+            switch durableBarrier {
+            case .exclusive:
+                guard try await self.mutationTracker.beginDurableMutation(
+                    at: scope.startedAt,
+                    lockAdmission: scope.desktopLockAdmission
+                ) else {
+                    throw PeekabooError.operationError(
+                        message: "A previous local desktop mutation barrier is still pending"
+                    )
+                }
+                self.preparedLocalMutationIDs.insert(scope.id)
+            case .concurrent:
+                try await self.mutationTracker.beginConcurrentDurableMutation(
+                    id: scope.id,
+                    at: scope.startedAt,
+                    lockAdmission: scope.desktopLockAdmission
+                )
+                self.preparedConcurrentMutationIDs.insert(scope.id)
+            }
+        } else {
+            // The selected host takes this call's barrier. Until its response, this process gets no new lease that
+            // the call could reach that barrier under. A host that checks no lease gets none granted to anyone; a
+            // pending record here instead would make that host forbid preserving the observation it produces.
+            self.desktopLockDispatchHolds[scope.id] = try await self.mutationTracker.holdDesktopLockAdmission(
+                scope.desktopLockAdmission,
+                blockingEveryGrant: !self.hostAdmitsDesktopLock
+            )
+        }
     }
 
     func completeMutationBarrier(
@@ -744,6 +923,7 @@ private final class RuntimeMCPToolSnapshotMutationCoordinator: MCPToolSnapshotMu
 
     @discardableResult
     func completeMutation(_ scope: MCPToolSnapshotMutationScope, succeeded: Bool) async -> Bool {
+        self.endDesktopLockDispatchHold(scope.id)
         if let receipt = self.trackingReceipts.removeValue(forKey: scope.id) {
             self.committedBoundaries.insert(receipt.boundaryStartedAt)
         }
@@ -813,6 +993,7 @@ private final class RuntimeMCPToolSnapshotMutationCoordinator: MCPToolSnapshotMu
     }
 
     func cancelMutation(_ scope: MCPToolSnapshotMutationScope) async -> Bool {
+        self.endDesktopLockDispatchHold(scope.id)
         do {
             if self.preparedLocalMutationIDs.contains(scope.id) {
                 try self.mutationTracker.cancelDurableMutation()
@@ -842,6 +1023,11 @@ private final class RuntimeMCPToolSnapshotMutationCoordinator: MCPToolSnapshotMu
         }
         self.pruneInactiveBoundaryState()
         return true
+    }
+
+    private func endDesktopLockDispatchHold(_ id: UUID) {
+        guard let hold = self.desktopLockDispatchHolds.removeValue(forKey: id) else { return }
+        self.mutationTracker.endDesktopLockDispatchHold(hold)
     }
 
     private func pruneInactiveBoundaryState() {

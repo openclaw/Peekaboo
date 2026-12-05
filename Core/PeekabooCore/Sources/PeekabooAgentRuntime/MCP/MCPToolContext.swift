@@ -38,6 +38,8 @@ public struct MCPToolContext: @unchecked Sendable {
     private typealias PendingInvalidationRecovery = @MainActor @Sendable () async throws -> ToolResponse?
 
     public let executionHost: PeekabooServiceExecutionHost
+    /// Present only on a public MCP server whose route enforces the lock. It exposes the `desktop_lock` tool.
+    public var desktopLock: MCPDesktopLockAuthority?
     public let automation: any UIAutomationServiceProtocol
     public let menu: any MenuServiceProtocol
     public let windows: any WindowManagementServiceProtocol
@@ -339,20 +341,55 @@ extension MCPToolContext {
         arguments: ToolArguments) async throws -> ToolResponse
     {
         let effect = MCPToolSnapshotMutationPolicy.effect(toolName: tool.name, arguments: arguments)
-        let mutationLane = self.mutationLane(for: tool.name, arguments: arguments)
-        let mutationExecutionGate = mutationLane.gate
-        let usesCoordinatorBarrier = mutationLane.usesCoordinatorBarrier
         if let rejection = self.executionRejection(tool, arguments: arguments, snapshotEffect: effect) {
             return rejection
         }
+        // Observed before any lane wait: a lease granted from here on, even to this session, does not admit the call.
+        let lockAdmission: DesktopLockAdmission?
+        do {
+            lockAdmission = self.requiresDesktopLock(toolName: tool.name, arguments: arguments)
+                ? try await self.desktopLockAdmission(for: effect)
+                : nil
+        } catch let error as DesktopLockError {
+            return MCPDesktopLockMetadata.refusalResponse(error)
+        }
+        return try await self.executeInLane(tool, arguments: arguments, effect: effect, lockAdmission: lockAdmission)
+    }
+
+    /// A launch that neither activates, creates an instance, nor delivers targets can only verify a running
+    /// application or refuse, where the application service guarantees that check. It is the one request with a
+    /// mutation effect that the lock does not cover; a runtime without the guarantee could act, so it stays covered.
+    @MainActor
+    private func requiresDesktopLock(toolName: String, arguments: ToolArguments) -> Bool {
+        !(toolName == "app" && MCPToolRequestSemantics.isSafeBackgroundApplicationLaunchNoOp(arguments) &&
+            self.applications.supportsSafeBackgroundApplicationLaunchNoOp)
+    }
+
+    /// Lock administration reads no UI snapshot, and synchronizing before it would keep the temporary cutoff of
+    /// another change that is still pending, even if that change is then withdrawn.
+    @MainActor
+    private func synchronizeUISnapshots(before toolName: String) async {
+        guard toolName != "desktop_lock" else { return }
         await self.uiSnapshots.synchronizeImplicitLatestInvalidationWatermark(
             self.snapshots.effectiveImplicitLatestInvalidationWatermark)
+    }
+
+    @MainActor
+    private func executeInLane(
+        _ tool: any MCPTool,
+        arguments: ToolArguments,
+        effect: MCPToolSnapshotEffect,
+        lockAdmission: DesktopLockAdmission?) async throws -> ToolResponse
+    {
+        let mutationLane = self.mutationLane(for: tool.name, arguments: arguments)
+        let usesCoordinatorBarrier = mutationLane.usesCoordinatorBarrier
+        await self.synchronizeUISnapshots(before: tool.name)
         guard effect != .none else {
             return try await self.executeReadOnlyTool(tool, arguments: arguments)
         }
 
         let sharedInvalidationGate = self.snapshotExecutionGate
-        let usesSeparateMutationGate = mutationExecutionGate !== sharedInvalidationGate
+        let usesSeparateMutationGate = mutationLane.gate !== sharedInvalidationGate
         try await self.acquireMutationLane(mutationLane)
         do {
             if let blocked = try await self.prepareMutationLaneForExecution(
@@ -397,12 +434,14 @@ extension MCPToolContext {
         }
         let executionArguments = targetAuthorization.arguments
 
-        let scope = MCPToolSnapshotMutationScope(
+        var scope = MCPToolSnapshotMutationScope(
             toolName: tool.name,
             effect: effect,
             preservedSnapshotID: effect == .mutationProducingFreshObservation
                 ? executionArguments.getString("snapshot")
                 : nil)
+        scope.desktopLockAdmission = lockAdmission
+        scope.requiresDesktopLock = self.requiresDesktopLock(toolName: tool.name, arguments: arguments)
         var mutationPrepared = false
         var toolStarted = false
         do {
@@ -482,12 +521,14 @@ extension MCPToolContext {
                 }
 
                 await self.releaseMutationLane(mutationLane)
-                return Self.mutationCompletionWarningResponse(
-                    response,
-                    toolName: tool.name)
+                return Self.mutationCompletionWarningResponse(response, toolName: tool.name)
             }
             await self.releaseMutationLane(mutationLane)
             return response
+        } catch let error as DesktopLockError where !mutationPrepared {
+            // The barrier recorded nothing, so this call was refused rather than failed.
+            await self.releaseMutationLane(mutationLane)
+            return MCPDesktopLockMetadata.refusalResponse(error)
         } catch {
             if mutationPrepared {
                 _ = await self.cleanupFailedMutation(
@@ -682,6 +723,15 @@ extension MCPToolContext {
         return nil
     }
 
+    private func desktopLockAdmission(for effect: MCPToolSnapshotEffect) async throws -> DesktopLockAdmission? {
+        switch effect {
+        case .none, .freshObservation:
+            nil
+        case .conditionalMutation, .mutation, .mutationProducingFreshObservation:
+            try await self.snapshotMutationCoordinator?.captureDesktopLockAdmission()
+        }
+    }
+
     @MainActor
     private func prepareMutation(
         _ scope: MCPToolSnapshotMutationScope,
@@ -723,9 +773,39 @@ extension MCPToolContext {
 
         try Task.checkCancellation()
         let response = try await AuthorizedDesktopTargetPlan.$current.withValue(authorization.targetPlan) {
-            try await tool.execute(arguments: authorization.arguments)
+            try await self.executeAdmittingImplicitConnections(tool, arguments: authorization.arguments)
         }
         try Task.checkCancellation()
+        return response
+    }
+
+    /// A read can still make the browser tool start its provider. That connection, unlike a read served by a live one,
+    /// is checked against the desktop lock and holds back a grant while it is made.
+    @MainActor
+    private func executeAdmittingImplicitConnections(
+        _ tool: any MCPTool,
+        arguments: ToolArguments) async throws -> ToolResponse
+    {
+        guard tool.name == "browser", let coordinator = self.snapshotMutationCoordinator else {
+            return try await tool.execute(arguments: arguments)
+        }
+        let refusal = ImplicitConnectionRefusal()
+        let admit: BrowserMCPImplicitConnectionAdmission.Admit = {
+            do {
+                // A reservation, not a pending mutation: a connection changes no desktop state.
+                let release = try await coordinator.reserveDesktopLock()
+                return { release() }
+            } catch let error as DesktopLockError {
+                refusal.error = error
+                throw error.preDispatchRefusal(route: .local)
+            }
+        }
+        let response = try await BrowserMCPImplicitConnectionAdmission.$current.withValue(admit) {
+            try await tool.execute(arguments: arguments)
+        }
+        if let error = refusal.error {
+            return MCPDesktopLockMetadata.refusalResponse(error)
+        }
         return response
     }
 
@@ -821,7 +901,7 @@ extension MCPToolContext {
     }
 
     func replacingSnapshotOwner(with owner: MCPToolSnapshotOwner) -> Self {
-        Self(
+        var replacement = Self(
             automation: self.automation,
             menu: self.menu,
             windows: self.windows,
@@ -845,6 +925,8 @@ extension MCPToolContext {
             executionAuthority: self.executionAuthority,
             executionHost: self.executionHost,
             capturePreflightRefusal: self.capturePreflightRefusal)
+        replacement.desktopLock = self.desktopLock
+        return replacement
     }
 }
 
@@ -1415,4 +1497,9 @@ extension MCPToolContext {
         ])
         return .object(metadata)
     }
+}
+
+@MainActor
+private final class ImplicitConnectionRefusal {
+    var error: DesktopLockError?
 }

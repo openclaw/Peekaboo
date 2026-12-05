@@ -43,7 +43,7 @@ extension MCPToolContext {
     }
 
     private func replacingBrowser(with browser: any BrowserMCPClientProviding) -> Self {
-        Self(
+        var replacement = Self(
             automation: self.automation,
             menu: self.menu,
             windows: self.windows,
@@ -66,5 +66,7 @@ extension MCPToolContext {
             executionAuthority: self.executionAuthority,
             executionHost: self.executionHost,
             capturePreflightRefusal: self.capturePreflightRefusal)
+        replacement.desktopLock = self.desktopLock
+        return replacement
     }
 }

@@ -169,15 +169,19 @@ struct InteractionObservationRefreshDependencies {
     let desktopObservation: any DesktopObservationServiceProtocol
     let snapshots: any SnapshotManagerProtocol
     let beginMutation: ((Date) -> Void)?
+    /// Receives what the observation itself did, for a command that must report it when a later step is refused.
+    let actionSequence: CommandActionSequenceAccumulator?
 
     init(
         desktopObservation: any DesktopObservationServiceProtocol,
         snapshots: any SnapshotManagerProtocol,
-        beginMutation: ((Date) -> Void)? = nil
+        beginMutation: ((Date) -> Void)? = nil,
+        actionSequence: CommandActionSequenceAccumulator? = nil
     ) {
         self.desktopObservation = desktopObservation
         self.snapshots = snapshots
         self.beginMutation = beginMutation
+        self.actionSequence = actionSequence
     }
 }
 
@@ -208,6 +212,7 @@ enum InteractionObservationRefresher {
         target: InteractionTargetOptions,
         services: any PeekabooServiceProviding,
         logger: Logger,
+        recordingIn actionSequence: CommandActionSequenceAccumulator? = nil,
         beforeRefresh: ((Date) -> Void)? = nil
     ) async throws -> InteractionObservationContext {
         try await self.refreshForTargetIfNeeded(
@@ -217,7 +222,8 @@ enum InteractionObservationRefresher {
             dependencies: InteractionObservationRefreshDependencies(
                 desktopObservation: services.desktopObservation,
                 snapshots: services.snapshots,
-                beginMutation: beforeRefresh
+                beginMutation: beforeRefresh,
+                actionSequence: actionSequence
             ),
             logger: logger
         )
@@ -255,6 +261,7 @@ enum InteractionObservationRefresher {
         target: InteractionTargetOptions,
         services: any PeekabooServiceProviding,
         logger: Logger,
+        recordingIn actionSequence: CommandActionSequenceAccumulator? = nil,
         beforeRefresh: ((Date) -> Void)? = nil
     ) async throws -> InteractionObservationContext {
         var refreshed = observation
@@ -265,6 +272,7 @@ enum InteractionObservationRefresher {
                 target: target,
                 services: services,
                 logger: logger,
+                recordingIn: actionSequence,
                 beforeRefresh: beforeRefresh
             )
         }
@@ -277,6 +285,7 @@ enum InteractionObservationRefresher {
         target: InteractionTargetOptions,
         services: any PeekabooServiceProviding,
         logger: Logger,
+        recordingIn actionSequence: CommandActionSequenceAccumulator? = nil,
         beforeRefresh: ((Date) -> Void)? = nil
     ) async throws -> InteractionObservationContext {
         try await self.refreshForMissingQueryIfNeeded(
@@ -286,7 +295,8 @@ enum InteractionObservationRefresher {
             dependencies: InteractionObservationRefreshDependencies(
                 desktopObservation: services.desktopObservation,
                 snapshots: services.snapshots,
-                beginMutation: beforeRefresh
+                beginMutation: beforeRefresh,
+                actionSequence: actionSequence
             ),
             logger: logger
         )
@@ -324,6 +334,7 @@ enum InteractionObservationRefresher {
         target: InteractionTargetOptions,
         services: any PeekabooServiceProviding,
         logger: Logger,
+        recordingIn actionSequence: CommandActionSequenceAccumulator? = nil,
         beforeRefresh: ((Date) -> Void)? = nil
     ) async throws -> InteractionObservationContext {
         try await self.refreshForMissingElementIfNeeded(
@@ -333,7 +344,8 @@ enum InteractionObservationRefresher {
             dependencies: InteractionObservationRefreshDependencies(
                 desktopObservation: services.desktopObservation,
                 snapshots: services.snapshots,
-                beginMutation: beforeRefresh
+                beginMutation: beforeRefresh,
+                actionSequence: actionSequence
             ),
             logger: logger
         )
@@ -378,24 +390,34 @@ enum InteractionObservationRefresher {
         let observationStartedAt = Date()
         dependencies.beginMutation?(observationStartedAt)
         let snapshotID = try await dependencies.snapshots.createSnapshot(pendingAt: observationStartedAt)
+        let request = DesktopObservationRequest(
+            target: requestTarget,
+            capture: DesktopCaptureOptions(
+                engine: .auto,
+                scale: .logical1x,
+                visualizerMode: .none
+            ),
+            detection: DesktopDetectionOptions(
+                mode: .accessibility,
+                allowWebFocusFallback: allowWebFocusFallback
+            ),
+            output: DesktopObservationOutputOptions(
+                saveSnapshot: true,
+                snapshotID: snapshotID
+            )
+        )
         let result: DesktopObservationResult
         do {
-            result = try await dependencies.desktopObservation.observe(DesktopObservationRequest(
-                target: requestTarget,
-                capture: DesktopCaptureOptions(
-                    engine: .auto,
-                    scale: .logical1x,
-                    visualizerMode: .none
-                ),
-                detection: DesktopDetectionOptions(
-                    mode: .accessibility,
-                    allowWebFocusFallback: allowWebFocusFallback
-                ),
-                output: DesktopObservationOutputOptions(
-                    saveSnapshot: true,
-                    snapshotID: snapshotID
-                )
-            ))
+            result = try await self.observe(request, dependencies: dependencies)
+        } catch {
+            await self.discardReservation(snapshotID, after: error, snapshots: dependencies.snapshots)
+            // A refresh refused before dispatch changed nothing, so earlier published snapshots stand.
+            if !InteractionMutationTracker.provesNothingWasDispatched(error) {
+                _ = try? await dependencies.snapshots.invalidateImplicitLatestSnapshot(through: Date())
+            }
+            throw error
+        }
+        do {
             guard result.elements != nil else {
                 if requireElementResult {
                     throw PeekabooError.snapshotNotAvailable(
@@ -422,9 +444,7 @@ enum InteractionObservationRefresher {
                 )
             }
         } catch {
-            if !PendingSnapshotCleanupPolicy.shouldPreserveReservation(after: error) {
-                try? await dependencies.snapshots.cleanSnapshot(snapshotId: snapshotID)
-            }
+            await self.discardReservation(snapshotID, after: error, snapshots: dependencies.snapshots)
             _ = try? await dependencies.snapshots.invalidateImplicitLatestSnapshot(through: Date())
             throw error
         }
@@ -437,6 +457,40 @@ enum InteractionObservationRefresher {
             snapshotId: snapshotID,
             source: .latest
         )
+    }
+
+    /// Observes and records what the observation itself did: it may focus web content before any requested input.
+    private static func observe(
+        _ request: DesktopObservationRequest,
+        dependencies: InteractionObservationRefreshDependencies
+    ) async throws -> DesktopObservationResult {
+        guard let actionSequence = dependencies.actionSequence else {
+            return try await dependencies.desktopObservation.observe(request)
+        }
+        let result: DesktopObservationResult
+        var reported: DesktopActionOutcome?
+        if let service = dependencies.desktopObservation as? any DesktopObservationActionResultProviding {
+            let actionResult = try await service.observeActionResult(request)
+            result = actionResult.payload
+            reported = actionResult.outcome
+        } else {
+            result = try await dependencies.desktopObservation.observe(request)
+        }
+        // Without a report, a request that permits a change is not proof that none happened.
+        let outcome = reported ?? DesktopObservationService.observationMutationDelivery(for: request).map {
+            DesktopActionOutcome.dispatchedUnverified(delivery: $0, evidence: .deliveryAccepted, unitCount: .one)
+        }
+        try actionSequence.record(outcome: outcome, operation: "Observation refresh")
+        return result
+    }
+
+    private static func discardReservation(
+        _ snapshotID: String,
+        after error: any Error,
+        snapshots: any SnapshotManagerProtocol
+    ) async {
+        guard !PendingSnapshotCleanupPolicy.shouldPreserveReservation(after: error) else { return }
+        try? await snapshots.cleanSnapshot(snapshotId: snapshotID)
     }
 
     private static func certifiedPublicationBoundary(

@@ -384,6 +384,8 @@ public struct PeekabooBridgeHostIdentity: Codable, Sendable, Equatable {
 /// Stable raw capability names advertised by current hosts. The wire representation remains an
 /// array of strings so clients can safely ignore capabilities introduced by later builds.
 public enum PeekabooBridgeHostCapability {
+    /// The host admits desktop mutations past the shared per-user lease using each peer's kernel identity.
+    public static let desktopLockAdmission = "desktopLockAdmission"
     public static let scopedMenuBarActions = "scopedMenuBarActions"
     public static let systemAlertDialogDiscovery = "systemAlertDialogDiscovery"
     public static let hostGenerationIdentity = "hostGenerationIdentity"

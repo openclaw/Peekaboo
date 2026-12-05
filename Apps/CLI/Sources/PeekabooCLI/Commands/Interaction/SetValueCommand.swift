@@ -186,6 +186,7 @@ enum ElementActionCommandExecutor {
         let logger = runtime.logger
         logger.setJsonOutputMode(runtime.configuration.jsonOutput)
         let actionSequence = CommandActionSequenceAccumulator()
+        let refreshSequence = CommandActionSequenceAccumulator()
         let actionRoute = commandActionRoute(for: runtime.services)
 
         do {
@@ -212,6 +213,7 @@ enum ElementActionCommandExecutor {
                 target: target,
                 services: services,
                 logger: logger,
+                recordingIn: refreshSequence,
                 beforeRefresh: { startedAt in
                     refreshRuntime.beginInteractionMutation(at: startedAt)
                 }
@@ -305,7 +307,12 @@ enum ElementActionCommandExecutor {
                 message: "Element action failed after foreground focus may have changed desktop state.",
                 hint: "Observe the exact target before deciding whether to retry the element action."
             )
-            handleError(preservedError)
+            handleError(refreshSequence.preservingFailure(
+                preservedError,
+                fallbackRoute: actionRoute,
+                message: "Element action failed after an element refresh that may have changed desktop state.",
+                hint: "Observe the exact target before deciding whether to retry the element action."
+            ))
             throw ExitCode.failure
         }
     }

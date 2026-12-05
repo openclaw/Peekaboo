@@ -74,11 +74,18 @@ extension ClipboardCommand {
             self.runtime = runtime
             self.logger.setJsonOutputMode(self.jsonOutput)
 
+            let promptHold = try await clipboardPromptHold(
+                allowPrompt: self.allowPrompt,
+                clipboard: self.services.clipboard,
+                tracker: runtime.interactionMutationTracker
+            )
+
             do {
                 let preferType = self.prefer.flatMap { UTType($0) }
-                guard let result = try readClipboard(
-                    self.services.clipboard, prefer: preferType, allowPrompt: self.allowPrompt
-                ) else {
+                let read = try releasingClipboardPrompt(promptHold, on: runtime.interactionMutationTracker) {
+                    try readClipboard(self.services.clipboard, prefer: preferType, allowPrompt: self.allowPrompt)
+                }
+                guard let result = read else {
                     throw ValidationError("Clipboard is empty")
                 }
 
@@ -268,12 +275,20 @@ extension ClipboardCommand {
             self.runtime = runtime
             self.logger.setJsonOutputMode(self.jsonOutput)
 
+            let promptHold = try await clipboardPromptHold(
+                allowPrompt: self.allowPrompt,
+                clipboard: self.services.clipboard,
+                tracker: runtime.interactionMutationTracker
+            )
+
             do {
                 let slotName = self.slot ?? "0"
-                if self.allowPrompt {
-                    try clipboardReadAccessProvider(self.services.clipboard).save(slot: slotName, allowPrompt: true)
-                } else {
-                    try self.services.clipboard.save(slot: slotName)
+                try releasingClipboardPrompt(promptHold, on: runtime.interactionMutationTracker) {
+                    if self.allowPrompt {
+                        try clipboardReadAccessProvider(self.services.clipboard).save(slot: slotName, allowPrompt: true)
+                    } else {
+                        try self.services.clipboard.save(slot: slotName)
+                    }
                 }
                 let payload = ClipboardCommandResult(
                     action: "save",
@@ -448,6 +463,43 @@ private func clipboardReadAccessProvider(
         throw PeekabooError.serviceUnavailable("This clipboard provider does not report native read access policy.")
     }
     return provider
+}
+
+/// `--allow-prompt` can open a native alert in this process, which no Bridge host sees. Unless this caller's reads are
+/// already admitted, check the desktop lock first and hold back grants. A read changes no desktop state, so this is a
+/// reservation rather than a pending mutation. End it with `releasingClipboardPrompt`.
+@MainActor
+private func clipboardPromptHold(
+    allowPrompt: Bool,
+    clipboard: any ClipboardServiceProtocol,
+    tracker: InteractionMutationTracker
+) async throws -> DesktopLockDispatchHold? {
+    // A provider without a read policy refuses the read itself.
+    guard allowPrompt,
+          let provider = clipboard as? any ClipboardReadAccessProviding,
+          !provider.readAccessStatus().readAdmitted
+    else { return nil }
+    do {
+        return try await tracker.holdDesktopLockAdmission(nil, blockingEveryGrant: true)
+    } catch let error as DesktopLockError {
+        throw error.preDispatchRefusal(route: .local)
+    }
+}
+
+/// Runs the clipboard operation a prompt hold covers and ends the hold as soon as it returns or throws: the alert is
+/// gone by then, and writing the result out can stall.
+@MainActor
+private func releasingClipboardPrompt<T>(
+    _ hold: DesktopLockDispatchHold?,
+    on tracker: InteractionMutationTracker,
+    _ operation: () throws -> T
+) rethrows -> T {
+    defer {
+        if let hold {
+            tracker.endDesktopLockDispatchHold(hold)
+        }
+    }
+    return try operation()
 }
 
 @MainActor

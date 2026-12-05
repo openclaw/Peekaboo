@@ -57,6 +57,10 @@ struct ToolsListSubcommand: OutputFormattable, RuntimeBackedCommand {
                 cliStrategy: runtime.configuration.inputStrategy
             ),
             filters: ToolFiltering.currentFilters(),
+            listingDesktopLock: MCPCommand.Serve.offersDesktopLock(
+                services: self.services,
+                mutationTracker: runtime.interactionMutationTracker
+            ),
             log: { [logger] message in logger.debug(message) }
         )
         let sortedTools = self.noSort
@@ -130,7 +134,11 @@ extension ToolsCommand {
                 inputPolicy: self.services.configuration.getUIInputPolicy(
                     cliStrategy: runtime.configuration.inputStrategy
                 ),
-                filters: ToolFiltering.currentFilters()
+                filters: ToolFiltering.currentFilters(),
+                listingDesktopLock: MCPCommand.Serve.offersDesktopLock(
+                    services: self.services,
+                    mutationTracker: runtime.interactionMutationTracker
+                )
             )
             guard let payload = Self.payload(named: self.toolName, tools: tools) else {
                 let names = tools.map(\.name).sorted().joined(separator: ", ")

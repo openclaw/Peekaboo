@@ -526,6 +526,10 @@ extension BridgeCapabilityPolicy {
         return enabledOperations.contains(.listApplications)
     }
 
+    static func supportsDesktopLockAdmission(for handshake: PeekabooBridgeHandshakeResponse) -> Bool {
+        handshake.hostCapabilities?.contains(PeekabooBridgeHostCapability.desktopLockAdmission) == true
+    }
+
     static func supportsImplicitSnapshotInvalidation(for handshake: PeekabooBridgeHandshakeResponse) -> Bool {
         guard handshake.negotiatedVersion >= PeekabooBridgeProtocolVersion(major: 1, minor: 9),
               handshake.supportedOperations.contains(.invalidateImplicitLatestSnapshot)

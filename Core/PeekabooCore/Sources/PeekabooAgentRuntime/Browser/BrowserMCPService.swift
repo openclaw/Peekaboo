@@ -212,6 +212,16 @@ public enum BrowserMCPExecutionConnectionPolicy: Sendable, Equatable {
     case requireExistingLiveReceipt
 }
 
+/// Admission for a connection a session opens on its own while serving a call that was dispatched as a read. Starting
+/// the provider can open Chrome UI and permission prompts, so the session asks immediately before it connects, and
+/// runs the returned closure once that attempt is over. Nothing is asked for a call served by a live connection.
+enum BrowserMCPImplicitConnectionAdmission {
+    typealias End = @MainActor @Sendable () async -> Void
+    typealias Admit = @MainActor @Sendable () async throws -> End
+
+    @TaskLocal static var current: Admit?
+}
+
 enum BrowserMCPLaunchTarget: Sendable, Equatable {
     case exactWebSocket(String)
     case isolated(BrowserMCPChannel)

@@ -45,6 +45,8 @@ struct DragCommand: ActionOutputFormattable, ErrorHandlingCommand, OutputFormatt
         self.runtime = runtime
         self.logger.setJsonOutputMode(self.jsonOutput)
         let startTime = Date()
+        let focusSequence = CommandActionSequenceAccumulator()
+        let mutationMark = PreDispatchMutationMark(tracker: runtime.interactionMutationTracker, steps: focusSequence)
 
         do {
             try self.validateInputs()
@@ -57,19 +59,12 @@ struct DragCommand: ActionOutputFormattable, ErrorHandlingCommand, OutputFormatt
                 fallbackToLatest: needsSnapshot,
                 snapshots: self.services.snapshots
             )
-            let refreshRuntime = self.resolvedRuntime
-            if self.focusOptions.foreground {
-                observation = try await InteractionObservationRefresher.refreshForMissingElementsIfNeeded(
-                    observation,
-                    elementIds: [fromInput.element, toInput.element],
-                    target: self.target,
-                    services: self.services,
-                    logger: self.logger,
-                    beforeRefresh: { startedAt in
-                        refreshRuntime.beginInteractionMutation(at: startedAt)
-                    }
-                )
-            }
+            observation = try await self.refreshForForegroundDrag(
+                observation,
+                elementIds: [fromInput.element, toInput.element],
+                recording: focusSequence,
+                mark: mutationMark
+            )
             if needsSnapshot {
                 _ = try await observation.requireDetectionResult(using: self.services.snapshots)
             } else {
@@ -77,7 +72,8 @@ struct DragCommand: ActionOutputFormattable, ErrorHandlingCommand, OutputFormatt
             }
 
             self.resolvedRuntime.beginInteractionMutation()
-            let focusResult = try await self.setupFocus(observation: observation)
+            let focusResult = try await self.setupFocus(observation: observation, mark: mutationMark)
+            try focusSequence.record(focusResult, operation: "Drag setup focus")
 
             let startResolution = try await self.resolvePoint(
                 elementId: fromInput.element,
@@ -130,13 +126,14 @@ struct DragCommand: ActionOutputFormattable, ErrorHandlingCommand, OutputFormatt
                 profile: movement.profile
             )
             let actionResult: UIAutomationActionResult<Void> = if self.focusOptions.foreground {
-                try await self.performDrag(dragRequest, setupFocus: focusResult)
+                try await self.performDrag(dragRequest, setupFocus: focusResult, mark: mutationMark)
             } else {
                 try await self.performBackgroundDrag(
                     dragRequest,
                     snapshotID: observation.requireSnapshot()
                 )
             }
+            mutationMark.commit()
             AutomationEventLogger.log(
                 .drag,
                 "drag from=(\(Int(startPoint.x)),\(Int(startPoint.y))) to=(\(Int(endPoint.x)),\(Int(endPoint.y))) "
@@ -193,30 +190,66 @@ struct DragCommand: ActionOutputFormattable, ErrorHandlingCommand, OutputFormatt
                 }
             }
         } catch {
-            self.handleError(error)
+            let reported = focusSequence.preservingSetupBeforeRefusal(
+                error,
+                fallbackRoute: commandActionRoute(for: self.services),
+                action: "Drag"
+            )
+            mutationMark.withdraw(refusedBy: reported)
+            self.handleError(reported)
             throw ExitCode.failure
         }
     }
 
-    private func setupFocus(observation: InteractionObservationContext) async throws -> UIAutomationActionResult<Void> {
-        guard self.focusOptions.foreground else { return UIAutomationActionResult(payload: (), outcome: nil) }
-        return try await ensureConfirmedForegroundFocus(
-            snapshotId: observation.focusSnapshotId(for: self.target),
+    /// A foreground drag observes again for an endpoint its latest observation lacks.
+    private func refreshForForegroundDrag(
+        _ observation: InteractionObservationContext,
+        elementIds: [String?],
+        recording focusSequence: CommandActionSequenceAccumulator,
+        mark: PreDispatchMutationMark
+    ) async throws -> InteractionObservationContext {
+        guard self.focusOptions.foreground else { return observation }
+        return try await InteractionObservationRefresher.refreshForMissingElementsIfNeeded(
+            observation,
+            elementIds: elementIds,
             target: self.target,
-            options: self.focusOptions,
             services: self.services,
-            operation: "Drag setup focus"
-        ) ?? UIAutomationActionResult(payload: (), outcome: nil)
+            logger: self.logger,
+            recordingIn: focusSequence,
+            beforeRefresh: { startedAt in
+                mark.beginRefresh(at: startedAt)
+            }
+        )
+    }
+
+    private func setupFocus(
+        observation: InteractionObservationContext,
+        mark: PreDispatchMutationMark
+    ) async throws -> UIAutomationActionResult<Void> {
+        let noFocus = UIAutomationActionResult(payload: (), outcome: nil)
+        guard self.focusOptions.foreground,
+              let focus = try await ensureConfirmedForegroundFocus(
+                  snapshotId: observation.focusSnapshotId(for: self.target),
+                  target: self.target,
+                  options: self.focusOptions,
+                  services: self.services,
+                  operation: "Drag setup focus"
+              )
+        else { return noFocus }
+        mark.commit(after: focus)
+        return focus
     }
 
     private func performDrag(
         _ request: DragRequest,
-        setupFocus: UIAutomationActionResult<Void>
+        setupFocus: UIAutomationActionResult<Void>,
+        mark: PreDispatchMutationMark
     ) async throws -> UIAutomationActionResult<Void> {
         let pointerAction = try await AutomationServiceBridge.drag(
             automation: self.services.automation,
             request: request
         )
+        mark.commit()
         return try withPreservedActionResultOnFailure(
             pointerAction,
             targetIdentity: pointerAction.targetIdentity,

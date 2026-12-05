@@ -9,6 +9,11 @@ import PeekabooFoundation
 /// Shared entry point used by the executable target.
 @MainActor
 public func runPeekabooCLI() async {
+    // Publish owner-lease awareness before any long-lived CLI mode can reach ScreenCaptureKit.
+    // Capture still fails closed later if registration itself was not possible. It writes this user's shared
+    // registry, so it belongs to the executable and not to the argv routing below.
+    try? ScreenCaptureKitOwnerLease.registerCurrentProcessCapability()
+
     let status = await executePeekabooCLI(arguments: CommandLine.arguments)
     Darwin.exit(status)
 }
@@ -16,11 +21,10 @@ public func runPeekabooCLI() async {
 /// Internal helper that runs the CLI and returns an exit code (used by tests).
 /// Expects full argv, including an executable name or path at index zero.
 @MainActor
-func executePeekabooCLI(arguments: [String]) async -> Int32 {
-    // Publish owner-lease awareness before any long-lived CLI mode can reach ScreenCaptureKit.
-    // Capture still fails closed later if registration itself was not possible.
-    try? ScreenCaptureKitOwnerLease.registerCurrentProcessCapability()
-
+func executePeekabooCLI(
+    arguments: [String],
+    runtimeFactory: CommanderRuntimeExecutor.RuntimeFactory = .live
+) async -> Int32 {
     #if DEBUG
     checkBuildStaleness()
     #endif
@@ -33,7 +37,7 @@ func executePeekabooCLI(arguments: [String]) async -> Int32 {
 
     return await ResultEnvelopeContext.$isActionCommand.withValue(isActionCommand) {
         do {
-            try await CommanderRuntimeExecutor.resolveAndRun(arguments: arguments)
+            try await CommanderRuntimeExecutor.resolveAndRun(arguments: arguments, runtimeFactory: runtimeFactory)
             return EXIT_SUCCESS
         } catch let exit as ExitCode {
             return exit.rawValue
@@ -95,7 +99,8 @@ func printGenericError(_ error: any Error, jsonOutput: Bool) {
     } else {
         .UNKNOWN_ERROR
     }
-    let failureCode = ((error as? DesktopActionFailure) ?? envelopeError?.envelopeActionFailure)
+    let thrownFailure = error as? DesktopActionFailure
+    let failureCode = (thrownFailure ?? envelopeError?.envelopeActionFailure)
         .map(desktopActionFailureErrorCode)
     let code = captureOwnershipErrorCode(for: error) ?? envelopeError?.envelopeCode ?? failureCode ?? fallbackCode
     let actionMetadata = actionErrorEnvelopeMetadata(
@@ -117,7 +122,8 @@ func printGenericError(_ error: any Error, jsonOutput: Bool) {
         outputError(
             message: error.localizedDescription,
             code: code,
-            hint: envelopeError?.envelopeHint,
+            hint: envelopeError?.envelopeHint ?? thrownFailure?.hint,
+            details: thrownFailure?.causeDescription,
             effect: actionMetadata.effect,
             retrySafe: actionMetadata.retrySafe,
             mutationDispatched: actionMetadata.mutationDispatched,

@@ -577,6 +577,45 @@ extension InteractionObservationContextTests {
     }
 
     @Test
+    func `A refresh refused before dispatch drops its reservation and keeps the published snapshot`() async throws {
+        let snapshots = CoreSnapshotManagerStub()
+        let published = try await snapshots.createSnapshot(id: "published")
+        try await snapshots.storeDetectionResult(
+            snapshotId: published,
+            result: Self.detectionResult(snapshotId: published, element: Self.buttonElement(id: "B1"))
+        )
+        let observation = await InteractionObservationContext.resolve(
+            explicitSnapshot: nil,
+            fallbackToLatest: true,
+            snapshots: snapshots
+        )
+        let desktopObservation = RecordingDesktopObservationService(
+            elements: Self.detectionResult(snapshotId: "unused", element: Self.buttonElement(id: "B2"))
+        )
+        desktopObservation.observeHandler = { _ in
+            throw DesktopLockError.heldByAnotherSession(remaining: .seconds(30)).preDispatchRefusal(route: .bridge)
+        }
+
+        await #expect(throws: DesktopActionFailure.self) {
+            _ = try await InteractionObservationRefresher.refreshForMissingElementIfNeeded(
+                observation,
+                elementId: "B2",
+                target: InteractionTargetOptions(),
+                dependencies: InteractionObservationRefreshDependencies(
+                    desktopObservation: desktopObservation,
+                    snapshots: snapshots
+                ),
+                logger: Logger.shared
+            )
+        }
+
+        #expect(desktopObservation.requests.count == 1)
+        #expect(snapshots.invalidationCutoffs.isEmpty)
+        #expect(await snapshots.getMostRecentSnapshot() == published)
+        #expect(try await snapshots.listSnapshots().map(\.id) == [published])
+    }
+
+    @Test
     func `Timed out observation refresh keeps late snapshot writes hidden`() async throws {
         let snapshots = CoreSnapshotManagerStub()
         let observation = await InteractionObservationContext.resolve(
