@@ -93,12 +93,10 @@ enum CommanderCLIBinder {
             }
             options.explicitSnapshotID = snapshotID
         }
-        let clipboardMayMutate = Self.clipboardMayMutate(commandType)
-        options.requiresCallerDesktopMutationBarrier = commandType == SwitchSubcommand.self ||
-            commandType == MoveWindowSubcommand.self ||
-            commandType == CaptureActionCommand.self ||
-            clipboardMayMutate ||
-            Self.opensPermissionPromptInCaller(commandType, values: commandValues)
+        options.requiresCallerDesktopMutationBarrier = Self.requiresCallerDesktopMutationBarrier(
+            commandType,
+            values: commandValues
+        )
         options.requiresExactWindowTargetedClicks = Self.requiresExactWindowTargetedClicks(
             commandType,
             parsedValues: parsedValues
@@ -510,17 +508,19 @@ enum CommanderCLIBinder {
         commandType == PermissionsCommand.RequestSubcommand.self
     }
 
-    /// Accessibility and Screen Recording prompts open in this process even with a Bridge host selected, so only a
-    /// caller barrier checks the desktop lock for them. Event Synthesizing is requested from the selected host.
-    private static func opensPermissionPromptInCaller(
+    /// Commands that take the client's own barrier even with a Bridge host selected. Accessibility and Screen
+    /// Recording prompts open in this process; Event Synthesizing is requested from the selected host.
+    private static func requiresCallerDesktopMutationBarrier(
         _ commandType: (any ParsableCommand.Type)?,
         values: CommanderBindableValues
     ) -> Bool {
-        guard self.isInteractivePermissionRequest(commandType) else { return false }
-        switch values.positionalValue(at: 0) {
-        case "accessibility", "screen-recording": return true
-        default: return false
+        if self.isInteractivePermissionRequest(commandType) {
+            return ["accessibility", "screen-recording"].contains(values.positionalValue(at: 0) ?? "")
         }
+        return commandType == SwitchSubcommand.self ||
+            commandType == MoveWindowSubcommand.self ||
+            commandType == CaptureActionCommand.self ||
+            self.clipboardMayMutate(commandType)
     }
 
     private static func clipboardMayMutate(_ commandType: (any ParsableCommand.Type)?) -> Bool {
