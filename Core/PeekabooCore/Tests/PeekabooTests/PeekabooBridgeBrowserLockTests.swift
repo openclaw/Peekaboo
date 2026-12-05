@@ -165,6 +165,37 @@ struct PeekabooBridgeBrowserLockTests {
     }
 
     @Test(.timeLimit(.minutes(1)))
+    func `a live retry makes the claim its departed starter never started`() async throws {
+        let host = try await BrowserLockHost.make()
+        defer { host.remove() }
+        let descriptor = try host.holdCoordinationLock()
+        let connection = ConnectionSwitch()
+        let connected: @Sendable () -> Bool = { connection.isConnected }
+        let first = Task { @MainActor in
+            try await PeekabooBridgeRequestContext.$clientConnectionProbe.withValue(connected) {
+                try await host.bootstrapHandoff()
+            }
+        }
+        // The first request waits for the coordination files; its client gives up there and retries.
+        try await Task.sleep(for: .milliseconds(200))
+        connection.disconnect()
+        let retry = Task { @MainActor in try await host.bootstrapHandoff() }
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(host.provider.bootstrapCount == 0)
+        close(descriptor)
+
+        _ = await first.result
+        let recovered = try await retry.value
+
+        guard case .browserSessionBootstrap = recovered else {
+            Issue.record("Expected the live retry to receive the session, got \(recovered)")
+            return
+        }
+        #expect(host.provider.bootstrapCount == 1)
+        #expect(await Self.waitUntil { host.reservationCount == 0 })
+    }
+
+    @Test(.timeLimit(.minutes(1)))
     func `a retry joins a transfer in flight without a second transfer`() async throws {
         let host = try await BrowserLockHost.make(blocksTransfer: true)
         defer { host.remove() }
