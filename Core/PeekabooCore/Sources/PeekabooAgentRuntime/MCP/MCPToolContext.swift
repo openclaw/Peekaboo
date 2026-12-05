@@ -365,6 +365,15 @@ extension MCPToolContext {
             self.applications.supportsSafeBackgroundApplicationLaunchNoOp)
     }
 
+    /// Lock administration reads no UI snapshot, and synchronizing before it would keep the temporary cutoff of
+    /// another change that is still pending, even if that change is then withdrawn.
+    @MainActor
+    private func synchronizeUISnapshots(before toolName: String) async {
+        guard toolName != "desktop_lock" else { return }
+        await self.uiSnapshots.synchronizeImplicitLatestInvalidationWatermark(
+            self.snapshots.effectiveImplicitLatestInvalidationWatermark)
+    }
+
     @MainActor
     private func executeInLane(
         _ tool: any MCPTool,
@@ -374,8 +383,7 @@ extension MCPToolContext {
     {
         let mutationLane = self.mutationLane(for: tool.name, arguments: arguments)
         let usesCoordinatorBarrier = mutationLane.usesCoordinatorBarrier
-        await self.uiSnapshots.synchronizeImplicitLatestInvalidationWatermark(
-            self.snapshots.effectiveImplicitLatestInvalidationWatermark)
+        await self.synchronizeUISnapshots(before: tool.name)
         guard effect != .none else {
             return try await self.executeReadOnlyTool(tool, arguments: arguments)
         }
