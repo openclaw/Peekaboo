@@ -79,6 +79,16 @@ struct DesktopLockRouteStoreTests {
     }
 
     @Test
+    func `a lease change refusal tells the owner to send the call again`() {
+        // Only the session that holds the new lease is refused this way, so waiting for a free desktop is wrong.
+        let changed = DesktopLockError.leaseChanged.preDispatchRefusal(route: .local)
+        let held = DesktopLockError.heldByAnotherSession(remaining: .seconds(5)).preDispatchRefusal(route: .local)
+
+        #expect(changed.hint == "This session holds the desktop lock now. Send the call again.")
+        #expect(held.hint?.contains("the desktop is free") == true)
+    }
+
+    @Test
     func `a refusal is a retry safe pre dispatch failure with a stable code`() {
         let errors: [(DesktopLockError, String)] = [
             (.heldByAnotherSession(remaining: .seconds(40)), "held_by_other"),

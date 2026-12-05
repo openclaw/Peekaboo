@@ -390,7 +390,10 @@ extension LocalLockRefusalEntryPointTests {
 
         let report = try await fixture.run(["permissions", "request", kind, "--json"], bridge: true)
 
-        Self.expectLockRefusal(report)
+        // Like `capture live`, a permission request is not an action command, so its error carries no effect fields.
+        #expect(report.exitStatus == 1)
+        #expect(report.code == "INTERACTION_FAILED")
+        #expect(report.details == "DESKTOP_LOCK_REFUSAL:held_by_other")
         #expect(prompts.screenRecordingRequests == 0)
         #expect(try fixture.pendingMutationCount() == 0)
     }

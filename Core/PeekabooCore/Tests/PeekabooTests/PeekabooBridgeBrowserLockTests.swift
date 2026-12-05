@@ -118,6 +118,53 @@ struct PeekabooBridgeBrowserLockTests {
     }
 
     @Test(.timeLimit(.minutes(1)))
+    func `a completed handoff is recovered while another process holds the coordination files`() async throws {
+        let host = try await BrowserLockHost.make()
+        defer { host.remove() }
+        guard case let .browserSessionBootstrap(first) = try await host.bootstrapHandoff() else {
+            Issue.record("Expected the handoff to succeed while the desktop is free")
+            return
+        }
+        let descriptor = try host.holdCoordinationLock()
+        defer { close(descriptor) }
+
+        // The caller lost the reply. Its client gives up well before a wait for the files would.
+        let started = ContinuousClock.now
+        let retried = try await host.bootstrapHandoff()
+
+        #expect(ContinuousClock.now - started < .seconds(5))
+        guard case let .browserSessionBootstrap(recovered) = retried else {
+            Issue.record("Expected the completed handoff to be returned, got \(retried)")
+            return
+        }
+        #expect(recovered.sessionID == first.sessionID)
+        #expect(host.provider.bootstrapCount == 1)
+    }
+
+    @Test(.timeLimit(.minutes(1)))
+    func `an empty bootstrap whose caller leaves before its transfer starts frees its slot`() async throws {
+        let host = try await BrowserLockHost.make()
+        defer { host.remove() }
+        let occupied = host.registry.occupiedCapacityForTesting
+        let connection = ConnectionSwitch()
+        let connected: @Sendable () -> Bool = { connection.isConnected }
+        host.registry.transferWillStartForTesting = { connection.disconnect() }
+        let empty = PeekabooBridgeRequest.browserSessionBootstrap(.init(claimID: UUID()))
+
+        let departed = Task { @MainActor in
+            try await PeekabooBridgeRequestContext.$clientConnectionProbe.withValue(connected) {
+                try await host.send(empty)
+            }
+        }
+        _ = await departed.result
+        host.registry.transferWillStartForTesting = nil
+
+        #expect(!connection.isConnected)
+        #expect(host.provider.bootstrapCount == 0)
+        #expect(await Self.waitUntil { host.registry.occupiedCapacityForTesting == occupied })
+    }
+
+    @Test(.timeLimit(.minutes(1)))
     func `a retry joins a transfer in flight without a second transfer`() async throws {
         let host = try await BrowserLockHost.make(blocksTransfer: true)
         defer { host.remove() }
@@ -422,6 +469,15 @@ private final class BrowserLockHost {
 
     func bootstrapHandoff() async throws -> PeekabooBridgeResponse {
         try await self.send(self.handoffRequest)
+    }
+
+    /// Takes the coordination file lock as another process would. Closing the descriptor releases it.
+    func holdCoordinationLock() throws -> Int32 {
+        let path = self.root.appendingPathComponent("state/desktop-mutation-watermark.lock").path
+        let descriptor = open(path, O_CREAT | O_RDWR | O_CLOEXEC, S_IRUSR | S_IWUSR)
+        try #require(descriptor >= 0)
+        try #require(flock(descriptor, LOCK_EX | LOCK_NB) == 0)
+        return descriptor
     }
 
     func grant(_ session: DesktopLockSession) async throws -> DesktopLockGrant {
