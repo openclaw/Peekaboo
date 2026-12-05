@@ -446,20 +446,28 @@ struct DesktopLockToolTests {
         defer { root.remove() }
         let browser = LockBrowser(root: root)
         var pendingAtStart: Int?
-        browser.provider.onStart = { pendingAtStart = root.pendingCount }
+        var reservationsAtStart: Int?
+        browser.provider.onStart = {
+            pendingAtStart = root.pendingCount
+            reservationsAtStart = root.reservationCount
+        }
 
         let first = try await browser.run(["action": "console", "page_id": 1])
 
         #expect(!first.isError)
-        #expect(pendingAtStart == 1)
+        // A reservation holds back grants without the cutoff a pending change would put on everyone's snapshots.
+        #expect(pendingAtStart == 0)
+        #expect(reservationsAtStart == 1)
         #expect(root.pendingCount == 0)
-        #expect(browser.coordinator.prepareCount == 1)
+        #expect(root.reservationCount == 0)
+        #expect(browser.coordinator.reservationRequests == 1)
+        #expect(browser.coordinator.prepareCount == 0)
 
         _ = try await root.store().acquireDesktopLock(session: .beta, ttlSeconds: 60)
         let second = try await browser.run(["action": "console", "page_id": 1])
 
         #expect(!second.isError)
-        #expect(browser.coordinator.prepareCount == 1)
+        #expect(browser.coordinator.reservationRequests == 1)
         #expect(browser.provider.starts == 1)
     }
 }
@@ -488,6 +496,11 @@ private struct LockRoot {
     var pendingCount: Int {
         let pending = self.url.appendingPathComponent("desktop-mutation-pending", isDirectory: true)
         return (try? FileManager.default.contentsOfDirectory(atPath: pending.path).count) ?? 0
+    }
+
+    var reservationCount: Int {
+        let reservations = self.url.appendingPathComponent("desktop-lock-reservations", isDirectory: true)
+        return (try? FileManager.default.contentsOfDirectory(atPath: reservations.path).count) ?? 0
     }
 
     func remove() {
@@ -691,6 +704,7 @@ private final class LockCoordinator: MCPToolSnapshotMutationCoordinating {
     private let session: DesktopLockSession
     private var pending: [UUID: DesktopMutationWatermarkStore.PendingMutation] = [:]
     private(set) var prepareCount = 0
+    private(set) var reservationRequests = 0
     var beforeAdmission: (@MainActor () async -> Void)?
     var afterAdmission: (@MainActor () async -> Void)?
 
@@ -709,6 +723,13 @@ private final class LockCoordinator: MCPToolSnapshotMutationCoordinating {
         let admission = try #require(scope.desktopLockAdmission)
         self.pending[scope.id] = try await self.store.beginMutationCancellable(lockAdmission: admission)
         await self.afterAdmission?()
+    }
+
+    func reserveDesktopLock() async throws -> @MainActor @Sendable () -> Void {
+        self.reservationRequests += 1
+        let admission = try await self.store.desktopLockAdmission(session: self.session)
+        let hold = try await self.store.holdDesktopLockAdmission(admission, blockingEveryGrant: true)
+        return { [store = self.store] in store.endDesktopLockDispatchHold(hold) }
     }
 
     func completeMutation(_ scope: MCPToolSnapshotMutationScope, succeeded _: Bool) async -> Bool {
