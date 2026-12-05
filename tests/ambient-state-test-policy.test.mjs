@@ -619,7 +619,16 @@ test("hosted mocked interaction CI enables only its exact injected-service suite
   );
   assert.equal(entryPointSource.match(/executePeekabooCLI\(/g)?.length, 1);
   assert.match(entryPointSource, /executePeekabooCLI\(\s*arguments: \["peekaboo"\] \+ arguments,\s*runtimeFactory: \.init/);
-  assert.match(entryPointSource, /TestServicesFactory\.makePeekabooServices\(\s*dialogs: self\.dialogs,\s*clipboard: self\.clipboard,\s*automation: self\.automation\s*\)/);
+  assert.match(entryPointSource, /TestServicesFactory\.makePeekabooServices\(\s*applications: self\.applications,\s*dialogs: self\.dialogs,\s*clipboard: self\.clipboard,\s*automation: self\.automation,\s*permissions: self\.permissions\s*\)/);
+  assert.match(entryPointSource, /applications: any ApplicationServiceProtocol = StubApplicationService\(applications: \[\]\)/);
+  assert.match(entryPointSource, /class LaunchCheckApplicationService: StubApplicationService/);
+  // Permission requests in this suite are recorded, never prompted. Accessibility cannot be injected, so the stub
+  // automation must keep reporting an existing grant before the command would reach the system prompt.
+  assert.match(entryPointSource, /screenRecordingRequest: \{ \[unowned self\] in\s*self\.screenRecordingRequests \+= 1/);
+  assert.match(entryPointSource, /postEventRequest: \{ \[unowned self\] in\s*self\.postEventRequests \+= 1/);
+  assert.doesNotMatch(entryPointSource, /CGRequest|AXPermissionHelpers|accessibilityPermissionGranted = false/);
+  const testServices = readFileSync(`${repositoryRoot}/Apps/CLI/Tests/CLIAutomationTests/Support/TestServices.swift`, "utf8");
+  assert.match(testServices, /var accessibilityPermissionGranted = true/);
   // A Bridge-route paste reaches the clipboard and local snapshot invalidation, so both must stay in memory.
   assert.match(entryPointSource, /self\.clipboard = StubClipboardService\(/);
   assert.match(entryPointSource, /let localSnapshots = StubSnapshotManager\(\)/);
