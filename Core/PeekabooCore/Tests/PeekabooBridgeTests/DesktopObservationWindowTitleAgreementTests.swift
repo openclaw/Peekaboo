@@ -161,6 +161,72 @@ struct DesktopObservationWindowTitleAgreementTests {
             applicationName: "Google Chrome"))
     }
 
+    /// British English Chrome (multiple profiles) exposes "{page} – {profile}" (U+2013) through
+    /// Accessibility while CoreGraphics keeps "{page}".
+    @Test
+    func `en-GB chrome profile title matches the bare document title`() {
+        #expect(PeekabooBridgeDesktopObservationBinding.windowTitlesAgree(
+            "Peekaboo title test \u{2013} Work",
+            "Peekaboo title test",
+            applicationName: "Google Chrome"))
+        #expect(PeekabooBridgeDesktopObservationBinding.windowTitlesAgree(
+            "Peekaboo title test",
+            "Peekaboo title test \u{2013} Work",
+            applicationName: "Google Chrome"))
+    }
+
+    @Test
+    func `en-GB chrome profile title keeps en dashes inside the page title`() {
+        #expect(PeekabooBridgeDesktopObservationBinding.windowTitlesAgree(
+            "Automations \u{2013} Guesty \u{2013} Work",
+            "Automations \u{2013} Guesty",
+            applicationName: "Google Chrome"))
+        #expect(PeekabooBridgeDesktopObservationBinding.windowTitlesAgree(
+            "Inbox - Mail \u{2013} Work",
+            "Inbox - Mail",
+            applicationName: "Google Chrome"))
+    }
+
+    @Test
+    func `en-GB chrome profile decoration keeps different documents rejected`() {
+        #expect(!PeekabooBridgeDesktopObservationBinding.windowTitlesAgree(
+            "Document A \u{2013} Work",
+            "Document B",
+            applicationName: "Google Chrome"))
+        #expect(!PeekabooBridgeDesktopObservationBinding.windowTitlesAgree(
+            "DocX \u{2013} Work",
+            "Doc",
+            applicationName: "Google Chrome"))
+        #expect(!PeekabooBridgeDesktopObservationBinding.windowTitlesAgree(
+            "Automations \u{2013} Guesty \u{2013} Work",
+            "Automations",
+            applicationName: "Google Chrome"))
+    }
+
+    @Test
+    func `en-GB chrome profile decoration is tied to google chrome and needs a profile`() {
+        #expect(!PeekabooBridgeDesktopObservationBinding.windowTitlesAgree(
+            "Peekaboo title test \u{2013} Work",
+            "Peekaboo title test",
+            applicationName: "Safari"))
+        #expect(!PeekabooBridgeDesktopObservationBinding.windowTitlesAgree(
+            "Peekaboo title test \u{2013} Work",
+            "Peekaboo title test",
+            applicationName: nil))
+        #expect(!PeekabooBridgeDesktopObservationBinding.windowTitlesAgree(
+            "Doc \u{2013}   ",
+            "Doc",
+            applicationName: "Google Chrome"))
+    }
+
+    @Test
+    func `en-GB chrome profile title agrees with a WindowServer-elided page`() {
+        #expect(PeekabooBridgeDesktopObservationBinding.windowTitlesAgree(
+            "Guide for authors - Linguistics and Education | Elsevier \u{2013} Work",
+            "Guide for authors - Linguistics\u{2026}Elsevier",
+            applicationName: "Google Chrome"))
+    }
+
     /// The profile marker is removed before middle-elision, so a long AX title
     /// "{page} - Chrome - {profile}" still agrees with a WindowServer-elided "{page}".
     @Test
