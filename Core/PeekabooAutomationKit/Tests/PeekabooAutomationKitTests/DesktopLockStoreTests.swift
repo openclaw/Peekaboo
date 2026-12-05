@@ -101,28 +101,6 @@ struct DesktopLockStoreTests {
     }
 
     @Test
-    func `a renewal that outlives the lease between its clock readings does not revive it`() async throws {
-        let fixture = Fixture()
-        defer { fixture.remove() }
-        let grant = try await fixture.grant(.first, ttlSeconds: 10)
-        fixture.clock.advance(.seconds(9))
-        // The ownership check reads a live lease; the host then sleeps past its expiry before the new one is set.
-        let reads = OSAllocatedUnfairLock(initialState: 0)
-        fixture.clock.onRead {
-            if reads.withLock({ $0 += 1; return $0 }) == 2 {
-                fixture.clock.advance(.seconds(2))
-            }
-        }
-
-        await #expect(throws: DesktopLockError.notOwner) {
-            _ = try await fixture.store().renewDesktopLock(session: .first, token: grant.token, ttlSeconds: 60)
-        }
-
-        fixture.clock.onRead {}
-        #expect(try await fixture.store().desktopLockStatus(session: .first) == .free)
-    }
-
-    @Test
     func `release ends the lease early and the token is then dead`() async throws {
         let fixture = Fixture()
         defer { fixture.remove() }
@@ -977,6 +955,32 @@ struct DesktopLockStoreTests {
         } catch DesktopLockError.heldByAnotherSession {
             return false
         }
+    }
+}
+
+extension DesktopLockStoreTests {
+    // MARK: - Renewal across a pause
+
+    @Test
+    func `a renewal that outlives the lease between its clock readings does not revive it`() async throws {
+        let fixture = Fixture()
+        defer { fixture.remove() }
+        let grant = try await fixture.grant(.first, ttlSeconds: 10)
+        fixture.clock.advance(.seconds(9))
+        // The ownership check reads a live lease; the host then sleeps past its expiry before the new one is set.
+        let reads = OSAllocatedUnfairLock(initialState: 0)
+        fixture.clock.onRead {
+            if reads.withLock({ $0 += 1; return $0 }) == 2 {
+                fixture.clock.advance(.seconds(2))
+            }
+        }
+
+        await #expect(throws: DesktopLockError.notOwner) {
+            _ = try await fixture.store().renewDesktopLock(session: .first, token: grant.token, ttlSeconds: 60)
+        }
+
+        fixture.clock.onRead {}
+        #expect(try await fixture.store().desktopLockStatus(session: .first) == .free)
     }
 }
 

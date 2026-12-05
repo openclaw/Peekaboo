@@ -396,7 +396,7 @@ extension MCPToolSnapshotMutationCoordinating {
 
     @MainActor
     public func reserveDesktopLock() async throws -> @MainActor @Sendable () -> Void {
-        {}
+        { /* Nothing was reserved. */ }
     }
 
     @MainActor
