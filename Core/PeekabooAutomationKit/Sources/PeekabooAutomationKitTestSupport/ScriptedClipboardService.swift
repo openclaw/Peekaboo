@@ -14,6 +14,7 @@ open class ScriptedClipboardService: ClipboardTemporaryWriteProviding, Clipboard
     }
 
     public var slots: [String: ClipboardReadResult] = [:]
+    public var beforeRead: (() -> Void)?
     public var beforeMutation: (() -> Void)?
     public var afterSave: (() -> Void)?
     public var afterSet: (() -> Void)?
@@ -53,6 +54,7 @@ open class ScriptedClipboardService: ClipboardTemporaryWriteProviding, Clipboard
     }
 
     open func get(prefer _: UTType?) throws -> ClipboardReadResult? {
+        self.beforeRead?()
         self.getCallCount += 1
         if let getError {
             throw getError

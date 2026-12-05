@@ -259,6 +259,11 @@ struct LocalLockRefusalEntryPointTests {
             )
         }
 
+        func reservationCount() -> Int {
+            let reservations = self.coordinationDirectory.appendingPathComponent("desktop-lock-reservations")
+            return (try? FileManager.default.contentsOfDirectory(atPath: reservations.path).count) ?? 0
+        }
+
         func pendingMutationCount() throws -> Int {
             let pending = self.coordinationDirectory.appendingPathComponent("desktop-mutation-pending")
             guard FileManager.default.fileExists(atPath: pending.path) else { return 0 }
@@ -462,6 +467,77 @@ extension LocalLockRefusalEntryPointTests {
         Self.expectLockRefusal(report)
         #expect(applications.launchCalls.isEmpty)
         #expect(try fixture.pendingMutationCount() == 0)
+    }
+}
+
+extension LocalLockRefusalEntryPointTests {
+    /// The two clipboard reads that may open the native alert in the calling process.
+    nonisolated static let promptingReads = [["get"], ["save", "--slot", "lock-fixture"]]
+
+    @Test(arguments: LocalLockRefusalEntryPointTests.promptingReads, [false, true])
+    func `a clipboard read that can prompt is refused under another session's lock`(
+        subcommand: [String],
+        bridge: Bool
+    ) async throws {
+        let fixture = Fixture()
+        defer { fixture.remove() }
+        fixture.clipboard.readAccess = ClipboardReadAccessStatus(policy: .ask)
+        try await fixture.holdLockAsAnotherSession()
+
+        let report = try await fixture.run(
+            ["clipboard"] + subcommand + ["--allow-prompt", "--json"],
+            bridge: bridge
+        )
+
+        #expect(report.exitStatus == 1)
+        #expect(report.code == "INTERACTION_FAILED")
+        #expect(report.details == "DESKTOP_LOCK_REFUSAL:held_by_other")
+        #expect(fixture.clipboard.readPromptOptions.isEmpty)
+        #expect(fixture.clipboard.savePromptOptions.isEmpty)
+        #expect(fixture.clipboard.getCallCount == 0)
+        #expect(fixture.clipboard.saveCallCount == 0)
+        #expect(try fixture.pendingMutationCount() == 0)
+        #expect(report.hostInvalidations == 0)
+        #expect(fixture.localSnapshots.invalidationCutoffs.isEmpty)
+    }
+
+    @Test(arguments: [false, true])
+    func `clipboard reads that cannot prompt still work under another session's lock`(bridge: Bool) async throws {
+        let fixture = Fixture()
+        defer { fixture.remove() }
+        try await fixture.holdLockAsAnotherSession()
+
+        fixture.clipboard.readAccess = ClipboardReadAccessStatus(policy: .ask)
+        let silent = try await fixture.run(["clipboard", "get", "--json"], bridge: bridge)
+        // Reads already admitted open no alert, with or without the flag.
+        fixture.clipboard.readAccess = ClipboardReadAccessStatus(policy: .alwaysAllow)
+        let admitted = try await fixture.run(["clipboard", "get", "--allow-prompt", "--json"], bridge: bridge)
+
+        #expect(silent.exitStatus == 0, Comment(rawValue: silent.message ?? ""))
+        #expect(admitted.exitStatus == 0, Comment(rawValue: admitted.message ?? ""))
+        #expect(fixture.clipboard.getCallCount == 2)
+        #expect(fixture.clipboard.readPromptOptions == [true])
+    }
+
+    @Test
+    func `a clipboard read that may be waiting on its alert holds back a grant without a pending change`()
+        async throws
+    {
+        let fixture = Fixture()
+        defer { fixture.remove() }
+        fixture.clipboard.readAccess = ClipboardReadAccessStatus(policy: .ask)
+        var duringRead: (reservations: Int, pending: Int)?
+        fixture.clipboard.beforeRead = {
+            duringRead = (fixture.reservationCount(), (try? fixture.pendingMutationCount()) ?? -1)
+        }
+
+        let report = try await fixture.run(["clipboard", "get", "--allow-prompt", "--json"])
+
+        #expect(report.exitStatus == 0, Comment(rawValue: report.message ?? ""))
+        #expect(duringRead?.reservations == 1)
+        #expect(duringRead?.pending == 0)
+        #expect(fixture.reservationCount() == 0)
+        try await fixture.holdLockAsAnotherSession()
     }
 }
 
