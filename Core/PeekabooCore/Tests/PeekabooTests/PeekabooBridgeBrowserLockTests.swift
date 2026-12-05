@@ -66,9 +66,10 @@ struct PeekabooBridgeBrowserLockTests {
 
     @Test(.timeLimit(.minutes(1)), arguments: [true, false])
     func `a handoff holds back a grant until its transfer settles`(replyTimesOut: Bool) async throws {
+        // The reply timer starts with the claim, so it has to leave a loaded runner time to reach the provider.
         let host = try await BrowserLockHost.make(
             blocksTransfer: true,
-            lifetimeMilliseconds: replyTimesOut ? 100 : 60000)
+            lifetimeMilliseconds: replyTimesOut ? 3000 : 60000)
         defer { host.remove() }
         let boundary = host.store.effectiveWatermark()
 
