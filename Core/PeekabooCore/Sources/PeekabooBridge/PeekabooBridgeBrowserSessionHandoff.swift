@@ -467,6 +467,34 @@ final class PeekabooBridgeBrowserHandoffGrantRegistry {
         admittingTransfer: PeekabooBridgeBrowserTransferAdmission? = nil) async throws
         -> PeekabooBridgeBrowserSessionBootstrapResponse
     {
+        func attempt() async throws -> PeekabooBridgeBrowserSessionBootstrapResponse {
+            try await self.claimOrJoinBootstrap(
+                request: request,
+                authority: authority,
+                caller: caller,
+                admittingTransfer: admittingTransfer)
+        }
+        do {
+            return try await attempt()
+        } catch let unstarted as UnstartedTransfer {
+            // The request that started this claim left, or was refused, before anything moved. A retry that joined
+            // it makes the claim itself, under its own checks.
+            guard unstarted.joined else { throw unstarted.cause }
+            do {
+                return try await attempt()
+            } catch let again as UnstartedTransfer {
+                throw again.cause
+            }
+        }
+    }
+
+    private func claimOrJoinBootstrap(
+        request: PeekabooBridgeBrowserSessionBootstrapRequest,
+        authority: PeekabooBridgeOperationReceiptAuthority,
+        caller: PeekabooBridgeBrowserSessionCaller,
+        admittingTransfer: PeekabooBridgeBrowserTransferAdmission?) async throws
+        -> PeekabooBridgeBrowserSessionBootstrapResponse
+    {
         try Task.checkCancellation()
         await self.performMaintenance()
         // Last wait before a session or transfer is started.
@@ -477,6 +505,7 @@ final class PeekabooBridgeBrowserHandoffGrantRegistry {
 
         let task: Task<PeekabooBridgeBrowserSessionBootstrapResponse, any Error>
         let claim: Claim
+        var joined = false
         let requestCancelled = OSAllocatedUnfairLock(initialState: false)
         switch grant.state {
         case .reserved:
@@ -519,6 +548,7 @@ final class PeekabooBridgeBrowserHandoffGrantRegistry {
             }
             claim = existingClaim
             task = existingTask
+            joined = true
         case let .succeeded(existingClaim, response):
             guard existingClaim.claimID == request.claimID, existingClaim.caller == caller else {
                 throw Self.invalidRequest("Browser handoff grant was already consumed")
@@ -564,6 +594,9 @@ final class PeekabooBridgeBrowserHandoffGrantRegistry {
                     self.handoffAuthorizationIDs.remove(authorizationID)
                 }
                 self.grants.removeValue(forKey: grantID)
+            }
+            if let unstarted = error as? UnstartedTransfer {
+                throw UnstartedTransfer(cause: unstarted.cause, joined: joined)
             }
             throw error
         }
@@ -715,8 +748,11 @@ final class PeekabooBridgeBrowserHandoffGrantRegistry {
         return Task { @MainActor in
             let result = await waiter.value()
             timeoutTask.cancel()
-            if case .failure = result {
+            if case let .failure(error) = result {
                 providerTask.cancel()
+                if !progress.enteredProvider {
+                    throw UnstartedTransfer(cause: error, joined: false)
+                }
             }
             return try result.get()
         }
@@ -1082,6 +1118,12 @@ extension PeekabooBridgeBrowserHandoffGrantRegistry {
         let claim: Claim
         let admit: PeekabooBridgeBrowserTransferAdmission?
         let requestCancelled: OSAllocatedUnfairLock<Bool>
+    }
+
+    /// A transfer that ended before its worker entered the provider.
+    private struct UnstartedTransfer: Error {
+        let cause: any Error
+        let joined: Bool
     }
 
     @MainActor
