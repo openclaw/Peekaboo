@@ -103,7 +103,7 @@ public enum MCPToolCatalog {
             SeeTool(context: context),
             InspectUITool(context: context),
             VerifyStateTool(context: context),
-            ClickTool(context: context),
+            ClickTool(context: context, offersDispatchAcceptance: true),
             TypeTool(context: context),
             SetValueTool(context: context),
             SelectTextTool(context: context),
