@@ -96,7 +96,8 @@ enum CommanderRuntimeExecutor {
             ) {
                 try await self.runWithImplicitSnapshotInvalidation(
                     using: runtime,
-                    required: runtimeOptions.requiresImplicitSnapshotInvalidation,
+                    required: runtimeOptions.requiresImplicitSnapshotInvalidation &&
+                        !self.isGuaranteedLaunchCheck(runtimeCommand, using: runtime),
                     requiresCallerBarrier: runtimeOptions.requiresCallerDesktopMutationBarrier
                 ) {
                     try await runtimeCommand.run(using: runtime)
@@ -107,6 +108,13 @@ enum CommanderRuntimeExecutor {
 
         var plainCommand = command
         try await plainCommand.run()
+    }
+
+    /// A background `app launch` can only verify a running application where the service guarantees that check, as
+    /// the Bridge host and MCP routes already treat it, so it takes no mutation barrier and no lock check.
+    private static func isGuaranteedLaunchCheck(_ command: any ParsableCommand, using runtime: CommandRuntime) -> Bool {
+        guard let launch = command as? AppCommand.LaunchSubcommand, !launch.foreground else { return false }
+        return runtime.services.applications.supportsSafeBackgroundApplicationLaunchNoOp
     }
 
     static func shouldExportCaptureEnginePreference(_ options: CommandRuntimeOptions) -> Bool {
