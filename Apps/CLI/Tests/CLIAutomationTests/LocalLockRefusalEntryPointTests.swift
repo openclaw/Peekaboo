@@ -41,6 +41,9 @@ struct LocalLockRefusalEntryPointTests {
         #expect(fixture.dialogs.handleFileDialogCallCount == 0)
         #expect(fixture.dialogs.exactFileRequests.isEmpty)
         #expect(try fixture.pendingMutationCount() == 0)
+        // Nothing was dispatched, so neither the host's snapshots nor this user's local ones are stale.
+        #expect(report.hostInvalidations == 0)
+        #expect(fixture.localSnapshots.invalidationCutoffs.isEmpty)
     }
 
     @Test

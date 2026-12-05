@@ -227,6 +227,11 @@ struct BrowserHandoffCLITests {
         let competitor = DesktopLockSession(processIdentifier: 6002, processStartIdentity: 62)
         let provider = HandoffToolFixtureBrowser(handoffPayload: receipt)
         provider.competitor = (store, competitor)
+        var pendingAtDisconnect: Int?
+        provider.onDisconnect = {
+            let pending = coordinationDirectory.appendingPathComponent("desktop-mutation-pending")
+            pendingAtDisconnect = (try? FileManager.default.contentsOfDirectory(atPath: pending.path).count) ?? 0
+        }
         var command = try Self.browserCommand(
             action: "connect",
             handoffValues: [destination.path],
@@ -247,6 +252,8 @@ struct BrowserHandoffCLITests {
 
         #expect(provider.disconnectResultCount == 1)
         #expect(provider.competingAcquisition == .busy(.draining))
+        // A pending change would put a cutoff on every session's snapshots for a connection that changed nothing.
+        #expect(pendingAtDisconnect == 0)
         let afterwards = try await store.acquireDesktopLock(session: competitor, ttlSeconds: 60)
         guard case .granted = afterwards else {
             Issue.record("Expected the desktop to be free after the rollback, got \(afterwards)")
@@ -1165,6 +1172,7 @@ BrowserMCPScopedSessionOpening, BrowserMCPScopedSessionEnding, @unchecked Sendab
     /// Another session that asks for the lock while this provider is being disconnected.
     var competitor: (store: DesktopMutationWatermarkStore, session: DesktopLockSession)?
     private(set) var competingAcquisition: DesktopLockAcquisition?
+    var onDisconnect: (() -> Void)?
     private let handoffPayload: Data
     private var handoffData: Data?
     private(set) var openedReceiptData: Data?
@@ -1243,6 +1251,7 @@ BrowserMCPScopedSessionOpening, BrowserMCPScopedSessionEnding, @unchecked Sendab
     func disconnect() async {}
 
     func disconnectWithResult() async throws -> BrowserMCPStatus {
+        self.onDisconnect?()
         if let competitor {
             self.competingAcquisition = try await competitor.store.acquireDesktopLock(
                 session: competitor.session,
