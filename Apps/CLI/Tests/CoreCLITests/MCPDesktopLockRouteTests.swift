@@ -117,6 +117,23 @@ struct MCPDesktopLockRouteTests {
     }
 
     @Test
+    func `a browser connection reservation holds back grants without recording a change`() async throws {
+        let root = Root()
+        defer { root.remove() }
+        let tracker = root.tracker()
+        let coordinator = root.runtime(tracker: tracker).toolSnapshotMutationCoordinator
+
+        let release = try await coordinator.reserveDesktopLock()
+
+        #expect(!tracker.hasPendingDurableMutation)
+        #expect(tracker.mutationStartedAt == nil)
+        #expect(try await root.store().acquireDesktopLock(session: Self.foreign, ttlSeconds: 60) == .busy(.draining))
+        release()
+        try await root.grant(Self.foreign)
+        await #expect(throws: DesktopLockError.self) { _ = try await coordinator.reserveDesktopLock() }
+    }
+
+    @Test
     func `a remote fresh observation holds its admission while the host owns the barrier`() async throws {
         let root = Root()
         defer { root.remove() }

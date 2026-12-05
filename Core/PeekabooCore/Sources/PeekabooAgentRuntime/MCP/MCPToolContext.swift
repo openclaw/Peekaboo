@@ -791,17 +791,14 @@ extension MCPToolContext {
         }
         let refusal = ImplicitConnectionRefusal()
         let admit: BrowserMCPImplicitConnectionAdmission.Admit = {
-            var scope = MCPToolSnapshotMutationScope(toolName: "browser", effect: .mutation)
             do {
-                scope.desktopLockAdmission = try await coordinator.captureDesktopLockAdmission()
-                try await coordinator.prepareConcurrentMutation(scope)
+                // A reservation, not a pending mutation: a connection changes no desktop state.
+                let release = try await coordinator.reserveDesktopLock()
+                return { release() }
             } catch let error as DesktopLockError {
                 refusal.error = error
                 throw error.preDispatchRefusal(route: .local)
             }
-            let prepared = scope
-            // Released without publishing a snapshot boundary, which an implicit connection never has.
-            return { _ = await coordinator.cancelMutation(prepared) }
         }
         let response = try await BrowserMCPImplicitConnectionAdmission.$current.withValue(admit) {
             try await tool.execute(arguments: arguments)

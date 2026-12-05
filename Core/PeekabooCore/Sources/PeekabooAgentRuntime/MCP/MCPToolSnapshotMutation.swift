@@ -361,6 +361,12 @@ public protocol MCPToolSnapshotMutationCoordinating: Sendable {
     @MainActor
     func prepareMutation(_ scope: MCPToolSnapshotMutationScope) async throws
 
+    /// Admits work that takes shared state without changing the desktop, such as a browser connection a read starts.
+    /// It is refused past another session's lease and holds back every grant until the returned closure runs. Unlike
+    /// a mutation barrier it records no pending change, so it hides no observation. The default admits without a hold.
+    @MainActor
+    func reserveDesktopLock() async throws -> @MainActor @Sendable () -> Void
+
     /// Records a mutation that owns a caller-local execution lane without acquiring the shared durable barrier.
     @MainActor
     func prepareConcurrentMutation(_ scope: MCPToolSnapshotMutationScope) async throws
@@ -387,6 +393,11 @@ extension MCPToolSnapshotMutationCoordinating {
 
     @MainActor
     public func prepareMutation(_: MCPToolSnapshotMutationScope) async throws {}
+
+    @MainActor
+    public func reserveDesktopLock() async throws -> @MainActor @Sendable () -> Void {
+        return {}
+    }
 
     @MainActor
     public func prepareConcurrentMutation(_ scope: MCPToolSnapshotMutationScope) async throws {

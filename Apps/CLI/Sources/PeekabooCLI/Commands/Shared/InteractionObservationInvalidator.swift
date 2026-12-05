@@ -822,6 +822,12 @@ private final class RuntimeMCPToolSnapshotMutationCoordinator: MCPToolSnapshotMu
         try await self.prepareMutation(scope, durableBarrier: .exclusive)
     }
 
+    func reserveDesktopLock() async throws -> @MainActor @Sendable () -> Void {
+        let hold = try await self.mutationTracker.holdDesktopLockAdmission(nil, blockingEveryGrant: true)
+        let tracker = self.mutationTracker
+        return { tracker.endDesktopLockDispatchHold(hold) }
+    }
+
     func prepareConcurrentMutation(_ scope: MCPToolSnapshotMutationScope) async throws {
         try await self.prepareMutation(scope, durableBarrier: .concurrent)
     }
