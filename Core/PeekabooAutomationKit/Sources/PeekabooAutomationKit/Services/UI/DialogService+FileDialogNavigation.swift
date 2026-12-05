@@ -359,16 +359,35 @@ extension DialogService {
             sequence.record(.outcome(keyboardOutcome))
             try await Task.sleep(nanoseconds: 450_000_000)
             if let execution, let navigationSheet {
-                guard Self.rawElementPresence(navigationSheet.dialog, in: execution.resolution.element) == .absent
-                else {
-                    throw self.targetUnavailable("Go to Folder did not close after committing the requested path.")
-                }
+                try await self.waitForFileNavigationSheetToClose(navigationSheet, execution: execution)
                 try self.requireFileExecutionFocus(execution)
             }
             return sequence.successResolution().outcome
         } catch {
             throw Self.preservingFileDialogFailure(error, after: sequence, target: nil)
         }
+    }
+
+    func waitForFileNavigationSheetToClose(
+        _ sheet: FileNavigationSheet,
+        execution: FileExecution,
+        timeout: Duration = .seconds(3),
+        pollInterval: Duration = .milliseconds(50),
+        presence: (Element, Element) -> DialogPresence = { DialogService.rawElementPresence($0, in: $1) }) async throws
+    {
+        let deadline = ContinuousClock.now.advanced(by: timeout)
+        // macOS also detaches the Go to Folder sheet asynchronously after committing the path.
+        while true {
+            try Task.checkCancellation()
+            if presence(sheet.dialog, execution.resolution.element) == .absent {
+                return
+            }
+            let now = ContinuousClock.now
+            guard now < deadline else { break }
+            try await Task.sleep(for: min(pollInterval, now.duration(to: deadline)))
+            guard ContinuousClock.now < deadline else { break }
+        }
+        throw self.targetUnavailable("Go to Folder did not close after committing the requested path.")
     }
 
     func performGoToFolderKeyboardNavigation(

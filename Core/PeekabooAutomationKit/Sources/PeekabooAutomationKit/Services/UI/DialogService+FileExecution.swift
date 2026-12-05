@@ -169,9 +169,54 @@ extension DialogService {
         let field: Element
     }
 
-    func resolveFileNavigationSheet(_ execution: FileExecution) async throws -> FileNavigationSheet {
-        let panel = execution.resolution.element
+    private enum FileNavigationSheetObservation {
+        case ready(FileNavigationSheet)
+        case pending(String)
+        case refused(String)
+    }
+
+    func resolveFileNavigationSheet(
+        _ execution: FileExecution,
+        settleTimeout: Duration = .seconds(3),
+        pollInterval: Duration = .milliseconds(50)) async throws -> FileNavigationSheet
+    {
         let budget = try DialogOperationDeadline.resolve(operationName: "Go to Folder sheet discovery")
+        let start = ContinuousClock.now
+        let deadline = start.advanced(by: settleTimeout)
+        var observations = 0
+        defer {
+            if observations > 1 {
+                let elapsed = start.duration(to: .now).components
+                let elapsedMilliseconds = elapsed.seconds * 1000 + elapsed.attoseconds / 1_000_000_000_000_000
+                self.logger
+                    .debug("Go to Folder sheet discovery: \(observations) observations in \(elapsedMilliseconds) ms")
+            }
+        }
+        // macOS attaches Go to Folder asynchronously (~350 ms idle on macOS 27, later under load).
+        while true {
+            try budget.check()
+            observations += 1
+            switch try await self.observeFileNavigationSheet(execution, budget: budget) {
+            case let .ready(sheet):
+                return sheet
+            case let .refused(message):
+                throw self.targetUnavailable(message)
+            case let .pending(message):
+                try budget.check()
+                let now = ContinuousClock.now
+                guard now < deadline else { throw self.targetUnavailable(message) }
+                try await Task.sleep(for: min(pollInterval, now.duration(to: min(deadline, budget.deadline))))
+                try budget.check()
+                guard ContinuousClock.now < deadline else { throw self.targetUnavailable(message) }
+            }
+        }
+    }
+
+    private func observeFileNavigationSheet(
+        _ execution: FileExecution,
+        budget: DialogOperationDeadline) async throws -> FileNavigationSheetObservation
+    {
+        let panel = execution.resolution.element
         var visited: Set<Element> = []
         var stack = [panel]
         var sheets: [Element] = []
@@ -190,14 +235,18 @@ extension DialogService {
             stack.append(contentsOf: node.children.reversed())
         }
         guard sheets.count == 1, let sheet = sheets.first else {
-            throw self.targetUnavailable("Go to Folder did not expose one sheet within the retained file panel.")
+            let message = "Go to Folder did not expose one sheet within the retained file panel."
+            return sheets.isEmpty ? .pending(message) : .refused(message)
         }
-        let fields = try await self.fileDialogControls(in: sheet, execution: execution, role: "AXTextField")
-            .filter { $0.isEnabled() == true }
+        let fields = try await DialogOperationDeadline.$current.withValue(budget) {
+            try await self.fileDialogControls(in: sheet, execution: execution, role: "AXTextField")
+                .filter { $0.isEnabled() == true }
+        }
         guard fields.count == 1, let field = fields.first else {
-            throw self.targetUnavailable("Go to Folder did not expose one enabled text field.")
+            let message = "Go to Folder did not expose one enabled text field."
+            return fields.isEmpty ? .pending(message) : .refused(message)
         }
-        return FileNavigationSheet(dialog: sheet, field: field)
+        return .ready(FileNavigationSheet(dialog: sheet, field: field))
     }
 
     func requireFileNavigationSheet(_ sheet: FileNavigationSheet, execution: FileExecution) throws {
