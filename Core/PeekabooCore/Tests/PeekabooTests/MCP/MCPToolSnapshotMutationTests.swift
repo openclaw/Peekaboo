@@ -937,7 +937,8 @@ extension MCPToolSnapshotMutationTests {
                 : ["action": action, "ttl_seconds": 30]))
         try store.cancelMutation(pending)
 
-        #expect(!response.isError)
+        // Behind a pending change a grant is not available yet, which `acquire` reports as an error.
+        #expect(response.isError == (action == "acquire"))
         #expect(await manager.getSnapshot(id: nil)?.id == publishedID)
         await manager.removeAllSnapshots()
     }
