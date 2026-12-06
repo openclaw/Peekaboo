@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Stop a foreground scroll, drag, or move when the request is cancelled, including the default scroll that waits 0 ms between ticks. A large scroll or a zero-duration drag used to keep posting pointer events after the client disconnected, and a drag kept the mouse button down until every step finished. Thanks @SebTardif!
+
 ## 4.9.11 - 2026-12-05
 
 **Highlights:** `window close --foreground` now closes a restored minimized window through its own close button instead of Cmd-W, so it can no longer close a different window of the same app; `app switch --verify` confirms the exact activated process; `peekaboo mcp` shuts down cleanly on SIGTERM and SIGINT; `--highlight-changes` frames, `dialog file` save verification and Go to Folder on macOS 27 are fixed; and browser automation moves to the audited Chrome DevTools MCP 1.15.0, the app updater to Sparkle 2.10.1, and CI to Node 26.14.0 and pnpm 11.29.0.
