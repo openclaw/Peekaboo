@@ -7,90 +7,46 @@ read_when:
 
 # `peekaboo capture`
 
-`capture` replaces `watch` as the unified long-running capture tool. It has three subcommands:
+`peekaboo capture` has three subcommands:
 
-- `capture live` — adaptive PNG burst capture of screens/windows/regions with idle/active FPS, diff-based frame keeping, contact sheet, and metadata.
-- `capture action` — start adaptive live capture, run a child command, keep post-roll, stop early, and validate output artifacts.
-- `capture video` — ingest an existing video, sample frames (by FPS or interval), optionally skip diff filtering, and emit the same outputs.
+- `capture live` — capture frames from a screen, window, or region.
+- `capture action` — run a command while capturing the screen.
+- `capture video` — create a capture from an existing video.
 
-The MCP `capture` tool exposes the live and video forms. Arbitrary child execution in `capture action` remains CLI-only. MCP arguments use snake_case names such as `duration_seconds`, `active_fps`, `threshold_percent`, `output_dir`, and `video_out`.
+Each command produces a "capture": a set of screenshots, a `contact.png` file with thumbnails, and a `metadata.json`[^metadata] with a summary of the capture. For `capture action`, an `action.json` is also written with details of the action performed.
 
-`capture live` is the only spelling for live capture.
+[^metadata]: The fields in the metadata file are described [here](#).
 
-## Common Outputs
-- PNG frames (kept frames only)
-- `contact.png` contact sheet
-- `metadata.json` (`CaptureResult`) with stats, warnings, grid info, and source (live|video)
-- `action.json` for `capture action`, with the action timeline/result, capture route and authenticated host identity, actual retained-frame engines, and hashes for every published artifact
-- Optional MP4 (`--video-out`) built from kept frames
+## `capture live`
 
-Each retained frame and contact sheet carries the SHA-256 of the exact PNG bytes written by the capture session.
-Before success, Peekaboo revalidates those digests, complete PNG decoding, contact-sheet dimensions, and an exact
-semantic round-trip of `metadata.json`. A child command cannot replace capture-owned files with merely nonempty data.
+`capture live` takes a series of screenshots of a screen, window, or region of the screen. It samples faster (`--active-fps`) while the image is changing and slower (`--idle-fps`) while it is still.
 
-Live frames that need no resizing or highlighting retain the original complete single-image PNG bytes, including
-their metadata, instead of encoding the same pixels again. Resized, highlighted, video, and non-PNG frames still use
-PNG encoding. Size caps and artifact digests account for the actual saved bytes on either path.
+### Options
 
-For diff-filtered captures, each retained frame's `changePercent` and `motionBoxes` compare it with the previous
-retained frame, not with an internal sample that was dropped. This keeps heartbeat metadata truthful when a small
-visible edit stayed below the motion threshold; the edit remains a heartbeat, but reports its nonzero retained delta.
-Equal-size samples retain the configured threshold and cadence behavior. When the luma geometry changes after a window,
-region, or display resize, Peekaboo treats the current frame as a 100% full-frame change because the old coordinates are
-not comparable; that frame enters active sampling and its saved motion box covers the current frame.
+- **Target:** `--mode screen|window|frontmost|area`, `--screen-index`, `--app`, `--pid`, `--window-title`, `--window-index`, `--region x,y,width,height` (global coordinates). Select a window by title or by index. If a title matches more than one window, capture fails before it starts.
+- **Focus:** `--capture-focus background|foreground|auto`. The default, `background`, captures without bringing the target to the front. `foreground` brings it to the front first.
+- **Engine:** `--capture-engine auto|modern|sckit|classic|cg`, or the environment variable `PEEKABOO_CAPTURE_ENGINE`.
+- **Timing:** `--duration` (at most `180s`; a bare number is in milliseconds), `--idle-fps`, `--active-fps`, `--threshold`, `--heartbeat`, `--quiet`.
+- **Limits:** `--max-frames` (default 800), `--max-mb`.
+- **Output:** `--highlight-changes`, `--resolution-cap` (default 1440), `--diff-strategy fast|quality`, `--diff-budget`, `--video-out <path>`.
+- **Save location:** `--path <dir>` (default: a temporary `capture-sessions/capture-<uuid>` folder), `--autoclean <duration>` (default `7200s`).
 
-For `capture video`, `metadata.json` and JSON stdout include `options.video` with the requested sampling/trim options plus the effective FPS used by the frame reader. `stats.decodeFailures` identifies the decode-failure subset of `stats.framesDropped`; ordinary diff drops remain in `framesDropped` without increasing `decodeFailures`. A bounded `videoDecodeFailure` warning retains the first and last decode errors when later samples still succeed.
+### Which frames are saved
 
-Capture stats separate acquisition from retention and postprocessing. `samplingDurationMs` ends when the sampling loop
-ends; `totalDurationMs` also includes video finalization and contact-sheet creation. `captureAttempts`, `framesSampled`,
-`captureFailures`, and `framesDiffFiltered` explain where frames went. `sampledFps` measures valid samples over sampling
-time, while `keptFps` measures retained frames over that same interval. `lowFps` compares live sampled cadence—not kept
-frames—with the adaptive requested cadence, so aggressive diff filtering does not create a false warning. MCP projects
-the same fields in snake_case.
+`--threshold` is the percentage of the image that must have changed since the previous frame for the new frame to be saved right away. A small change, such as a short text edit, may stay below the default threshold and then only appears in the next heartbeat frame (the periodic frame saved by `--heartbeat`). Lower the threshold to catch small changes, or set it to `0` to save every frame. If the captured window, region, or display changes size, Peekaboo cannot compare frames across the resize and saves the first frame at the new size.
 
-For compatibility, old fields remain explicit aliases: `durationMs` means `totalDurationMs`, `fpsIdle` and `fpsActive`
-mean the requested rates, `fpsEffective` means `keptFps`, and `framesDropped` is the aggregate of capture failures,
-decode failures, and diff-filtered frames. New consumers should use the specific fields above.
+`--idle-fps` must be between `0.1` and `5`. `--active-fps` must be between `0.5` and `15` and at least as high as `--idle-fps`.
 
-## `capture live` flags
-- Targeting: `--mode screen|window|frontmost|area`, `--screen-index`, `--app`, `--pid`, `--window-title`, `--window-index`, `--region x,y,width,height` (global coords). Window capture accepts either title or index, never both; one exact title wins over partial matches, and an ambiguous exact or partial title fails before capture starts. The selected window is frozen to its exact ID for the session.
-- Focus: `--capture-focus background|foreground|auto`; background is the default, foreground explicitly activates the target, and auto is the legacy focus-if-needed mode.
-- Engine: `--capture-engine auto|modern|sckit|classic|cg` (or `PEEKABOO_CAPTURE_ENGINE`) stays caller-local unless `--bridge-socket` or `PEEKABOO_BRIDGE_SOCKET` explicitly selects a compatible host. `--no-remote` always selects caller-local capture.
-- Cadence: `--duration` (<=`180s`; bare values are milliseconds), `--idle-fps`, `--active-fps`, `--threshold`, `--heartbeat`, `--quiet`
-- Caps: `--max-frames` (default 800), `--max-mb`
-- Diff/output: `--highlight-changes`, `--resolution-cap` (default 1440), `--diff-strategy fast|quality`, `--diff-budget`, `--video-out <path>`
-- Paths: `--path <dir>` (default temp `capture-sessions/capture-<uuid>`), `--autoclean <duration>` (default `7200s`)
+### Capture engine and remote hosts
 
-Without a capture-engine override, live/action capture retains its existing raw Bridge route and the selected host's
-backend policy. An override without an explicit socket preserves the existing caller-local capture contract, including
-`auto` and aliases; the caller still needs capture permissions. An override combined with an explicit socket uses
-pixel-only desktop observation on that exact host. The host must advertise `desktopObservationInlinePixels`; non-auto
-choices also require `desktopObservationCaptureEngine`. An older or incompatible explicitly selected host is refused during runtime
-selection, before focus, output creation, or child execution. No caller-local, file-based, or different-host fallback
-is substituted for an explicit socket. Update the selected host, omit/unset the engine override to retain its default
-route, or pass `--no-remote` when local capture is intentional. Empty CLI/environment values are ignored. The action
-child remains caller-local even when the capture host is remote. An explicit socket combined with a caller-local input
-policy is refused with `BRIDGE_UNAVAILABLE`; remove the input-policy override to use that host, or add `--no-remote`
-to intentionally select the caller. This does not add a local fallback after host refusal. See
-[capture engine selection](../engine.md).
-
-`--threshold` is a whole-frame percentage against the immediately preceding sample, not OCR or text sensitivity. It
-controls immediate motion-frame retention and the switch to active FPS. A small localized text edit can stay below the
-default and arrive in the next heartbeat keyframe; lower the threshold for that workload, or use `0` to keep every
-valid sample.
-
-Idle FPS must be finite and within `0.1...5`; active FPS must be finite and within `0.5...15`, and active must be
-greater than or equal to idle. CLI live/action and MCP enforce the same policy and reject zero, negative, nonfinite,
-out-of-range, or inverted rates before capture starts. When a frame enters or exits active mode, the next interval uses
-the new mode immediately. Processing cost is deducted from that interval using a monotonic clock, and overruns do not
-add another sleep or extend the session beyond its deadline.
+By default, capture goes through the Bridge route and uses the capture method that the selected host is configured with. If you set `--capture-engine` without `--bridge-socket`, capture runs on the machine where you run the command, and that machine needs screen-recording permission. If you set `--capture-engine` together with `--bridge-socket` (or `PEEKABOO_BRIDGE_SOCKET`), capture uses that engine on that host and fails if the host does not support it; Peekaboo does not fall back to local capture or another host. Use `--no-remote` to always capture locally. Combining an explicit socket with a local input-policy setting fails with `BRIDGE_UNAVAILABLE`: remove that setting to use the host, or add `--no-remote` to capture locally. See [capture engine selection](../engine.md).
 
 ## `capture action` flags
 - Targeting/focus/cadence/caps/output: same as `capture live`, except `--duration` is replaced by `--duration-limit` (default `60s`, max `180s`; bare values are milliseconds).
 - Action timing: `--pre-roll` (default `250ms`), `--post-roll` (default `500ms`), `--action-timeout` (defaults to the remaining duration after the startup gate, post-roll, and bounded process-group cleanup reserve).
 - Command: pass the child command after `--`, e.g. `peekaboo capture action -- echo smoke`. This keeps child flags separate from Peekaboo options.
 
-The command exits non-zero if the child command exits non-zero, times out, leaves a process-group descendant that Peekaboo cannot terminate, or required capture artifacts fail custody or semantic validation. JSON output includes the child command exit code/stdout/stderr, the normal `CaptureResult`, artifact validation details, the canonical `outcome`, and the SHA-256 receipt for `action.json`. Command success is cross-checked against the child, validation, and manifest receipt; effect/dispatch/retry fields are derived from the canonical outcome. A released child reports dispatched-unverified evidence rather than claiming a verified partial desktop change. Failures before focus or child release report a canonical refused, retry-safe, not-dispatched outcome.
+The command exits non-zero if the child command exits non-zero, times out, leaves a process-group descendant that Peekaboo cannot terminate, or or the capture files are missing or fail validation. JSON output includes the child command exit code/stdout/stderr, the normal `CaptureResult`, artifact validation details, the canonical `outcome`, and the SHA-256 receipt for `action.json`. Command success is cross-checked against the child, validation, and manifest receipt; effect/dispatch/retry fields are derived from the canonical outcome. A released child reports dispatched-unverified evidence rather than claiming a verified partial desktop change. Failures before focus or child release report a canonical refused, retry-safe, not-dispatched outcome.
 
 The child starts after the requested pre-roll while capture remains active, and capture continues through the full
 post-roll. Positive post-roll also requires a valid image whose sampling began after the child completed; processing
