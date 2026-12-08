@@ -141,10 +141,18 @@ public final class GestureService {
         }
     }
 
-    private func stepDelay(duration: Int, steps: Int) -> UInt64 {
-        guard duration > 0, steps > 1 else { return 0 }
-        let secondsPerStep = Double(duration) / 1000.0 / Double(steps - 1)
-        return UInt64(secondsPerStep * 1_000_000_000)
+    nonisolated static func stepDelay(durationMilliseconds: Int, steps: Int) -> Duration {
+        guard durationMilliseconds > 0, steps > 1 else { return .zero }
+        let intervals = steps - 1
+        let wholeMilliseconds = durationMilliseconds / intervals
+        let remainderMilliseconds = durationMilliseconds % intervals
+        // The remainder is smaller than the interval count, so this fraction
+        // stays below one millisecond. Double is only used for that fraction.
+        // The previous Double-to-UInt64 conversion trapped once the whole
+        // delay exceeded UInt64.max nanoseconds.
+        let remainderNanoseconds = UInt64(
+            (Double(remainderMilliseconds) / Double(intervals)) * 1_000_000)
+        return .milliseconds(wholeMilliseconds) + .nanoseconds(remainderNanoseconds)
     }
 
     private func performSwipe(
@@ -228,11 +236,11 @@ public final class GestureService {
 
     private func playPath(_ points: [CGPoint], duration: Int) async throws {
         guard !points.isEmpty else { return }
-        let delay = self.stepDelay(duration: duration, steps: points.count)
+        let delay = Self.stepDelay(durationMilliseconds: duration, steps: points.count)
         for (index, point) in points.enumerated() {
             try InputDriver.move(to: point)
-            if delay > 0, index < points.count - 1 {
-                try await Task.sleep(nanoseconds: delay)
+            if delay > .zero, index < points.count - 1 {
+                try await Task.sleep(for: delay)
             }
         }
     }
@@ -269,7 +277,7 @@ public final class GestureService {
             upEvent.post(tap: .cghidEventTap)
         }
 
-        let delay = self.stepDelay(duration: duration, steps: points.count)
+        let delay = Self.stepDelay(durationMilliseconds: duration, steps: points.count)
         for (index, point) in points.enumerated() {
             guard let dragEvent = CGEvent(
                 mouseEventSource: nil,
@@ -281,8 +289,8 @@ public final class GestureService {
             }
             dragEvent.post(tap: .cghidEventTap)
             lastPoint = point
-            if delay > 0, index < points.count - 1 {
-                try await Task.sleep(nanoseconds: delay)
+            if delay > .zero, index < points.count - 1 {
+                try await Task.sleep(for: delay)
             }
         }
     }

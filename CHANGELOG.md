@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Keep a long foreground drag or move from trapping while it splits the duration across steps. A duration of 2^53 milliseconds used to crash in the nanosecond conversion before the pointer moved. The same long delay now waits and can still be cancelled. Thanks @SebTardif!
+
 ## 4.9.11 - 2026-12-05
 
 **Highlights:** `window close --foreground` now closes a restored minimized window through its own close button instead of Cmd-W, so it can no longer close a different window of the same app; `app switch --verify` confirms the exact activated process; `peekaboo mcp` shuts down cleanly on SIGTERM and SIGINT; `--highlight-changes` frames, `dialog file` save verification and Go to Folder on macOS 27 are fixed; and browser automation moves to the audited Chrome DevTools MCP 1.15.0, the app updater to Sparkle 2.10.1, and CI to Node 26.14.0 and pnpm 11.29.0.

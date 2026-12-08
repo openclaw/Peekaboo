@@ -61,6 +61,17 @@ final class GestureServiceTests: XCTestCase {
         XCTAssertLessThan(path.points.map { abs($0.y) }.max() ?? .infinity, 50)
     }
 
+    func testStepDelaySplitsAShortMoveWithoutTrapping() {
+        XCTAssertEqual(GestureService.stepDelay(durationMilliseconds: 1000, steps: 5), .milliseconds(250))
+        XCTAssertEqual(GestureService.stepDelay(durationMilliseconds: 0, steps: 10), .zero)
+        XCTAssertEqual(GestureService.stepDelay(durationMilliseconds: 500, steps: 1), .zero)
+        XCTAssertEqual(GestureService.stepDelay(durationMilliseconds: -5, steps: 4), .zero)
+
+        let twoTo53 = 9_007_199_254_740_992
+        XCTAssertGreaterThan(GestureService.stepDelay(durationMilliseconds: twoTo53, steps: 20), .zero)
+        XCTAssertGreaterThan(GestureService.stepDelay(durationMilliseconds: .max, steps: 2), .zero)
+    }
+
     func testHumanMousePathHonorsZeroDuration() {
         let path = HumanMousePathGenerator(
             start: .zero,
