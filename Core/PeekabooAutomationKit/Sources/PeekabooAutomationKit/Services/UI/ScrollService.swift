@@ -574,8 +574,9 @@ public final class ScrollService {
         self.logger.debug("Scrolling \(tickCount, privacy: .public) ticks of size \(tickSize, privacy: .public)")
 
         for tick in 0..<tickCount {
+            try Task.checkCancellation()
             try self.postScrollTick(context: context, tickSize: tickSize)
-            try await self.sleepBetweenTicks(context: context)
+            try await self.sleepBetweenTicks(context: context, hasNext: tick + 1 < tickCount)
             if tick % 10 == 0 {
                 self.logger.debug("Scroll progress: \(tick)/\(tickCount)")
             }
@@ -590,11 +591,17 @@ public final class ScrollService {
             at: context.startingPoint)
     }
 
-    private func sleepBetweenTicks(context: ScrollExecutionContext) async throws {
+    private func sleepBetweenTicks(context: ScrollExecutionContext, hasNext: Bool) async throws {
+        guard hasNext else { return }
         if context.delay > 0 {
             try await Task.sleep(for: .milliseconds(context.delay))
         } else if context.smooth {
             try await Task.sleep(nanoseconds: 10_000_000)
+        } else {
+            // A zero delay used to post every tick without suspending, so a
+            // disconnected client could not stop a large foreground scroll.
+            await Task.yield()
+            try Task.checkCancellation()
         }
     }
 

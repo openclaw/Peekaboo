@@ -147,6 +147,16 @@ public final class GestureService {
         return UInt64(secondsPerStep * 1_000_000_000)
     }
 
+    nonisolated static func pauseBeforeNextPoint(nanoseconds: UInt64, hasNext: Bool) async throws {
+        guard hasNext else { return }
+        if nanoseconds > 0 {
+            try await Task.sleep(nanoseconds: nanoseconds)
+        } else {
+            await Task.yield()
+            try Task.checkCancellation()
+        }
+    }
+
     private func performSwipe(
         path: HumanMousePath,
         start: CGPoint,
@@ -230,10 +240,11 @@ public final class GestureService {
         guard !points.isEmpty else { return }
         let delay = self.stepDelay(duration: duration, steps: points.count)
         for (index, point) in points.enumerated() {
+            try Task.checkCancellation()
             try InputDriver.move(to: point)
-            if delay > 0, index < points.count - 1 {
-                try await Task.sleep(nanoseconds: delay)
-            }
+            try await Self.pauseBeforeNextPoint(
+                nanoseconds: delay,
+                hasNext: index < points.count - 1)
         }
     }
 
@@ -279,11 +290,12 @@ public final class GestureService {
             else {
                 throw UIAutomationError.failedToCreateEvent
             }
+            try Task.checkCancellation()
             dragEvent.post(tap: .cghidEventTap)
             lastPoint = point
-            if delay > 0, index < points.count - 1 {
-                try await Task.sleep(nanoseconds: delay)
-            }
+            try await Self.pauseBeforeNextPoint(
+                nanoseconds: delay,
+                hasNext: index < points.count - 1)
         }
     }
 }
