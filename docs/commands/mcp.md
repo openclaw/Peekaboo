@@ -12,7 +12,7 @@ read_when:
 ## Subcommands
 | Name | Purpose | Key options |
 | --- | --- | --- |
-| `serve` | Run Peekaboo’s MCP server over stdio. | `--transport stdio` (default); `--allow-foreground` authorizes foreground/global UI; `--allow-temporary-clipboard` separately permits bounded temporary paste while keeping UI background-only; global `--bridge-socket <path>` attaches to an existing Bridge host. HTTP/SSE names and `--port` are reserved for future support and currently fail with an actionable error. |
+| `serve` | Run Peekaboo’s MCP server. | `--transport stdio` (default) or `http`; `--port <n>` and `--host <addr>` (default `127.0.0.1`) for HTTP, plus `--allow-host <authority>` (repeatable; or `PEEKABOO_MCP_HTTP_ALLOWED_HOSTS`) required when binding a wildcard address; `--allow-foreground` authorizes foreground/global UI; `--allow-temporary-clipboard` separately permits bounded temporary paste while keeping UI background-only; global `--bridge-socket <path>` attaches to an existing Bridge host. `sse` is not implemented and fails with an actionable error. |
 
 ## Implementation notes
 - `serve` instantiates `PeekabooMCPServer` and maps the transport string to `PeekabooCore.TransportType`. Stdio is the default for Claude Code integrations.
@@ -60,7 +60,16 @@ read_when:
   inspect the exact target afterward rather than replaying it. Clipboard-only failures retain truthful global
   `clipboard_transaction` metadata and cleanup status without inventing an input receiver. This is not permission
   for foreground UI, even when a provider returns an error result claiming foreground delivery.
-- HTTP/SSE server transports are reserved but not implemented. Selecting either fails before daemon startup and emits a structured error in JSON mode.
+- `--transport http` serves MCP `2026-07-28` Streamable HTTP at `POST /mcp` (stateless, no `initialize`, no
+  `Mcp-Session-Id`, no GET/DELETE). Auth is mandatory even on loopback: `PEEKABOO_MCP_HTTP_TOKEN`, or
+  `~/.peekaboo/mcp-http-token` (mode 0600, first line); never argv. `Origin` is checked first (loopback only,
+  no CORS), then `Host`; a wildcard bind needs an explicit accepted-`Host` allowlist. Required headers and
+  strict `params._meta` metadata are enforced, a 4 MiB body cap and a cooperative 120 s call limit apply, and
+  results carry `resultType` plus `ttlMs`/`cacheScope` for lists. One endpoint serves one trusted principal,
+  sharing this process's TCC authority, browser session and snapshots; a non-loopback bind needs HTTPS in
+  front. SIGTERM/SIGINT drain in-flight calls before releasing that context. See `docs/MCP.md#http-transport`.
+- `sse` (the deprecated 2024-11-05 transport) is not implemented. Selecting it fails before daemon startup and
+  emits a structured error in JSON mode.
 - The MCP process owns its stdio lifecycle and never hosts a Bridge listener. Support stays process-local by default;
   an explicit `--bridge-socket <path>` uses that existing Bridge host and skips the embedded daemon.
 - An explicit `--bridge-socket` binds caller-side capture preflight and every later request to that socket's
