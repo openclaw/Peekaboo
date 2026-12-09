@@ -1,5 +1,6 @@
 import CoreGraphics
 import Foundation
+import PeekabooFoundation
 import Testing
 @testable import PeekabooAutomationKit
 
@@ -22,10 +23,10 @@ struct WatchHysteresisTests {
     }
 
     @Test
-    func `Exit requires calm for quietMs window`() {
+    func `Exit requires calm for quietMs window`() throws {
         let nowNs: UInt64 = 1_200_000_000
         let lastActivityNs: UInt64 = 0
-        let shouldExit = WatchCaptureActivityPolicy.shouldExitActive(
+        let shouldExit = try WatchCaptureActivityPolicy.shouldExitActive(
             changePercent: 0.5,
             threshold: 2.0,
             lastActivityNs: lastActivityNs,
@@ -35,10 +36,10 @@ struct WatchHysteresisTests {
     }
 
     @Test
-    func `Stays active when change stays above half-threshold`() {
+    func `Stays active when change stays above half-threshold`() throws {
         let nowNs: UInt64 = 2_000_000_000
         let lastActivityNs: UInt64 = 0
-        let shouldExit = WatchCaptureActivityPolicy.shouldExitActive(
+        let shouldExit = try WatchCaptureActivityPolicy.shouldExitActive(
             changePercent: 1.2, // >= threshold/2 when threshold is 2.0
             threshold: 2.0,
             lastActivityNs: lastActivityNs,
@@ -48,10 +49,10 @@ struct WatchHysteresisTests {
     }
 
     @Test
-    func `Stays active until quietMs elapses`() {
+    func `Stays active until quietMs elapses`() throws {
         let nowNs: UInt64 = 300_000_000
         let lastActivityNs: UInt64 = 0
-        let shouldExit = WatchCaptureActivityPolicy.shouldExitActive(
+        let shouldExit = try WatchCaptureActivityPolicy.shouldExitActive(
             changePercent: 0.1,
             threshold: 1.0,
             lastActivityNs: lastActivityNs,
@@ -61,48 +62,62 @@ struct WatchHysteresisTests {
     }
 
     @Test
-    func `Idle → active → idle timeline honors quiet window`() {
+    func `Idle → active → idle timeline honors quiet window`() throws {
         var lastActivityNs: UInt64 = 0
         var active = false
         let threshold = 2.0
         let quietMs = 800
 
-        func step(change: Double, deltaMs: Int) {
+        func step(change: Double, deltaMs: Int) throws {
             let nowNs = UInt64(deltaMs) * 1_000_000
             let enter = change >= threshold
             if enter {
                 active = true
                 lastActivityNs = nowNs
             }
-            let shouldExit = active && WatchCaptureActivityPolicy.shouldExitActive(
+            let quietElapsed = try WatchCaptureActivityPolicy.shouldExitActive(
                 changePercent: change,
                 threshold: threshold,
                 lastActivityNs: lastActivityNs,
                 quietMs: quietMs,
                 nowNs: nowNs)
+            let shouldExit = active && quietElapsed
             if shouldExit {
                 active = false
             }
         }
 
         // Idle period with small jitter: stay idle.
-        step(change: 0.3, deltaMs: 100)
+        try step(change: 0.3, deltaMs: 100)
         #expect(!active)
 
         // Motion spike: enter active.
-        step(change: 4.0, deltaMs: 200)
+        try step(change: 4.0, deltaMs: 200)
         #expect(active)
 
         // Mild movement above half-threshold: remain active.
-        step(change: 1.2, deltaMs: 500)
+        try step(change: 1.2, deltaMs: 500)
         #expect(active)
 
         // Quiet but not enough time elapsed: still active.
-        step(change: 0.1, deltaMs: 900)
+        try step(change: 0.1, deltaMs: 900)
         #expect(active)
 
         // Quiet long enough: exit to idle.
-        step(change: 0.1, deltaMs: 1200)
+        try step(change: 0.1, deltaMs: 1200)
         #expect(!active)
+    }
+
+    @Test
+    func `A quiet period that does not fit in nanoseconds is rejected`() throws {
+        let (limit, overflowed) = UInt64.max.dividedReportingOverflow(by: 1_000_000)
+        #expect(!overflowed)
+        let fitting = Int(limit)
+        let (nanoseconds, productOverflow) = limit.multipliedReportingOverflow(by: 1_000_000)
+        #expect(!productOverflow)
+        #expect(try WatchCaptureActivityPolicy.quietNanoseconds(quietMs: fitting) == nanoseconds)
+        #expect(throws: PeekabooError.self) {
+            try WatchCaptureActivityPolicy.quietNanoseconds(quietMs: fitting + 1)
+        }
     }
 }

@@ -100,6 +100,7 @@ extension WatchCaptureSession {
 
         let cadenceIdleNs = try Self.cadenceNanoseconds(fps: idleFps)
         let cadenceActiveNs = try Self.cadenceNanoseconds(fps: activeFps)
+        _ = try WatchCaptureActivityPolicy.quietNanoseconds(quietMs: self.options.quietMsToIdle)
 
         return ValidatedTiming(
             durationNs: durationNs,
@@ -229,7 +230,7 @@ extension WatchCaptureSession {
             let diff = self.computeDiff(cgImage: cgImage, previous: state.lastDiffBuffer)
             state.lastDiffBuffer = diff.buffer
             let frameCompletedNs = self.clock.nowNanoseconds()
-            let cadence = self.postFrameCadenceNanoseconds(
+            let cadence = try self.postFrameCadenceNanoseconds(
                 changePercent: diff.changePercent,
                 nowNs: frameCompletedNs,
                 state: &state,
@@ -540,16 +541,17 @@ extension WatchCaptureSession {
     func updateActiveMode(
         changePercent: Double,
         nowNs: UInt64,
-        state: inout SessionState)
+        state: inout SessionState) throws
     {
         let threshold = self.options.changeThresholdPercent
         let enterActive = changePercent >= threshold
-        let exitActive = state.activeMode && WatchCaptureActivityPolicy.shouldExitActive(
+        let quietElapsed = try WatchCaptureActivityPolicy.shouldExitActive(
             changePercent: changePercent,
             threshold: threshold,
             lastActivityNs: state.lastActivityNs,
             quietMs: self.options.quietMsToIdle,
             nowNs: nowNs)
+        let exitActive = state.activeMode && quietElapsed
 
         if enterActive {
             state.lastActivityNs = nowNs
@@ -569,9 +571,9 @@ extension WatchCaptureSession {
         changePercent: Double,
         nowNs: UInt64,
         state: inout SessionState,
-        timing: SessionTiming) -> UInt64
+        timing: SessionTiming) throws -> UInt64
     {
-        self.updateActiveMode(changePercent: changePercent, nowNs: nowNs, state: &state)
+        try self.updateActiveMode(changePercent: changePercent, nowNs: nowNs, state: &state)
         return self.cadenceNanoseconds(for: state, timing: timing)
     }
 
