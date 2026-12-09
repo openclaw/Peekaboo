@@ -639,12 +639,26 @@ enum PeekabooBridgeDesktopObservationBinding {
         {
             return "captured window identity"
         }
+        // Read Chrome's profile names at most once, and only when an en dash title needs them.
+        var loadedChromeProfileNames: Set<String>?
+        let chromeProfileNames = { () -> Set<String> in
+            if let loadedChromeProfileNames {
+                return loadedChromeProfileNames
+            }
+            let names = ChromeLocalProfileNames.current()
+            loadedChromeProfileNames = names
+            return names
+        }
         for context in self.windowContexts(result) {
             if let windowID = context.windowID, windowID != targetWindow.windowID {
                 return "window-context window ID"
             }
             if let title = context.windowTitle,
-               !Self.windowTitlesAgree(title, targetWindow.title, applicationName: result.target.app?.name)
+               !Self.windowTitlesAgree(
+                   title,
+                   targetWindow.title,
+                   applicationName: result.target.app?.name,
+                   chromeProfileNames: chromeProfileNames)
             {
                 return "window-context window title"
             }
@@ -759,7 +773,10 @@ enum PeekabooBridgeDesktopObservationBinding {
     /// It is read from the preserved title, before a trailing application suffix is removed, so
     /// document text that itself ends in "Google Chrome" and an opaque profile name such as
     /// "Google Chrome" are not consumed as the application decoration. The bounded
-    /// " - Chrome - {profile}" decoration is removed first. The recovered page stays intact and
+    /// " - Chrome - {profile}" decoration is removed first. British English Chrome instead reports
+    /// "Document – {profile}" (U+2013). An en dash also separates page and site names, so that
+    /// form is removed only when the text after it is one of `chromeProfileNames`, which is empty
+    /// unless Chrome has more than one profile. The recovered page stays intact and
     /// must agree with the other title exactly, after that other title loses a trailing
     /// application suffix, or as its middle-elided form. WindowServer may elide the middle of a
     /// long document with a single U+2026 ellipsis, so either argument may be the truncated form.
@@ -767,7 +784,8 @@ enum PeekabooBridgeDesktopObservationBinding {
     static func windowTitlesAgree(
         _ candidate: String,
         _ reference: String,
-        applicationName: String?) -> Bool
+        applicationName: String?,
+        chromeProfileNames: () -> Set<String> = { [] }) -> Bool
     {
         let left = candidate.trimmingCharacters(in: .whitespacesAndNewlines)
         let right = reference.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -779,7 +797,12 @@ enum PeekabooBridgeDesktopObservationBinding {
         // " - Chrome - {profile}" instead of " - Google Chrome". Match that grammar on the
         // preserved titles: stripping " - Google Chrome" first would eat a document that ends
         // with the application name, or a profile whose name is "Google Chrome".
-        if Self.chromeLocalizedProfileTitlesAgree(left, right, applicationName: appName) {
+        if Self.chromeLocalizedProfileTitlesAgree(
+            left,
+            right,
+            applicationName: appName,
+            profileNames: chromeProfileNames)
+        {
             return true
         }
         let suffix = appName.flatMap { $0.isEmpty ? nil : " - \($0)" }
@@ -820,30 +843,36 @@ enum PeekabooBridgeDesktopObservationBinding {
     /// "{page} - Chrome - {profile}" while WindowServer still reports "{page}". The macOS
     /// application name stays "Google Chrome", which is why the plain application suffix misses
     /// this form. British English resources use "{page} – {profile}" (U+2013) instead. The fixed
-    /// marker " - Chrome - ", or the last " – ", and a non-empty opaque profile are removed
-    /// from the preserved title first. The recovered page must then agree with the other title
-    /// exactly, or through that other title's application suffix and the middle-elision rule.
+    /// marker " - Chrome - " with a non-empty opaque profile, or an en dash followed by one of
+    /// Chrome's own profile names, is removed from the preserved title first. The recovered page
+    /// must then agree with the other title exactly, or through that other title's application
+    /// suffix and the middle-elision rule.
     private static func chromeLocalizedProfileTitlesAgree(
         _ left: String,
         _ right: String,
-        applicationName: String?) -> Bool
+        applicationName: String?,
+        profileNames: () -> Set<String>) -> Bool
     {
         guard applicationName == "Google Chrome" else { return false }
         let suffix = " - Google Chrome"
-        for document in Self.chromeLocalizedProfileDocuments(left) {
-            if Self.chromeProfileDocumentAgrees(document, with: right, applicationSuffix: suffix) {
-                return true
+        for (title, other) in [(left, right), (right, left)] {
+            for document in Self.chromeLocalizedProfileDocuments(title) {
+                if Self.chromeProfileDocumentAgrees(document, with: other, applicationSuffix: suffix) {
+                    return true
+                }
             }
         }
-        for document in Self.chromeLocalizedProfileDocuments(right) {
-            if Self.chromeProfileDocumentAgrees(document, with: left, applicationSuffix: suffix) {
-                return true
+        for (title, other) in [(left, right), (right, left)] {
+            for document in Self.chromeEnDashProfileDocuments(title, profileNames: profileNames) {
+                if Self.chromeProfileDocumentAgrees(document, with: other, applicationSuffix: suffix) {
+                    return true
+                }
             }
         }
         return false
     }
 
-    /// Document prefixes of one "{page} - Chrome - {profile}" or "{page} – {profile}" title.
+    /// Document prefixes of one "{page} - Chrome - {profile}" title.
     ///
     /// The profile is the non-empty text after a " - Chrome - " marker. A page title or a profile
     /// name may itself contain that marker, so every split is kept and the caller decides which
@@ -862,28 +891,39 @@ enum PeekabooBridgeDesktopObservationBinding {
             }
             searchRange = title.index(after: markerRange.lowerBound)..<title.endIndex
         }
-        if let document = Self.chromeEnDashProfileDocument(title) {
-            documents.append(document)
-        }
         return documents
     }
 
-    /// Document prefix of one en-GB "{page} – {profile}" title, split at its last en dash.
+    /// Document prefixes of one en-GB "{page} – {profile}" title whose profile Chrome really has.
     ///
     /// British English resources translate `IDS_ACCESSIBLE_WINDOW_TITLE_WITH_PROFILE_FORMAT` as
     /// "{window title} – {profile}" (U+2013), and on macOS the window title is the bare page, so
-    /// Accessibility reports "{page} – {profile}" while WindowServer reports "{page}". Page titles
-    /// often contain en dashes themselves ("Article – Site"), so only the last " – " is the profile
-    /// separator. A profile name that itself contains " – " is therefore not recovered, and a title
-    /// such as "{page} – Chrome – {profile}" keeps "{page} – Chrome" as its document.
-    private static func chromeEnDashProfileDocument(_ title: String) -> String? {
-        guard let markerRange = title.range(of: " \u{2013} ", options: .backwards) else { return nil }
-        let document = String(title[..<markerRange.lowerBound])
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-        let profile = String(title[markerRange.upperBound...])
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !document.isEmpty, !profile.isEmpty else { return nil }
-        return document
+    /// Accessibility reports "{page} – {profile}" while WindowServer reports "{page}". Pages use
+    /// the same separator between page and site ("Automations – Guesty"), so the text after an en
+    /// dash is a profile only when it is exactly one of Chrome's profile names. Every such split is
+    /// kept, which also recovers a page or a profile name that itself contains " – ". The names are
+    /// requested only when the title has an en dash separator.
+    private static func chromeEnDashProfileDocuments(
+        _ title: String,
+        profileNames: () -> Set<String>) -> [String]
+    {
+        let marker = " \u{2013} "
+        guard title.contains(marker) else { return [] }
+        let names = profileNames()
+        guard !names.isEmpty else { return [] }
+        var documents: [String] = []
+        var searchRange = title.startIndex..<title.endIndex
+        while let markerRange = title.range(of: marker, range: searchRange) {
+            let document = String(title[..<markerRange.lowerBound])
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            let profile = String(title[markerRange.upperBound...])
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            if !document.isEmpty, names.contains(profile) {
+                documents.append(document)
+            }
+            searchRange = title.index(after: markerRange.lowerBound)..<title.endIndex
+        }
+        return documents
     }
 
     /// The recovered page agrees with the other layer's title.
