@@ -164,7 +164,7 @@ struct DesktopObservationWindowTitleAgreementTests {
 
     // MARK: - British English profile decoration
 
-    /// Profile names as `ChromeLocalProfileNames` reports them for a Chrome with two profiles.
+    /// Profile names as `ChromeProfileMenuNames` reports them for a Chrome with two profiles.
     private static let chromeProfiles: @Sendable () -> Set<String> = { ["Work", "Personal"] }
 
     /// British English Chrome (multiple profiles) exposes "{page} – {profile}" (U+2013) through

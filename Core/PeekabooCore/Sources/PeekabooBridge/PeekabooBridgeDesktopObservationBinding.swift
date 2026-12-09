@@ -641,11 +641,12 @@ enum PeekabooBridgeDesktopObservationBinding {
         }
         // Read Chrome's profile names at most once, and only when an en dash title needs them.
         var loadedChromeProfileNames: Set<String>?
+        let chromeProcessIdentifier = result.target.app?.processIdentifier ?? 0
         let chromeProfileNames = { () -> Set<String> in
             if let loadedChromeProfileNames {
                 return loadedChromeProfileNames
             }
-            let names = ChromeLocalProfileNames.current()
+            let names = ChromeProfileMenuNames.current(processIdentifier: chromeProcessIdentifier)
             loadedChromeProfileNames = names
             return names
         }
