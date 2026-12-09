@@ -124,7 +124,7 @@ struct WatchCaptureCadenceSchedulingTests {
             consecutiveTransientCaptureFailures: 0,
             transientCaptureWarningEmitted: false)
 
-        let cadence = session.postFrameCadenceNanoseconds(
+        let cadence = try session.postFrameCadenceNanoseconds(
             changePercent: 4,
             nowNs: timing.monotonicStartNs,
             state: &state,
