@@ -4,6 +4,12 @@ import PeekabooAutomationKit
 import PeekabooBridge
 import PeekabooFoundation
 
+enum DaemonIdleTiming {
+    static func sleepDuration(seconds: TimeInterval) -> Duration {
+        .seconds(seconds)
+    }
+}
+
 @MainActor
 public final class PeekabooDaemon: PeekabooConditionalDaemonControlProviding {
     public struct Configuration: Sendable {
@@ -360,7 +366,7 @@ public final class PeekabooDaemon: PeekabooConditionalDaemonControlProviding {
         let generation = self.idleShutdownGeneration
         self.idleShutdownTask = Task { [weak self] in
             do {
-                try await Task.sleep(nanoseconds: UInt64(remaining * 1_000_000_000))
+                try await Task.sleep(for: DaemonIdleTiming.sleepDuration(seconds: remaining))
             } catch {
                 return
             }

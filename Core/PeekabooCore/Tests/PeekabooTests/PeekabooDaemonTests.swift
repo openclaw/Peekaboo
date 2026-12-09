@@ -9,6 +9,12 @@ import Testing
 @MainActor
 struct PeekabooDaemonTests {
     @Test
+    func `a huge idle timeout stays a duration`() {
+        let seconds = 20_000_000_000_000.0 / 1000.0
+        #expect(DaemonIdleTiming.sleepDuration(seconds: seconds) == .seconds(seconds))
+    }
+
+    @Test
     func `daemon configuration defaults to the dedicated socket`() {
         let configuration = PeekabooDaemon.Configuration(
             mode: .manual,
