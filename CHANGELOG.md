@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Update Tachikoma to preserve multi-round tool execution, streaming cancellation and completed action results, reject malformed stream endings before tool dispatch, and honor realtime transcription configuration. Thanks @SebTardif (openclaw/Tachikoma#144, openclaw/Tachikoma#145).
+- Add `peekaboo mcp serve --transport http`: a stateless MCP `2026-07-28` Streamable HTTP endpoint at `POST /mcp` (default `127.0.0.1`, `--host`/`--port`), so one `peekaboo` process can serve many clients instead of one stdio process per catalog. It reuses the existing tool registry, argument validation and output shaping; requires a bearer token from `PEEKABOO_MCP_HTTP_TOKEN` or `~/.peekaboo/mcp-http-token` (0600) even on loopback; checks browser `Origin` first (loopback only, no CORS) and then `Host` against DNS rebinding, requiring an explicit accepted-`Host` allowlist for a wildcard bind; enforces strict `params._meta` metadata and the required `MCP-Protocol-Version`/`Mcp-Method`/`Mcp-Name` headers; passes JSON values through `MCP.Value` without boolean/integer coercion; tracks HTTP calls in the same ownership as stdio so SIGTERM/SIGINT drain them before releasing the browser/snapshot context; applies a cooperative 120 s call limit; caps bodies at 4 MiB (no artificial call cap, up to 512 connections); and cancels in-flight calls when a connection drops. `initialize` is refused with a pointer to stdio, and `sse` remains unimplemented. stdio is unchanged.
 
 ## 4.9.11 - 2026-12-05
 

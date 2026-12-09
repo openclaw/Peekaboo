@@ -61,6 +61,8 @@ let package = Package(
             url: "https://github.com/modelcontextprotocol/swift-sdk.git",
             revision: "6f02d8e7b5c0795698f5a90366f2081ebc91530d"),
         .package(url: "https://github.com/apple/swift-configuration", from: "1.0.0"),
+        // HTTP transport for `peekaboo mcp serve --transport http` (PeekabooAgentRuntime only).
+        .package(url: "https://github.com/apple/swift-nio.git", from: "2.105.0"),
     ],
     targets: [
         .target(
@@ -136,6 +138,9 @@ let package = Package(
             name: "PeekabooAgentRuntime",
             dependencies: [
                 .product(name: "MCP", package: "swift-sdk"),
+                .product(name: "NIOCore", package: "swift-nio"),
+                .product(name: "NIOHTTP1", package: "swift-nio"),
+                .product(name: "NIOPosix", package: "swift-nio"),
                 .target(name: "PeekabooAutomation"),
                 .product(name: "PeekabooAutomationKit", package: "PeekabooAutomationKit"),
                 .product(name: "PeekabooVisualizer", package: "PeekabooVisualizer"),
