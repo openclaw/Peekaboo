@@ -62,8 +62,7 @@ have a synthetic-input equivalent.
 
 Supported transports:
 
-- **stdio**: supported and default; speaks the legacy `initialize` lifecycle plus the modern
-  `server/discover` probe and result shape from revision `2026-07-28`.
+- **stdio**: supported and default; uses the legacy `initialize` lifecycle, unchanged.
 - **http**: `POST /mcp`, MCP `2026-07-28` Streamable HTTP only. See [HTTP transport](#http-transport).
 - **sse**: not implemented (the deprecated 2024-11-05 HTTP+SSE transport).
 
