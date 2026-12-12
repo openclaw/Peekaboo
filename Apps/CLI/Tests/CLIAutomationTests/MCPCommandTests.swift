@@ -187,15 +187,24 @@ struct MCPServerBehaviorTests {
             Issue.record("stdio should resolve to .stdio")
         }
 
+        // A deterministic credential keeps this test independent of a developer's environment or
+        // `~/.peekaboo/mcp-http-token`, so it also passes on a clean CI account.
+        let injected = try MCPHTTPBearerToken(secret: "cli-resolution-test-token-0123456789abcdef")
         let http = try MCPCommand.Serve.resolve(
-            transport: "http", host: "127.0.0.1", port: 8767, allowHosts: [])
+            transport: "http",
+            host: "127.0.0.1",
+            port: 8767,
+            allowHosts: [],
+            bearerToken: { injected }
+        )
         guard case let .http(configuration, token) = http else {
             Issue.record("http should resolve to a configuration and token")
             return
         }
         #expect(configuration.host == "127.0.0.1")
         #expect(configuration.port == 8767)
-        // A resolved token always rejects an obviously wrong header (it is never empty or a wildcard).
+        // The resolved token is the injected one and rejects any other header (never empty or a wildcard).
+        #expect(token.matches("Bearer cli-resolution-test-token-0123456789abcdef"))
         #expect(!token.matches("Bearer not-the-token"))
         #expect(!token.matches(nil))
 
@@ -207,7 +216,23 @@ struct MCPServerBehaviorTests {
         }
         // Wildcard bind without an allowlist fails validation, not silently at bind time.
         #expect(throws: MCPCommand.Serve.TransportResolutionError.self) {
-            try MCPCommand.Serve.resolve(transport: "http", host: "0.0.0.0", port: 8767, allowHosts: [])
+            try MCPCommand.Serve.resolve(
+                transport: "http",
+                host: "0.0.0.0",
+                port: 8767,
+                allowHosts: [],
+                bearerToken: { injected }
+            )
+        }
+        // A missing credential is reported as a transport-resolution error, not a crash.
+        #expect(throws: MCPCommand.Serve.TransportResolutionError.self) {
+            try MCPCommand.Serve.resolve(
+                transport: "http",
+                host: "127.0.0.1",
+                port: 8767,
+                allowHosts: [],
+                bearerToken: { throw MCPHTTPBearerToken.LoadError.tooShort }
+            )
         }
     }
 }

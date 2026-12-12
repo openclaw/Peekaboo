@@ -237,7 +237,19 @@ of one `peekaboo mcp` per catalog.
   the browser/snapshot context and exit 0; a second signal exits immediately. Reaching the 120 s call
   deadline answers that request immediately with a timeout error and cancels the call cooperatively; the
   call stays registered, so shutdown still waits for it to return before releasing the context, and a
-  worker that ignores cancellation cannot hold the HTTP response past the deadline.
+  worker that ignores cancellation cannot hold the HTTP response past the deadline. The timeout answer is
+  a JSON-RPC error whose message names the tool and the deadline and says to verify the outcome rather
+  than retry blindly, since the action may already have taken effect.
+- **Response order**: on a keep-alive or pipelined connection, responses are written strictly in request
+  order. A request refused while still being read (an oversized or chunked body over the 4 MiB cap, an
+  incomplete previous request) is queued as a terminal refusal: it is answered only after every earlier
+  accepted request, then the connection closes. It never overtakes or replaces an earlier call's response,
+  and it does not cancel that call.
+- **Lifecycle trace**: to stderr, one line per event, `peekaboo-mcp-http event=<event> ...` with
+  `call-start`, `call-cancelled`, `call-end`, `shutdown`, `drained` and `teardown-complete`. The markers
+  carry only the tool name and active-call counts — never the bearer token, request metadata, or tool
+  arguments and results — so a process-level harness can observe a call actually starting and being
+  cancelled instead of sleeping and hoping.
 
 ## Observation Targets
 

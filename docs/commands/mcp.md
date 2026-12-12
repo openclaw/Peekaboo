@@ -67,7 +67,11 @@ read_when:
   strict `params._meta` metadata are enforced, a 4 MiB body cap and a cooperative 120 s call limit apply, and
   results carry `resultType` plus `ttlMs`/`cacheScope` for lists. One endpoint serves one trusted principal,
   sharing this process's TCC authority, browser session and snapshots; a non-loopback bind needs HTTPS in
-  front. SIGTERM/SIGINT drain in-flight calls before releasing that context. See `docs/MCP.md#http-transport`.
+  front. Responses are written in request order even when a later body is refused (the `413` waits for
+  earlier calls), a call past its limit answers with a timeout diagnostic that says to verify rather than
+  retry blindly, and SIGTERM/SIGINT drain in-flight calls before releasing that context. A `peekaboo-mcp-http
+  event=…` lifecycle trace on stderr (`call-start`, `call-cancelled`, `shutdown`, `drained`,
+  `teardown-complete`) carries no credential or tool payload. See `docs/MCP.md#http-transport`.
 - `sse` (the deprecated 2024-11-05 transport) is not implemented. Selecting it fails before daemon startup and
   emits a structured error in JSON mode.
 - The MCP process owns its stdio lifecycle and never hosts a Bridge listener. Support stays process-local by default;
