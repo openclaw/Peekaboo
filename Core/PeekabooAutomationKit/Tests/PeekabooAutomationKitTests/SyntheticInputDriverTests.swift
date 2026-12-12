@@ -300,16 +300,8 @@ struct SyntheticInputDriverTests {
 
     @Test
     func `zero delay pointer step cancels before the next point`() async throws {
-        let signal = AsyncStream<Void>.makeStream()
         let operation = Task {
-            defer { signal.continuation.finish() }
-            signal.continuation.yield()
-            try await GestureService.pauseBeforeNextPoint(nanoseconds: 0, hasNext: true)
-            signal.continuation.yield()
-            try await GestureService.pauseBeforeNextPoint(nanoseconds: 0, hasNext: true)
-        }
-        for await _ in signal.stream {
-            break
+            try await GestureService.pauseBetweenSteps(for: .zero)
         }
         operation.cancel()
         await #expect(throws: CancellationError.self) {
@@ -322,12 +314,10 @@ struct SyntheticInputDriverTests {
         let root = FileManager.default.temporaryDirectory
             .appendingPathComponent("scroll-zero-delay-\(UUID().uuidString)", isDirectory: true)
         defer { try? FileManager.default.removeItem(at: root) }
-        let signal = AsyncStream<Void>.makeStream()
         let point = CGPoint(x: 20, y: 40)
         let synthetic = RecordingSyntheticInputDriver(currentLocation: point)
         synthetic.onScroll = {
-            signal.continuation.yield()
-            signal.continuation.finish()
+            withUnsafeCurrentTask { $0?.cancel() }
         }
         let service = ScrollService(
             snapshotManager: InMemorySnapshotManager(),
@@ -335,16 +325,10 @@ struct SyntheticInputDriverTests {
             syntheticInputDriver: synthetic,
             desktopOperationExecutor: DesktopOperationExecutor(
                 laneCoordinator: DesktopOperationLaneCoordinator(coordinationRootURL: root)))
-        let operation = Task { @MainActor in
-            defer { signal.continuation.finish() }
-            return try await service.scroll(ScrollRequest(
-                direction: .down, amount: 50, delay: 0, foreground: true))
+        let operation = Task {
+            try await service.scroll(ScrollRequest(
+                direction: .down, amount: 2, delay: 0, foreground: true))
         }
-
-        for await _ in signal.stream {
-            break
-        }
-        operation.cancel()
         await #expect(throws: CancellationError.self) {
             _ = try await operation.value
         }

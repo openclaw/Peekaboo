@@ -360,7 +360,7 @@ public final class PeekabooDaemon: PeekabooConditionalDaemonControlProviding {
         let generation = self.idleShutdownGeneration
         self.idleShutdownTask = Task { [weak self] in
             do {
-                try await Task.sleep(nanoseconds: UInt64(remaining * 1_000_000_000))
+                try await Task.sleep(for: .seconds(remaining))
             } catch {
                 return
             }

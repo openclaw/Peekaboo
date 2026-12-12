@@ -2,7 +2,13 @@
 
 ## Unreleased
 
-- Stop a foreground scroll, drag, or move when the request is cancelled, including the default scroll that waits 0 ms between ticks. A large scroll or a zero-duration drag used to keep posting pointer events after the client disconnected, and a drag kept the mouse button down until every step finished. Thanks @SebTardif!
+- Update Tachikoma to preserve multi-round tool execution, streaming cancellation and completed action results, reject malformed stream endings before tool dispatch, and honor realtime transcription configuration. Thanks @SebTardif (openclaw/Tachikoma#144, openclaw/Tachikoma#145).
+- Keep `peekaboo daemon run` from crashing when `--poll-interval` or `--idle-timeout` is too large to express in nanoseconds. Thanks @SebTardif! #1222.
+- Reject `--quiet` values too large to express in nanoseconds before capture starts instead of crashing mid-capture. Thanks @SebTardif! #1221.
+- Keep agent-terminal components within their available width while preserving styled labels, setting values, and nested quote text; update TauTUI to the reviewed rendering fixes. Thanks @SebTardif! [TauTUI#30](https://github.com/steipete/TauTUI/pull/30).
+- Prevent crashes when calculating step delays for very long foreground drags and moves. Thanks @SebTardif! #1216.
+- Fresh `see` captures now accept window titles from en-GB Google Chrome with several profiles. Thanks @bojanx100! #1207, fixes #1206.
+- Stop foreground drags, moves, and scrolls on cancellation even with zero delay between events. Thanks @SebTardif! #1217.
 
 ## 4.9.11 - 2026-12-05
 
