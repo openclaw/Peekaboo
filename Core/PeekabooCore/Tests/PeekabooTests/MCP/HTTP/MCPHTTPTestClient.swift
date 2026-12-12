@@ -53,37 +53,77 @@ enum MCPHTTPTestClient {
 
     /// One keep-alive socket, used by tests that need several requests on the same connection.
     final class Connection {
-        private let fd: Int32
+        /// `nil` once the socket has been closed, so `disconnect()` and `deinit` never double-close a
+        /// descriptor that the OS may already have handed to another socket.
+        private var fd: Int32?
         private var buffer = Data()
+        /// Test hook: runs once, at the moment this owner releases the descriptor.
+        private let onClose: (() -> Void)?
 
         init(port: UInt16, timeout: TimeInterval = 15) throws {
             self.fd = try MCPHTTPTestClient.connect(port: port, timeout: timeout)
+            self.onClose = nil
+        }
+
+        /// Test-only owner around an existing descriptor, so a regression test can observe the close.
+        init(fileDescriptor: Int32, onClose: (() -> Void)? = nil) {
+            self.fd = fileDescriptor
+            self.onClose = onClose
         }
 
         deinit {
-            close(self.fd)
+            self.closeSocket()
+        }
+
+        /// The single owner of the descriptor; safe to call more than once.
+        private func closeSocket() {
+            guard let descriptor = self.fd else { return }
+            self.fd = nil
+            self.onClose?()
+            _ = Darwin.shutdown(descriptor, SHUT_RDWR)
+            close(descriptor)
+        }
+
+        /// The live descriptor; throws once the connection has been disconnected.
+        private func openDescriptor() throws -> Int32 {
+            guard let fd = self.fd else { throw POSIXError(.EBADF) }
+            return fd
         }
 
         /// Writes one request without waiting for its response (for pipelining).
         func write(path: String = "/mcp", headers: [(String, String)], body: Data?) throws {
+            let descriptor = try self.openDescriptor()
             try MCPHTTPTestClient.write(
-                self.fd,
+                descriptor,
                 MCPHTTPTestClient.requestBytes(method: "POST", path: path, headers: headers, body: body))
         }
 
         /// Writes raw bytes: a hand-built head, a partial body, or a head that declares a body it never sends.
         func writeRaw(_ data: Data) throws {
-            try MCPHTTPTestClient.write(self.fd, data)
+            let descriptor = try self.openDescriptor()
+            try MCPHTTPTestClient.write(descriptor, data)
         }
 
-        /// True when the server closed this connection before `timeout` (a clean EOF, not a timeout).
+        /// True only when the peer closed this connection with a clean EOF before `timeout`. A socket this
+        /// owner already closed, a reset, or a timeout is not a peer EOF.
         func waitForEOF(timeout: TimeInterval = 5) -> Bool {
+            self.waitForPeerClose(timeout: timeout, requireCleanEOF: true)
+        }
+
+        /// True when the peer is done with this connection before `timeout`: a clean EOF or a reset. Use
+        /// this when only termination matters; `waitForEOF` distinguishes a clean FIN.
+        func waitForClose(timeout: TimeInterval = 5) -> Bool {
+            self.waitForPeerClose(timeout: timeout, requireCleanEOF: false)
+        }
+
+        private func waitForPeerClose(timeout: TimeInterval, requireCleanEOF: Bool) -> Bool {
+            guard let descriptor = self.fd else { return false }
             let deadline = Date().addingTimeInterval(timeout)
             while Date() < deadline {
                 var byte: UInt8 = 0
-                let count = recv(self.fd, &byte, 1, 0)
+                let count = recv(descriptor, &byte, 1, 0)
                 if count == 0 {
-                    return true
+                    return true // clean FIN: the peer is done with the connection
                 }
                 if count > 0 {
                     continue // unexpected bytes after the expected responses
@@ -92,24 +132,24 @@ enum MCPHTTPTestClient {
                 if code == .EAGAIN || code == .EWOULDBLOCK {
                     continue
                 }
-                return true // reset also means the server is done with the connection
+                return !requireCleanEOF // a reset is a closed connection, but not a clean EOF
             }
             return false
         }
 
         func readResponse(timeout: TimeInterval = 5) throws -> Response {
-            try MCPHTTPTestClient.readMore(
-                fd: self.fd,
+            let descriptor = try self.openDescriptor()
+            return try MCPHTTPTestClient.readMore(
+                fd: descriptor,
                 buffer: &self.buffer,
                 deadline: Date().addingTimeInterval(timeout))
         }
 
         /// Closes the socket with an explicit TCP shutdown, so the peer sees a FIN mid-request rather
         /// than whatever an abrupt `close` leaves behind. Models a client that gives up on an in-flight
-        /// call, and is idempotent (`deinit` closes again harmlessly).
+        /// call. Idempotent, and `deinit` runs through the same single-owner close.
         func disconnect() {
-            _ = Darwin.shutdown(self.fd, SHUT_RDWR)
-            close(self.fd)
+            self.closeSocket()
         }
 
         /// One complete request/response on this connection.

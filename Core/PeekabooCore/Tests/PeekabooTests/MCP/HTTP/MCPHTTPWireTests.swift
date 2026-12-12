@@ -493,7 +493,7 @@ struct MCPHTTPWireTests {
         #expect(second.status == 413)
         // The refusal terminates the connection (no keep-alive after a terminal rejection).
         #expect(second.header("Connection")?.lowercased() == "close")
-        #expect(connection.waitForEOF(timeout: 5), "the connection must close after the 413")
+        #expect(connection.waitForClose(timeout: 5), "the connection must close after the 413")
     }
 
     @Test(.timeLimit(.minutes(1)))
@@ -552,7 +552,7 @@ struct MCPHTTPWireTests {
         #expect(first.json?["id"] as? Int == 52)
         let second = try connection.readResponse(timeout: 10)
         #expect(second.status == 413)
-        #expect(connection.waitForEOF(timeout: 5), "the connection must close after the terminal refusal")
+        #expect(connection.waitForClose(timeout: 5), "the connection must close after the terminal refusal")
 
         // The server keeps serving other clients: the refused upload never became a request.
         let list = try fixture.post(
@@ -786,7 +786,7 @@ struct MCPHTTPWireTests {
         let refusal = try connection.readResponse(timeout: 10)
         #expect(refusal.status == 413)
         #expect(refusal.header("Connection")?.lowercased() == "close")
-        #expect(connection.waitForEOF(timeout: 5), "the connection must close after the 413")
+        #expect(connection.waitForClose(timeout: 5), "the connection must close after the 413")
 
         // Still serving after the refusals.
         let list = try fixture.post(
@@ -908,6 +908,10 @@ struct MCPHTTPWireTests {
             try await Task.sleep(for: .milliseconds(50))
         }
         #expect(drained, "a disconnect mid-execution must cancel the running call")
+        // Repeated disconnects and `deinit` must not close the descriptor twice (it may already be
+        // reassigned to an unrelated socket by then).
+        connection.disconnect()
+        connection.disconnect()
 
         // The server keeps serving new clients afterwards.
         let list = try fixture.post(
@@ -956,6 +960,41 @@ struct MCPHTTPWireTests {
                 headers: [("Authorization", "Bearer \(MCPHTTPTestClient.token)")])
         }
         _ = refused
+    }
+}
+
+// MARK: - Test-client ownership
+
+struct MCPHTTPTestClientTests {
+    @Test
+    func `a test connection owns its descriptor and closes it once`() {
+        var pair: [Int32] = [-1, -1]
+        #expect(socketpair(AF_UNIX, SOCK_STREAM, 0, &pair) == 0)
+        guard pair[0] >= 0, pair[1] >= 0 else { return }
+        defer { close(pair[1]) }
+
+        var closes = 0
+        let connection = MCPHTTPTestClient.Connection(fileDescriptor: pair[0]) { closes += 1 }
+        connection.disconnect()
+        connection.disconnect()
+        connection.disconnect()
+        #expect(closes == 1, "repeated disconnects must not close the descriptor twice")
+        #expect(!connection.waitForEOF(timeout: 0), "a locally closed socket is not a peer EOF")
+    }
+
+    @Test
+    func `a test connection closes once from deinit and reports a real peer EOF`() {
+        var pair: [Int32] = [-1, -1]
+        #expect(socketpair(AF_UNIX, SOCK_STREAM, 0, &pair) == 0)
+        guard pair[0] >= 0, pair[1] >= 0 else { return }
+
+        var closes = 0
+        do {
+            let connection = MCPHTTPTestClient.Connection(fileDescriptor: pair[0]) { closes += 1 }
+            close(pair[1]) // the peer's clean FIN
+            #expect(connection.waitForEOF(timeout: 1), "a peer close is a clean EOF")
+        }
+        #expect(closes == 1, "deinit must invoke the underlying close exactly once")
     }
 }
 
@@ -1028,6 +1067,101 @@ struct MCPHTTPPolicyTests {
         #expect(wildcard.acceptsHostHeader("peekaboo.lan:8767"))
         #expect(!wildcard.acceptsHostHeader("other.lan:8767"))
         #expect(!wildcard.acceptsHostHeader("127.0.0.1:8767"))
+        // Unlisted loopback names stay refused, bracketed or not, so the allowlist is not widened.
+        #expect(!wildcard.acceptsHostHeader("[::1]:8767"))
+        #expect(!wildcard.acceptsHostHeader("::1"))
+    }
+
+    @Test
+    func `a pinned IPv6 bind matches its bracketed Host form and nothing else`() throws {
+        // `--host ::1` takes the literal bare; a conforming Host sends it bracketed with the port.
+        let loopback = try MCPHTTPConfiguration(host: "::1", port: 8767)
+        #expect(loopback.isLoopback)
+        #expect(loopback.acceptsHostHeader("[::1]:8767"))
+        #expect(loopback.acceptsHostHeader("[::1]"))
+        #expect(!loopback.acceptsHostHeader("[::2]:8767"))
+        #expect(!loopback.acceptsHostHeader("evil.example:8767"))
+
+        let pinned = try MCPHTTPConfiguration(host: "2001:db8::1", port: 8767)
+        #expect(!pinned.isLoopback)
+        #expect(!pinned.isWildcard)
+        #expect(pinned.acceptsHostHeader("[2001:db8::1]:8767"))
+        #expect(pinned.acceptsHostHeader("[2001:db8::1]"))
+        #expect(!pinned.acceptsHostHeader("[2001:db8::2]:8767"))
+        #expect(!pinned.acceptsHostHeader("[::1]:8767"))
+        #expect(!pinned.acceptsHostHeader("evil.example:8767"))
+        // Only a validated IPv6 literal may be bracketed; brackets cannot launder another name.
+        #expect(!pinned.acceptsHostHeader("[2001:db8::1]extra"))
+        #expect(!pinned.acceptsHostHeader("[not-an-ip]:8767"))
+        #expect(!pinned.acceptsHostHeader("[192.168.1.10]:8767"))
+    }
+
+    @Test
+    func `a Host authority suffix must be absent or a valid ASCII port`() throws {
+        let pinned = try MCPHTTPConfiguration(host: "2001:db8::1", port: 8767)
+        #expect(!pinned.acceptsHostHeader("[2001:db8::1]:"))
+        #expect(!pinned.acceptsHostHeader("[2001:db8::1]:abc"))
+        #expect(!pinned.acceptsHostHeader("[2001:db8::1]:0"))
+        #expect(!pinned.acceptsHostHeader("[2001:db8::1]:65536"))
+        #expect(!pinned.acceptsHostHeader("[2001:db8::1]:8767:1"))
+        // Non-ASCII digits are not a port.
+        #expect(!pinned.acceptsHostHeader("[2001:db8::1]:\u{0668}\u{0667}\u{0666}\u{0667}"))
+
+        let dns = try MCPHTTPConfiguration(host: "peekaboo.lan", port: 8767)
+        #expect(dns.acceptsHostHeader("peekaboo.lan"))
+        #expect(dns.acceptsHostHeader("peekaboo.lan:8767"))
+        #expect(!dns.acceptsHostHeader("peekaboo.lan:"))
+        #expect(!dns.acceptsHostHeader("peekaboo.lan:abc"))
+        #expect(!dns.acceptsHostHeader("peekaboo.lan:70000"))
+        #expect(!dns.acceptsHostHeader("[peekaboo.lan]:8767"))
+    }
+
+    @Test
+    func `brackets are stripped only around a validated IPv6 literal`() {
+        #expect(MCPHTTPConfiguration.bareIPv6("[2001:db8::1]") == "2001:db8::1")
+        #expect(MCPHTTPConfiguration.bareIPv6("[not-an-ip]") == nil)
+        #expect(MCPHTTPConfiguration.bareIPv6("[2001:db8::1") == nil)
+        #expect(MCPHTTPConfiguration.bareIPv6("2001:db8::1") == nil)
+        #expect(MCPHTTPConfiguration.comparableHost("[2001:DB8::1]") == "2001:db8::1")
+        #expect(MCPHTTPConfiguration.comparableHost("[not-an-ip]") == "[not-an-ip]")
+        #expect(MCPHTTPConfiguration.comparableHost("peekaboo.lan") == "peekaboo.lan")
+    }
+
+    @Test
+    func `wildcard allowlist keeps exact authority boundaries for IPv6`() throws {
+        let exact = try MCPHTTPConfiguration(
+            host: "::",
+            port: 8767,
+            allowedHosts: ["[2001:db8::1]:8767"])
+        #expect(exact.isWildcard)
+        #expect(exact.acceptsHostHeader("[2001:db8::1]:8767"))
+        // An allowlist entry with a port does not implicitly allow the same host without one.
+        #expect(!exact.acceptsHostHeader("[2001:db8::1]"))
+        #expect(!exact.acceptsHostHeader("[2001:db8::2]:8767"))
+        #expect(!exact.acceptsHostHeader("[::1]:8767"))
+    }
+
+    @Test
+    func `configuration rejects malformed allowlist authorities`() throws {
+        let bad = [
+            "peekaboo.lan:",
+            "peekaboo.lan:abc",
+            "peekaboo.lan:0",
+            "peekaboo.lan:70000",
+            "[not-an-ip]:8767",
+            "[2001:db8::1]extra",
+            "[2001:db8::1]:0",
+            "[2001:db8::1]:abc",
+        ]
+        for entry in bad {
+            #expect(throws: MCPHTTPConfiguration.ValidationError.self) {
+                try MCPHTTPConfiguration(host: "0.0.0.0", port: 8767, allowedHosts: [entry])
+            }
+        }
+        _ = try MCPHTTPConfiguration(
+            host: "::",
+            port: 8767,
+            allowedHosts: ["[2001:db8::1]:8767", "peekaboo.lan"])
     }
 
     @Test
