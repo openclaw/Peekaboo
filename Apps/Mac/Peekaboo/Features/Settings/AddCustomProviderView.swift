@@ -9,8 +9,7 @@ struct AddCustomProviderView: View {
     @State private var selectedTemplate: ProviderTemplate?
 
     @State private var draft = Draft()
-    @State private var lastTest: TestResult?
-    @State private var isTestingConnection = false
+    @State private var connection = ConnectionTest()
 
     @State private var showingError = false
     @State private var errorMessage = ""
@@ -71,26 +70,47 @@ struct AddCustomProviderView: View {
 
     struct TestResult {
         let draft: Draft
-        let probe: (success: Bool, error: String?)
-
-        var isSuccess: Bool {
-            self.probe.success
-        }
-
-        var message: String {
-            self.isSuccess ? "Connection successful! Provider is ready to use." : self.probe.error ?? "Connection failed"
-        }
-
-        @MainActor
-        func add(_ current: Draft, to settings: PeekabooSettings) throws -> Bool {
-            guard self.isSuccess, self.draft == current else { return false }
-            try settings.addCustomProvider(self.draft.provider, id: self.draft.providerId)
-            return true
-        }
+        let isSuccess: Bool
+        let message: String
     }
 
-    private var testResult: TestResult? {
-        self.lastTest?.draft == self.draft ? self.lastTest : nil
+    @MainActor
+    @Observable
+    final class ConnectionTest {
+        private(set) var isTesting = false
+        private var lastTest: TestResult?
+
+        func testConnection(
+            _ draft: Draft,
+            using settings: PeekabooSettings,
+            send: @MainActor (URLRequest) async throws -> (Data, URLResponse) = PeekabooSettings.sendProviderRequest)
+            async
+        {
+            guard !self.isTesting else { return }
+            self.isTesting = true
+            self.lastTest = nil
+            let probe = await settings.testCustomProvider(draft.provider, send: send)
+            self.lastTest = TestResult(
+                draft: draft,
+                isSuccess: probe.success,
+                message: probe.success ? "Connection successful! Provider is ready to use." : probe
+                    .error ?? "Connection failed")
+            self.isTesting = false
+        }
+
+        func result(for draft: Draft) -> TestResult? {
+            self.lastTest?.draft == draft ? self.lastTest : nil
+        }
+
+        func canAdd(_ draft: Draft) -> Bool {
+            self.result(for: draft)?.isSuccess == true
+        }
+
+        func add(_ draft: Draft, to settings: PeekabooSettings) throws -> Bool {
+            guard self.canAdd(draft) else { return false }
+            try settings.addCustomProvider(draft.provider, id: draft.providerId)
+            return true
+        }
     }
 
     var body: some View {
@@ -217,9 +237,13 @@ struct AddCustomProviderView: View {
             name: self.draft.name,
             baseURL: self.draft.baseURL,
             type: self.draft.type,
-            testResult: self.testResult,
-            isTestingConnection: self.isTestingConnection,
-            testAction: self.testConnection)
+            testResult: self.connection.result(for: self.draft),
+            isTestingConnection: self.connection.isTesting,
+            testAction: {
+                Task { [draft] in
+                    await self.connection.testConnection(draft, using: self.settings)
+                }
+            })
     }
 
     private var navigationButton: some View {
@@ -236,7 +260,7 @@ struct AddCustomProviderView: View {
         case .configure:
             "Next"
         case .test:
-            self.testResult?.isSuccess == true ? "Add Provider" : "Test First"
+            self.connection.canAdd(self.draft) ? "Add Provider" : "Test First"
         }
     }
 
@@ -247,7 +271,7 @@ struct AddCustomProviderView: View {
         case .configure:
             self.draft.isValid
         case .test:
-            self.testResult?.isSuccess == true
+            self.connection.canAdd(self.draft)
         }
     }
 
@@ -275,20 +299,9 @@ struct AddCustomProviderView: View {
         self.draft.modelId = ""
     }
 
-    private func testConnection() {
-        guard !self.isTestingConnection else { return }
-        self.isTestingConnection = true
-        self.lastTest = nil
-        Task { [draft] in
-            let probe = await self.settings.testCustomProvider(draft.provider)
-            self.lastTest = TestResult(draft: draft, probe: probe)
-            self.isTestingConnection = false
-        }
-    }
-
     private func addProvider() {
         do {
-            if try self.testResult?.add(self.draft, to: self.settings) == true {
+            if try self.connection.add(self.draft, to: self.settings) {
                 self.dismiss()
             }
         } catch {

@@ -186,7 +186,9 @@ struct PeekabooSettingsPersistenceTests {
         let draft = AddCustomProviderView.Draft(
             providerId: "draft", name: "Draft", modelId: "chosen", baseURL: "https://fixture.invalid/v1",
             apiKey: "synthetic", headers: "X-Test: draft")
-        let probe = await settings.testCustomProvider(draft.provider) { request in
+        let connection = AddCustomProviderView.ConnectionTest()
+        #expect(!connection.canAdd(draft))
+        await connection.testConnection(draft, using: settings) { request in
             let url = try #require(request.url)
             #expect(url.path == "/v1/models")
             #expect(request.httpMethod == "GET")
@@ -195,12 +197,11 @@ struct PeekabooSettingsPersistenceTests {
             let response = try #require(HTTPURLResponse(url: url, statusCode: 401, httpVersion: nil, headerFields: nil))
             return (Data("rejected".utf8), response)
         }
-        let result = AddCustomProviderView.TestResult(draft: draft, probe: probe)
-        #expect(!result.isSuccess)
-        #expect(result.message == "rejected")
+        #expect(!connection.canAdd(draft))
+        #expect(connection.result(for: draft)?.message == "rejected")
         try withIsolatedSettingsEnvironment { _, coordinator in
             let store = PeekabooSettings(credentialCoordinator: coordinator)
-            let rejected = try result.add(draft, to: store)
+            let rejected = try connection.add(draft, to: store)
             #expect(!rejected)
             #expect(store.getCustomProvider(id: draft.providerId) == nil)
         }
@@ -231,7 +232,8 @@ struct PeekabooSettingsPersistenceTests {
         let draft = AddCustomProviderView.Draft(
             providerId: "draft", name: "Draft", type: .anthropic, modelId: " chosen ",
             baseURL: "https://fixture.invalid/v1", apiKey: "synthetic")
-        let probe = await makeTestSettings().testCustomProvider(draft.provider) { request in
+        let connection = AddCustomProviderView.ConnectionTest()
+        await connection.testConnection(draft, using: makeTestSettings()) { request in
             let url = try #require(request.url)
             #expect(url.path == "/v1/messages")
             #expect(request.httpMethod == "POST")
@@ -242,15 +244,16 @@ struct PeekabooSettingsPersistenceTests {
             let response = try #require(HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil))
             return (Data(), response)
         }
-        let result = AddCustomProviderView.TestResult(draft: draft, probe: probe)
+        #expect(connection.canAdd(draft))
         try withIsolatedSettingsEnvironment { _, coordinator in
             let store = PeekabooSettings(credentialCoordinator: coordinator)
             var edited = draft
             edited.modelId = "untested"
-            let savedEdited = try result.add(edited, to: store)
+            #expect(!connection.canAdd(edited))
+            let savedEdited = try connection.add(edited, to: store)
             #expect(!savedEdited)
             #expect(store.getCustomProvider(id: draft.providerId) == nil)
-            let savedOriginal = try result.add(draft, to: store)
+            let savedOriginal = try connection.add(draft, to: store)
             #expect(savedOriginal)
             let saved = try #require(store.getCustomProvider(id: draft.providerId))
             #expect(saved.models?["chosen"] != nil)

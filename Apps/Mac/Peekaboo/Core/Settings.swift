@@ -872,10 +872,13 @@ extension PeekabooSettings {
         return await self.testCustomProvider(provider)
     }
 
+    static func sendProviderRequest(_ request: URLRequest) async throws -> (Data, URLResponse) {
+        try await URLSession.shared.data(for: request)
+    }
+
     func testCustomProvider(
         _ provider: Configuration.CustomProvider,
-        send: @MainActor (URLRequest) async throws
-            -> (Data, URLResponse) = { try await URLSession.shared.data(for: $0) })
+        send: @MainActor (URLRequest) async throws -> (Data, URLResponse) = PeekabooSettings.sendProviderRequest)
         async -> (success: Bool, error: String?)
     {
         guard let apiKey = self.configManager.resolveCredentialReference(provider.options.apiKey) else {
