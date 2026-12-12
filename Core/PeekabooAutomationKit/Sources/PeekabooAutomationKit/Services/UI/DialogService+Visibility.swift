@@ -37,7 +37,7 @@ extension DialogService {
                             switchSpace: true,
                             bringToCurrentSpace: true),
                         expectedIdentity: window.mutationIdentity)
-                    try await Task.sleep(nanoseconds: 200_000_000)
+                    try await Task.sleep(for: .milliseconds(200))
                     return
                 }
             }

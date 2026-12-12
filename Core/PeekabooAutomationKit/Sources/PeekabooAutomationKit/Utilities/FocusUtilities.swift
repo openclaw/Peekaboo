@@ -1,46 +1,3 @@
-// Window Focus Management Utilities
-//
-// This file provides comprehensive window focus management with support for:
-// - Automatic window focusing before interactions
-// - Space (virtual desktop) switching
-// - Window movement between Spaces
-// - Focus verification with retries
-//
-// ## Architecture
-//
-// The focus system has three layers:
-//
-// 1. **FocusOptions**: Command-line argument parsing for focus configuration
-// 2. **FocusManagementService**: Core focus logic with Space support
-// 3. **Integration**: Automatic focus in click, type, and menu commands
-//
-// ## Key Features
-//
-// 1. **Auto-Focus**: Automatically focus windows before interactions
-// 2. **Space Switching**: Switch to window's Space if on different desktop
-// 3. **Window Movement**: Bring windows to current Space
-// 4. **Focus Verification**: Verify focus with configurable retries
-// 5. **Snapshot Integration**: Store window IDs for fast refocusing
-//
-// ## Usage Examples
-//
-// ```swift
-// // Command-line usage
-// peekaboo click button --focus-timeout 3.0 --space-switch
-// peekaboo type "Hello" --no-auto-focus
-// peekaboo window focus --app Safari --move-here
-//
-// // Programmatic usage
-// let service = FocusManagementService()
-// let options = FocusManagementService.FocusOptions(
-//     timeout: 5.0,
-//     retryCount: 3,
-//     switchSpace: true
-// )
-// try await service.focusWindow(windowID: 1234, options: options)
-// ```
-//
-
 import AppKit
 import ApplicationServices
 import AXorcist
@@ -604,8 +561,6 @@ public struct FocusOptions: FocusOptionsProtocol {
     }
 }
 
-// MARK: - Focus Command Extension
-
 // MARK: - Focus Management Service
 
 @MainActor
@@ -667,14 +622,12 @@ public final class FocusManagementService {
         applicationName: String,
         windowTitle: String? = nil) async throws -> CGWindowID?
     {
-        // Find the application
         let appInfo = try await self.applications.findApplication(identifier: applicationName)
 
         guard let app = NSRunningApplication(processIdentifier: appInfo.processIdentifier) else {
             throw FocusError.applicationNotRunning(applicationName)
         }
 
-        // Get all windows for the app
         let windows = self.windowIdentityService.getWindows(for: app)
 
         guard !windows.isEmpty else {
@@ -683,17 +636,14 @@ public final class FocusManagementService {
 
         let prioritizedWindows = self.prioritizeWindows(windows)
 
-        // If window title specified, try to find a match
         if let title = windowTitle {
             if let matchingWindow = prioritizedWindows.first(where: { self.matchesWindow($0, title: title) })
                 ?? windows.first(where: { self.matchesWindow($0, title: title) })
             {
                 return matchingWindow.windowID
             }
-            // If no match found, fall through to get frontmost
         }
 
-        // Return the frontmost window (first in list)
         return prioritizedWindows.first?.windowID ?? windows.first?.windowID
     }
 
@@ -993,7 +943,6 @@ public final class FocusManagementService {
         let expectedIdentity = context.expectedIdentity
         let dispatchGuard = context.dispatchGuard
         let onDispatch = context.onDispatch
-        // Verify window exists before any focus work starts.
         guard self.windowIdentityService.windowExists(windowID: windowID) else {
             throw FocusError.windowNotFound(windowID)
         }
@@ -1016,7 +965,6 @@ public final class FocusManagementService {
             throw FocusError.focusVerificationFailed(windowID)
         }
 
-        // Handle Space switching if needed.
         if options.switchSpace || options.bringToCurrentSpace {
             try await self.handleSpaceFocus(
                 windowID: windowID,
@@ -1151,7 +1099,7 @@ public final class FocusManagementService {
         }
 
         // Give macOS time to complete the Space transition
-        try await Task.sleep(nanoseconds: 500_000_000) // 0.5s
+        try await Task.sleep(for: .milliseconds(500))
     }
 
     private func requireExpectedFocusIdentity(
@@ -1239,7 +1187,7 @@ public final class FocusManagementService {
                     })
             },
             sleepBeforeRetry: {
-                try await Task.sleep(nanoseconds: 500_000_000) // 0.5s between retries
+                try await Task.sleep(for: .milliseconds(500))
             },
             fallbackError: FocusError.focusVerificationFailed(windowID))
     }
@@ -1316,7 +1264,7 @@ public final class FocusManagementService {
                 return
             }
 
-            try await Task.sleep(nanoseconds: 100_000_000) // 0.1s
+            try await Task.sleep(for: .milliseconds(100))
         }
 
         throw FocusError.focusVerificationTimeout(windowID)
@@ -1415,23 +1363,6 @@ public final class FocusManagementService {
     private func matchesWindow(_ window: WindowIdentityInfo, title: String) -> Bool {
         guard let windowTitle = window.title, !windowTitle.isEmpty else { return false }
         return windowTitle.localizedCaseInsensitiveContains(title)
-    }
-
-    private func waitForCondition(
-        timeout: TimeInterval,
-        interval: TimeInterval,
-        condition: () -> Bool) async throws
-    {
-        let startTime = Date()
-
-        while Date().timeIntervalSince(startTime) < timeout {
-            if condition() {
-                return
-            }
-            try await Task.sleep(nanoseconds: UInt64(interval * 1_000_000_000))
-        }
-
-        throw FocusError.timeoutWaitingForCondition
     }
 }
 

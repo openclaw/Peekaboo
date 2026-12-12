@@ -1,8 +1,3 @@
-//
-//  MenuService.swift
-//  PeekabooCore
-//
-
 import AppKit
 import AXorcist
 import CoreFoundation
@@ -23,7 +18,6 @@ public final class MenuService: MenuServiceProtocol, MenuServiceGenerationPinned
     let menuExtraReaders: MenuExtraDiscoveryReaders
     let legacyMenuExtraAccess: LegacyMenuExtraNativeAccess
 
-    // Traversal limits to avoid unbounded menu walks
     let traversalLimits: MenuTraversalLimits
     let partialMatchEnabled: Bool
     let cacheTTL: TimeInterval

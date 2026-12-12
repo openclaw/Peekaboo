@@ -51,7 +51,6 @@ public final class GestureService {
 
     /// Perform a drag operation with optional modifiers
     public func drag(_ request: DragOperationRequest) async throws {
-        // Perform a drag operation with optional modifiers
         let gestureDescription = self.describeGesture(
             name: "Drag requested",
             details: [
@@ -127,7 +126,6 @@ public final class GestureService {
     // MARK: - Private Methods
 
     private func getCurrentMouseLocation() -> CGPoint {
-        // Prefer AXorcist InputDriver move-less lookup; default to .zero when unavailable
         InputDriver.currentLocation() ?? .zero
     }
 
@@ -141,10 +139,10 @@ public final class GestureService {
         }
     }
 
-    private func stepDelay(duration: Int, steps: Int) -> UInt64 {
-        guard duration > 0, steps > 1 else { return 0 }
+    private func stepDelay(duration: Int, steps: Int) -> Duration {
+        guard duration > 0, steps > 1 else { return .zero }
         let secondsPerStep = Double(duration) / 1000.0 / Double(steps - 1)
-        return UInt64(secondsPerStep * 1_000_000_000)
+        return .seconds(secondsPerStep)
     }
 
     private func performSwipe(
@@ -231,8 +229,8 @@ public final class GestureService {
         let delay = self.stepDelay(duration: duration, steps: points.count)
         for (index, point) in points.enumerated() {
             try InputDriver.move(to: point)
-            if delay > 0, index < points.count - 1 {
-                try await Task.sleep(nanoseconds: delay)
+            if delay > .zero, index < points.count - 1 {
+                try await Task.sleep(for: delay)
             }
         }
     }
@@ -281,8 +279,8 @@ public final class GestureService {
             }
             dragEvent.post(tap: .cghidEventTap)
             lastPoint = point
-            if delay > 0, index < points.count - 1 {
-                try await Task.sleep(nanoseconds: delay)
+            if delay > .zero, index < points.count - 1 {
+                try await Task.sleep(for: delay)
             }
         }
     }

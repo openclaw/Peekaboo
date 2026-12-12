@@ -21,7 +21,7 @@ struct DesktopMutationExclusiveLockDeadlineTests {
             try await store.beginMutationCancellable(exclusiveWaitNanoseconds: 80_000_000)
         }
         let watchdog = Task {
-            try await Task.sleep(nanoseconds: 2_000_000_000)
+            try await Task.sleep(for: .seconds(2))
             waitTask.cancel()
         }
         defer { watchdog.cancel() }
@@ -67,7 +67,7 @@ struct DesktopMutationExclusiveLockDeadlineTests {
         let waitTask = Task {
             try await store.beginMutationCancellable(exclusiveWaitNanoseconds: 15_000_000_000)
         }
-        try? await Task.sleep(nanoseconds: 30_000_000)
+        try? await Task.sleep(for: .milliseconds(30))
         waitTask.cancel()
 
         await #expect(throws: CancellationError.self) {

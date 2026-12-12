@@ -45,6 +45,24 @@ struct ActionInputDriverTests {
     }
 
     @Test
+    func `menu aliases stay narrower than event hotkeys`() throws {
+        for (alias, modifier) in [("command", "cmd"), ("control", "ctrl"), ("option", "alt"), ("opt", "alt")] {
+            let chord = try ActionInputDriver.menuHotkeyChordForTesting([" \(alias.uppercased()) ", "s"])
+            #expect(chord.modifiers == [modifier])
+        }
+        let aliases = [("spacebar", " "), ("left_bracket", "["), ("right_bracket", "]")]
+        for (alias, key) in aliases + "[]=-';\\,/.`".map({ (String($0), String($0)) }) {
+            let chord = try ActionInputDriver.menuHotkeyChordForTesting(["cmd", " \(alias.uppercased()) "])
+            #expect(chord.key == key)
+        }
+        for alias in ["win", "meta", "fn", "function", "cmdorctrl"] {
+            #expect(throws: ActionInputError.unsupported(.menuShortcutUnavailable)) {
+                try ActionInputDriver.menuHotkeyChordForTesting([alias, "s"])
+            }
+        }
+    }
+
+    @Test
     func `menu hotkey chord supports punctuation shortcuts`() throws {
         let chord = try ActionInputDriver.menuHotkeyChordForTesting(["cmd", "comma"])
 

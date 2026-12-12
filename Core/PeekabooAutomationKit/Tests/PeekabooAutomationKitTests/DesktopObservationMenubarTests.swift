@@ -5,6 +5,22 @@ import XCTest
 
 @MainActor
 final class DesktopObservationMenubarTests: XCTestCase {
+    func testMenuBarScreenPrefersCenterThenFirstLargestOverlap() {
+        let left = ScreenInfo(
+            index: 1, name: "Left", frame: CGRect(x: -200, y: 0, width: 100, height: 100),
+            visibleFrame: CGRect(x: -200, y: 0, width: 100, height: 70), isPrimary: false, scaleFactor: 1, displayID: 2)
+        let screens = [left, Self.primaryScreen()]
+        let catalog = ObservationMenuBarWindowCatalog.self
+        let centered = CGRect(x: -190, y: 80, width: 20, height: 20)
+        let acrossGap = CGRect(x: -120, y: 20, width: 140, height: 20)
+        let outside = CGRect(x: -400, y: 20, width: 20, height: 20)
+        XCTAssertEqual(catalog.screenContaining(bounds: centered, screens: screens)?.index, 1)
+        XCTAssertEqual(catalog.screenContaining(bounds: acrossGap, screens: screens)?.index, 1)
+        XCTAssertNil(catalog.screenContaining(bounds: outside, screens: screens))
+        XCTAssertEqual(catalog.menuBarHeight(for: left), 30)
+        XCTAssertEqual(catalog.menuBarHeight(for: nil), 24)
+    }
+
     func testObservationCapturesResolvedMenuBarBoundsAsArea() async throws {
         let menuBarBounds = CGRect(x: 0, y: 1080, width: 1728, height: 37)
         let capture = MenuBarRecordingScreenCaptureService()

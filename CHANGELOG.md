@@ -5,6 +5,8 @@
 - Update Tachikoma to preserve multi-round tool execution, streaming cancellation and completed action results, reject malformed stream endings before tool dispatch, and honor realtime transcription configuration. Thanks @SebTardif (openclaw/Tachikoma#144, openclaw/Tachikoma#145).
 - Keep `peekaboo daemon run` from crashing when `--poll-interval` or `--idle-timeout` is too large to express in nanoseconds. Thanks @SebTardif! #1222.
 - Reject `--quiet` values too large to express in nanoseconds before capture starts instead of crashing mid-capture. Thanks @SebTardif! #1221.
+- Annotation labels no longer avoid empty, nearly uniform regions of screenshots.
+- Snapshot element searches now return a stable order, left to right within each row and top to bottom across rows.
 
 ## 4.9.11 - 2026-12-05
 

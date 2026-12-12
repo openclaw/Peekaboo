@@ -1,8 +1,3 @@
-//
-//  AgentDisplayTokens.swift
-//  PeekabooCore
-//
-
 import Foundation
 
 /// Shared glyphs and tokens used to render agent output consistently across the CLI and Mac app.
@@ -71,7 +66,6 @@ public enum AgentDisplayTokens {
 
     /// Normalize a tool name for dictionary lookup
     private nonisolated static func normalizedToolKey(_ toolName: String) -> String {
-        // Normalize a tool name for dictionary lookup
         toolName
             .lowercased()
             .replacingOccurrences(of: "-", with: "_")
@@ -80,13 +74,11 @@ public enum AgentDisplayTokens {
 
     /// Resolve the glyph token for a tool name, falling back to a generic token.
     public nonisolated static func icon(for toolName: String) -> String {
-        // Resolve the glyph token for a tool name, falling back to a generic token.
         let key = self.normalizedToolKey(toolName)
         if let token = iconByKey[key] {
             return token
         }
 
-        // Attempt to match prefix-based aliases (e.g. "see_tool")
         if let token = iconByKey.first(where: { key.hasPrefix($0.key) })?.value {
             return token
         }

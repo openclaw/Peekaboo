@@ -7,6 +7,20 @@ import Testing
 @Suite(.serialized)
 struct ScreenCaptureFallbackRunnerTests {
     @Test
+    func `engine setting takes precedence even when empty and legacy disable applies last`() {
+        let engine = "PEEKABOO_CAPTURE_ENGINE"
+        let oldSetting = "PEEKABOO_USE_MODERN_CAPTURE"
+        for setting in ["", "unknown", "AuTo"] {
+            let apis = ScreenCaptureAPIResolver.resolve(environment: [engine: setting, oldSetting: "yes"])
+            #expect(apis == [.legacy, .modern])
+        }
+        #expect(ScreenCaptureAPIResolver.resolve(environment: [oldSetting: "TrUe"]) == [.modern, .legacy])
+        #expect(ScreenCaptureAPIResolver.resolve(environment: [engine: "ScK", oldSetting: "no"]) == [.modern])
+        let disabled = [engine: "classic", "PEEKABOO_DISABLE_CGWINDOWLIST": "YES"]
+        #expect(ScreenCaptureAPIResolver.resolve(environment: disabled) == [.modern])
+    }
+
+    @Test
     @MainActor
     func `auto capture falls back from quarantined or contended modern capture`() async throws {
         let failures: [PeekabooError] = [
