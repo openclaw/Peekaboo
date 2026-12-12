@@ -246,12 +246,20 @@ extension MCPCommand {
             }
         }
 
+        /// - Parameters:
+        ///   - bearerToken: credential source for the HTTP transport. Injected so resolution is
+        ///     testable without a real `PEEKABOO_MCP_HTTP_TOKEN` or `~/.peekaboo/mcp-http-token`; the
+        ///     CLI always uses the process environment and token file.
+        typealias BearerTokenLoader = () throws -> MCPHTTPBearerToken
+
         static func resolve(
             transport: String,
             host: String,
             port: Int,
-            allowHosts: [String]) throws -> ResolvedTransport
-        {
+            allowHosts: [String],
+            bearerToken: BearerTokenLoader = { try MCPHTTPBearerToken.load() }
+        )
+            throws -> ResolvedTransport {
             switch transport.lowercased() {
             case "stdio":
                 return .stdio
@@ -262,7 +270,7 @@ extension MCPCommand {
                     : allowHosts
                 do {
                     let configuration = try MCPHTTPConfiguration(host: host, port: port, allowedHosts: hosts)
-                    let token = try MCPHTTPBearerToken.load()
+                    let token = try bearerToken()
                     return .http(configuration, token)
                 } catch let error as MCPHTTPConfiguration.ValidationError {
                     throw TransportResolutionError(

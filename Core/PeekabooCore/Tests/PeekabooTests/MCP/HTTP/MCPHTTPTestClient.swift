@@ -71,11 +71,45 @@ enum MCPHTTPTestClient {
                 MCPHTTPTestClient.requestBytes(method: "POST", path: path, headers: headers, body: body))
         }
 
+        /// Writes raw bytes: a hand-built head, a partial body, or a head that declares a body it never sends.
+        func writeRaw(_ data: Data) throws {
+            try MCPHTTPTestClient.write(self.fd, data)
+        }
+
+        /// True when the server closed this connection before `timeout` (a clean EOF, not a timeout).
+        func waitForEOF(timeout: TimeInterval = 5) -> Bool {
+            let deadline = Date().addingTimeInterval(timeout)
+            while Date() < deadline {
+                var byte: UInt8 = 0
+                let count = recv(self.fd, &byte, 1, 0)
+                if count == 0 {
+                    return true
+                }
+                if count > 0 {
+                    continue // unexpected bytes after the expected responses
+                }
+                let code = POSIXErrorCode(rawValue: errno) ?? .EIO
+                if code == .EAGAIN || code == .EWOULDBLOCK {
+                    continue
+                }
+                return true // reset also means the server is done with the connection
+            }
+            return false
+        }
+
         func readResponse(timeout: TimeInterval = 5) throws -> Response {
             try MCPHTTPTestClient.readMore(
                 fd: self.fd,
                 buffer: &self.buffer,
                 deadline: Date().addingTimeInterval(timeout))
+        }
+
+        /// Closes the socket with an explicit TCP shutdown, so the peer sees a FIN mid-request rather
+        /// than whatever an abrupt `close` leaves behind. Models a client that gives up on an in-flight
+        /// call, and is idempotent (`deinit` closes again harmlessly).
+        func disconnect() {
+            _ = Darwin.shutdown(self.fd, SHUT_RDWR)
+            close(self.fd)
         }
 
         /// One complete request/response on this connection.

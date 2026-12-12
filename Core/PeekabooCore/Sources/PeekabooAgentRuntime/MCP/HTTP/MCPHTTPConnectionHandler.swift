@@ -19,6 +19,13 @@ import os.log
 /// A disconnect closes the channel; `channelInactive` cancels the in-flight call, which is this
 /// revision's cancellation signal on Streamable HTTP. Cancellation stops further work as soon as the
 /// tool checks it; it never undoes a GUI action already performed.
+///
+/// A refusal decided while assembling (oversized body, incomplete previous request, full queue) is
+/// **not** written immediately. HTTP/1.1 pipelining means an earlier request may still be executing, and
+/// writing the later refusal first would hand the client one request's error where another's response
+/// belongs — and closing the socket would cancel the earlier, accepted call. A terminal refusal therefore
+/// joins the same FIFO: it is answered only after every already-accepted request, and closes the
+/// connection then.
 final class MCPHTTPConnectionHandler: ChannelDuplexHandler, @unchecked Sendable {
     typealias InboundIn = HTTPServerRequestPart
     typealias OutboundIn = HTTPServerResponsePart
@@ -56,6 +63,12 @@ final class MCPHTTPConnectionHandler: ChannelDuplexHandler, @unchecked Sendable 
     private var processing = false
     private var callTask: Task<Void, Never>?
     private var deadline: Scheduled<Void>?
+
+    // Terminal refusal: decided during assembly or on queue overflow, answered after `queue` drains,
+    // then the connection closes. `rejecting` also stops assembling anything further, so the peer's
+    // remaining upload is read and dropped instead of buffered.
+    private var rejecting = false
+    private var terminalRejection: MCPHTTPResponse?
 
     init(
         policy: MCPHTTPRequestPolicy,
@@ -103,16 +116,19 @@ final class MCPHTTPConnectionHandler: ChannelDuplexHandler, @unchecked Sendable 
         guard !self.closing else { return }
         switch self.unwrapInboundIn(data) {
         case let .head(head):
+            // A terminal refusal is pending delivery behind the accepted queue; drop the rest of the
+            // peer's input rather than assembling work that will never be answered.
+            guard !self.rejecting else { return }
             // A head while another head is still being assembled means the previous request never ended.
             guard self.assembling == nil else {
-                self.abort(.text("Bad Request: incomplete previous request", status: 400), context: context)
+                self.reject(.text("Bad Request: incomplete previous request", status: 400), context: context)
                 return
             }
             // A length over the cap is refused before any body bytes are buffered.
             if let length = head.headers.first(name: "content-length"), let value = Int(length),
                value > MCPHTTPRequestPolicy.maximumBodyBytes
             {
-                self.abort(.text("Payload Too Large", status: 413), context: context)
+                self.reject(.text("Payload Too Large", status: 413), context: context)
                 return
             }
             self.assembling = head
@@ -121,25 +137,24 @@ final class MCPHTTPConnectionHandler: ChannelDuplexHandler, @unchecked Sendable 
             // A body must arrive promptly; the head deadline becomes a body deadline.
             self.armIdleDeadline(Self.requestBodyTimeout, context: context)
 
-        case .body(var buffer):
-            guard self.assembling != nil else { return }
+        case var .body(buffer):
+            guard !self.rejecting, self.assembling != nil else { return }
             guard self.assemblingBody.readableBytes + buffer.readableBytes <= MCPHTTPRequestPolicy.maximumBodyBytes
             else {
-                self.assembling = nil
-                self.assemblingBody.clear()
-                self.abort(.text("Payload Too Large", status: 413), context: context)
+                // Refuse without keeping the bytes already read: the refusal is queued, the buffer dropped.
+                self.reject(.text("Payload Too Large", status: 413), context: context)
                 return
             }
             self.assemblingBody.writeBuffer(&buffer)
 
         case .end:
-            guard let head = self.assembling else { return }
+            guard !self.rejecting, let head = self.assembling else { return }
             self.assembling = nil
             let body = Data(self.assemblingBody.readableBytesView)
             self.assemblingBody.clear()
             self.cancelDeadline()
             guard self.queue.count < Self.maximumQueuedRequests else {
-                self.abort(.text("Service Unavailable: too many queued requests", status: 503), context: context)
+                self.reject(.text("Service Unavailable: too many queued requests", status: 503), context: context)
                 return
             }
             self.queue.append(PendingRequest(head: head, body: body))
@@ -150,9 +165,18 @@ final class MCPHTTPConnectionHandler: ChannelDuplexHandler, @unchecked Sendable 
     // MARK: - Sequential processing
 
     /// Answers queued requests one at a time, in arrival order (HTTP/1.1 pipelining ordering).
+    ///
+    /// A pending terminal refusal is answered only once the queue is empty, so it can never overtake a
+    /// request that was accepted earlier (whose call may still be executing).
     private func pump(context: ChannelHandlerContext) {
         guard !self.closing, !self.processing else { return }
         guard !self.queue.isEmpty else {
+            if let rejection = self.terminalRejection {
+                self.terminalRejection = nil
+                self.processing = true
+                self.deliver(rejection, keepAlive: false, context: context)
+                return
+            }
             self.armIdleDeadline(Self.idleTimeout, context: context)
             return
         }
@@ -182,7 +206,7 @@ final class MCPHTTPConnectionHandler: ChannelDuplexHandler, @unchecked Sendable 
     }
 
     private func startCall(_ message: MCPJSONRPCMessage, keepAlive: Bool, context: ChannelHandlerContext) {
-        guard !self.slots.isRefusing else {
+        guard !self.slots.isRefusing, !self.closing else {
             self.abort(.text("Service Unavailable: server is shutting down", status: 503), context: context)
             return
         }
@@ -192,39 +216,46 @@ final class MCPHTTPConnectionHandler: ChannelDuplexHandler, @unchecked Sendable 
         let lifecycle = self.lifecycle
         let handler = self
         let loop = MCPHTTPLoopHandoff(context)
-        context.eventLoop.execute {
-            handler.callTask = Task {
-                // Refuse work whose serving generation already ended, so a torn-down server never runs a
-                // tool against released context.
-                if await lifecycle.currentGeneration() == nil || Task.isCancelled {
-                    slots.endCall()
-                    await loop.run { context in
-                        handler.callFinished(
-                            outcome: MCPHTTPDispatcher.Outcome(
-                                body: MCPHTTPResponseBody.error(
-                                    id: message.responseID,
-                                    code: MCPHTTPProtocol.internalErrorCode,
-                                    message: "Server is shutting down"),
-                                status: 503),
-                            cancelled: true,
-                            keepAlive: false,
-                            context: context)
-                    }
-                    return
-                }
-                let outcome = await dispatcher.handle(message)
-                // Cancellation is observed on this task, not later on the event loop. `channelInactive`
-                // cancels this task, which is also what stops a tool that checks cancellation.
-                let cancelled = Task.isCancelled
+        // The task handle is stored *synchronously*, on the event loop, before the task is scheduled to
+        // do anything. Deferring this assignment left a one-loop-turn window where `channelInactive`
+        // found `callTask == nil`, cancelled nothing, and the deferred block then started a task no
+        // disconnect could reach — a real tool ran to completion for a client that was already gone.
+        let task = Task {
+            // A disconnect or teardown may already have landed before this body began.
+            if await lifecycle.currentGeneration() == nil || Task.isCancelled {
                 slots.endCall()
                 await loop.run { context in
                     handler.callFinished(
-                        outcome: outcome,
-                        cancelled: cancelled,
-                        keepAlive: keepAlive,
+                        outcome: MCPHTTPDispatcher.Outcome(
+                            body: MCPHTTPResponseBody.error(
+                                id: message.responseID,
+                                code: MCPHTTPProtocol.internalErrorCode,
+                                message: "Server is shutting down"),
+                            status: 503),
+                        cancelled: true,
+                        keepAlive: false,
                         context: context)
                 }
+                return
             }
+            let outcome = await dispatcher.handle(message)
+            // Cancellation is observed on this task, not later on the event loop. `channelInactive`
+            // cancels this task, which is also what stops a tool that checks cancellation.
+            let cancelled = Task.isCancelled
+            slots.endCall()
+            await loop.run { context in
+                handler.callFinished(
+                    outcome: outcome,
+                    cancelled: cancelled,
+                    keepAlive: keepAlive,
+                    context: context)
+            }
+        }
+        self.callTask = task
+        // If a disconnect handled earlier in this same event-loop turn already closed us, the new task
+        // missed `channelInactive`; cancel it here so it never runs unobserved.
+        if self.closing {
+            task.cancel()
         }
     }
 
@@ -287,18 +318,42 @@ final class MCPHTTPConnectionHandler: ChannelDuplexHandler, @unchecked Sendable 
     }
 
     /// Refuses the current request and closes the connection (no keep-alive after a protocol error).
+    ///
+    /// Used for a refusal decided while *processing* (nothing else is in flight then). Assembly-time and
+    /// queue-overflow refusals go through `reject` instead, so they cannot overtake an earlier request.
     private func abort(_ response: MCPHTTPResponse, context: ChannelHandlerContext) {
         self.queue.removeAll()
         self.deliver(response, keepAlive: false, context: context)
     }
 
+    /// Records a terminal refusal to answer after the already-accepted queue drains, then closes.
+    ///
+    /// The connection keeps its slot and any in-flight call keeps running; only new assembly stops. The
+    /// first refusal wins, and a later one cannot replace the response the client is owed for an earlier
+    /// request. If nothing is in flight it is answered immediately by `pump`.
+    private func reject(_ response: MCPHTTPResponse, context: ChannelHandlerContext) {
+        guard self.terminalRejection == nil else { return }
+        self.terminalRejection = response
+        self.rejecting = true
+        // The partially assembled head is dropped; the peer's remaining body bytes are discarded by
+        // `channelRead` (which ignores everything once `rejecting`), never buffered or parsed.
+        self.assembling = nil
+        self.assemblingBody.clear()
+        self.cancelDeadline()
+        self.pump(context: context)
+    }
+
     private func transitionToClosing(context: ChannelHandlerContext) {
-        if self.closing, !self.connectionGranted, self.callTask == nil { return }
+        if self.closing, !self.connectionGranted, self.callTask == nil {
+            return
+        }
         self.closing = true
         self.cancelDeadline()
         self.callTask?.cancel()
         self.callTask = nil
         self.queue.removeAll()
+        self.terminalRejection = nil
+        self.rejecting = false
         self.assembling = nil
         self.assemblingBody.clear()
         if self.connectionGranted {

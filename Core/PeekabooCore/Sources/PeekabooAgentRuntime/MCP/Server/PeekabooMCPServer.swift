@@ -63,6 +63,10 @@ public actor PeekabooMCPServer {
     private let logger: os.Logger
     private let toolContext: MCPToolContext
     private var servingGeneration: UUID?
+    /// True for the HTTP serving lifecycle, whose lifecycle markers are observable by a process harness.
+    private var tracesHTTPLifecycle = false
+    /// True once the shutdown marker has been emitted for this serving lifecycle, so it is emitted once.
+    private var shutdownAnnounced = false
     private var startupTask: Task<Void, any Error>?
     private var shutdownTask: Task<Void, Never>?
     private var acceptsToolCalls = false
@@ -206,8 +210,13 @@ public actor PeekabooMCPServer {
         guard self.acceptsToolCalls else {
             throw MCP.MCPError.internalError("MCP server is shutting down")
         }
-        let execution = Task { try await self.executeToolCall(name: toolName, arguments: arguments) }
-        let result = try await self.trackActiveCall(execution, deadline: deadline)
+        let execution = Task {
+            try await self.executeToolCall(
+                name: toolName,
+                arguments: arguments,
+                trace: self.tracesHTTPLifecycle)
+        }
+        let result = try await self.trackActiveCall(execution, deadline: deadline, toolName: toolName)
         return Self.toolResultFields(result, toolName: toolName)
     }
 
@@ -216,7 +225,8 @@ public actor PeekabooMCPServer {
     /// `stopServing` always drains the real work before the tool context is released.
     private func trackActiveCall(
         _ execution: Task<CallTool.Result, any Error>,
-        deadline: Duration?) async throws -> CallTool.Result
+        deadline: Duration?,
+        toolName: String? = nil) async throws -> CallTool.Result
     {
         let id = UUID()
         self.activeToolCalls[id] = execution
@@ -227,7 +237,7 @@ public actor PeekabooMCPServer {
             await self?.removeActiveCall(id)
         }
         return try await withTaskCancellationHandler {
-            try await Self.waitResult(execution, deadline: deadline)
+            try await Self.waitResult(execution, deadline: deadline, toolName: toolName)
         } onCancel: {
             execution.cancel()
         }
@@ -235,7 +245,8 @@ public actor PeekabooMCPServer {
 
     private static func waitResult(
         _ execution: Task<CallTool.Result, any Error>,
-        deadline: Duration?) async throws -> CallTool.Result
+        deadline: Duration?,
+        toolName: String?) async throws -> CallTool.Result
     {
         guard let deadline else {
             return try await execution.value
@@ -247,8 +258,7 @@ public actor PeekabooMCPServer {
             // The inner race worker only awaited `execution`; ask the real worker to stop here. It stays
             // registered in `activeToolCalls` until it actually finishes, so shutdown still drains it.
             execution.cancel()
-            throw MCPError.executionFailed(
-                "Tool call exceeded the \(Int(deadline.components.seconds))s HTTP deadline")
+            throw MCPCallDeadlineExpired(toolName: toolName, deadline: deadline)
         }
     }
 
@@ -256,7 +266,11 @@ public actor PeekabooMCPServer {
         self.activeToolCalls[id] = nil
     }
 
-    private func executeToolCall(name: String, arguments: [String: Value]) async throws -> CallTool.Result {
+    private func executeToolCall(
+        name: String,
+        arguments: [String: Value],
+        trace: Bool = false) async throws -> CallTool.Result
+    {
         try Task.checkCancellation()
         guard let tool = await self.toolRegistry.tool(named: name) else {
             throw MCP.MCPError.invalidParams("Tool '\(name)' not found")
@@ -269,7 +283,24 @@ public actor PeekabooMCPServer {
             throw MCP.MCPError.invalidParams(
                 "Invalid arguments for tool '\(name)': \(error.localizedDescription)")
         }
-        let response = try await self.toolContext.execute(tool: tool, arguments: toolArguments)
+        // The marker is emitted immediately before the tool body runs, after validation, so a harness can
+        // observe "this call is executing" rather than "this call was admitted". Only the catalog tool
+        // name is traced: never arguments, results, or request metadata.
+        if trace {
+            MCPHTTPTrace.emit(.callStart, [("tool", name)])
+        }
+        let response: ToolResponse
+        do {
+            response = try await self.toolContext.execute(tool: tool, arguments: toolArguments)
+        } catch {
+            if trace, error is CancellationError || Task.isCancelled {
+                MCPHTTPTrace.emit(.callCancelled, [("tool", name)])
+            }
+            throw error
+        }
+        if trace {
+            MCPHTTPTrace.emit(.callEnd, [("tool", name)])
+        }
         return Self.callToolResult(from: response, toolName: name)
     }
 
@@ -315,11 +346,13 @@ public actor PeekabooMCPServer {
         }
         self.acceptsToolCalls = false
         let calls = Array(self.activeToolCalls.values)
+        self.announceShutdown(activeCalls: calls.count)
         for call in calls {
             call.cancel()
         }
         let startup = self.startupTask
         startup?.cancel()
+        let tracesHTTPLifecycle = self.tracesHTTPLifecycle
         let shutdown = Task {
             // A cancelled connect can still complete; finish startup before disconnecting its SDK session.
             _ = try? await startup?.value
@@ -327,6 +360,11 @@ public actor PeekabooMCPServer {
             // SDK shutdown does not own incoming tool tasks. Keep their context alive until they drain.
             for call in calls {
                 _ = try? await call.value
+            }
+            // `drained` = the calls active when shutdown began have all finished. `scanned` is how many
+            // were waited for; it is not a claim that they completed their work (they were cancelled).
+            if tracesHTTPLifecycle {
+                MCPHTTPTrace.emit(.drained, [("scanned", "\(calls.count)")])
             }
         }
         self.shutdownTask = shutdown
@@ -358,7 +396,7 @@ public actor PeekabooMCPServer {
     /// Runs a caller-supplied worker through the same ownership/deadline path as an HTTP tool call, so
     /// tests can gate and inspect cancellation resistance without a real GUI tool.
     func runHTTPWorkerForTesting(
-        deadline: Duration,
+        deadline: Duration?,
         work: @escaping @Sendable () async throws -> CallTool.Result) async throws -> CallTool.Result
     {
         let execution = Task { try await work() }
@@ -442,9 +480,33 @@ public actor PeekabooMCPServer {
     /// context and call ownership as stdio; the legacy `initialize` lifecycle is not offered over HTTP.
     /// The endpoint runs until the calling task is cancelled, then stops accepting work, closes its
     /// listener and drains before releasing the tool context.
+    /// - Parameters:
+    ///   - httpConfiguration: validated bind address and Host allowlist.
+    ///   - bearerToken: the credential every request must present.
+    ///   - onListening: called once with the bound port (useful when `port` is 0).
     public func serve(
         httpConfiguration: MCPHTTPConfiguration,
         bearerToken: MCPHTTPBearerToken,
+        onListening: (@Sendable (UInt16) -> Void)? = nil) async throws
+    {
+        try await self.serve(
+            httpConfiguration: httpConfiguration,
+            bearerToken: bearerToken,
+            callDeadline: nil,
+            trace: MCPHTTPTrace.isEnabled(in: ProcessInfo.processInfo.environment),
+            onListening: onListening)
+    }
+
+    /// Serving entry point with a test seam for the call deadline and the lifecycle trace.
+    ///
+    /// `callDeadline: nil` keeps `httpCallDeadline`; a test passes a short duration to drive the real
+    /// HTTP path without waiting two minutes. `trace` prints `MCPHTTPTrace` markers; the public entry
+    /// derives it from `PEEKABOO_MCP_HTTP_TRACE`, so the library default stays silent.
+    func serve(
+        httpConfiguration: MCPHTTPConfiguration,
+        bearerToken: MCPHTTPBearerToken,
+        callDeadline: Duration?,
+        trace: Bool,
         onListening: (@Sendable (UInt16) -> Void)? = nil) async throws
     {
         self.logger.info(
@@ -453,11 +515,14 @@ public actor PeekabooMCPServer {
             server: self,
             toolRegistry: self.toolRegistry,
             serverName: PeekabooMCPVersion.serverName,
-            serverVersion: self.serverVersion)
+            serverVersion: self.serverVersion,
+            callDeadline: callDeadline)
         let httpServer = MCPHTTPServer(
             configuration: httpConfiguration,
             bearerToken: bearerToken,
             dispatcher: dispatcher)
+        self.tracesHTTPLifecycle = trace
+        defer { self.tracesHTTPLifecycle = false }
         try await self.runServing(
             stopping: { await httpServer.stop() },
             body: { generation in
@@ -506,6 +571,7 @@ public actor PeekabooMCPServer {
             self.servingGeneration = nil
             self.startupTask = nil
             self.shutdownTask = nil
+            self.shutdownAnnounced = false
         }
         do {
             try await withTaskCancellationHandler {
@@ -514,21 +580,50 @@ public actor PeekabooMCPServer {
                 try Task.checkCancellation()
             } onCancel: {
                 Task { [stopping] in
+                    await self.announceShutdown()
                     await stopping()
                     await self.drainGeneration(generation)
                 }
             }
         } catch {
             await self.drainGeneration(generation)
-            await self.releaseToolContextReportingFailure("MCP server failure")
+            let released = await self.releaseToolContextForTeardown()
+            // Even a cancelled serve releases the context; say so only when it really was released.
+            if released {
+                self.emitTeardown()
+            } else {
+                self.logger.error("Browser session cleanup remains pending after MCP server failure")
+            }
             throw error
         }
         await self.drainGeneration(generation)
         let cleanupConfirmed = await self.releaseToolContextForTeardown()
+        // The marker means the tool context was actually released. A failed release is reported through
+        // the thrown error (and the logger), never as a completed teardown.
+        if cleanupConfirmed {
+            self.emitTeardown()
+        }
         guard cleanupConfirmed else {
             throw MCPError.executionFailed(
                 "Browser session cleanup remains pending after MCP server teardown")
         }
+    }
+
+    private func emitTeardown() {
+        guard self.tracesHTTPLifecycle else { return }
+        MCPHTTPTrace.emit(.teardown)
+    }
+
+    /// Emits the shutdown marker once per serving lifecycle.
+    ///
+    /// Called from both the signal-cancellation handler (before the listener closes) and
+    /// `stopServing` (before it cancels active calls), so the marker always precedes the cancellations
+    /// it causes, whichever path initiates shutdown. Only the first call prints.
+    private func announceShutdown(activeCalls: Int? = nil) {
+        guard self.tracesHTTPLifecycle, !self.shutdownAnnounced else { return }
+        self.shutdownAnnounced = true
+        let count = activeCalls ?? self.activeToolCalls.count
+        MCPHTTPTrace.emit(.shutdown, [("active-calls", "\(count)")])
     }
 
     /// Serves the built-in stdio transport; kept as `run` for the transport-factory call sites.
@@ -539,13 +634,6 @@ public actor PeekabooMCPServer {
             try await self.startServing(transport: try makingTransport(), generation: generation)
             await self.server.waitUntilCompleted()
         })
-    }
-
-    private func releaseToolContextReportingFailure(_ context: String) async {
-        let cleanupConfirmed = await self.releaseToolContextForTeardown()
-        if !cleanupConfirmed {
-            self.logger.error("Browser session cleanup remains pending after \(context, privacy: .public)")
-        }
     }
 }
 
