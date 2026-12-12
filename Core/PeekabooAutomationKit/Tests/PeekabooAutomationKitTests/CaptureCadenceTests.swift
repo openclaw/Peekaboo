@@ -1,5 +1,6 @@
 import CoreGraphics
 import Foundation
+import PeekabooFoundation
 import Testing
 @testable import PeekabooAutomationKit
 
@@ -101,9 +102,9 @@ struct WatchCaptureCadenceSchedulingTests {
     }
 
     @Test
-    func `motion transition selects active cadence for the immediately following interval`() async throws {
+    func `motion selects active cadence immediately and quiet restores idle cadence`() async throws {
         let clock = TestWatchCaptureClock()
-        let session = Self.makeSession(clock: clock)
+        let session = Self.makeSession(clock: clock, quietMsToIdle: 250)
         let timing = try session.makeTiming()
         var state = WatchCaptureSession.SessionState(
             lastKeptNs: timing.monotonicStartNs,
@@ -138,6 +139,34 @@ struct WatchCaptureCadenceSchedulingTests {
         clock.advance(nanoseconds: 20_000_000)
         try await session.sleep(ns: cadence, since: frameStart)
         #expect(clock.requestedSleeps == [80_000_000])
+
+        for (elapsedNs, expectedCadence) in [
+            (249_999_999, timing.cadenceActiveNs),
+            (250_000_000, timing.cadenceIdleNs),
+        ] {
+            let nextCadence = session.postFrameCadenceNanoseconds(
+                changePercent: 0,
+                nowNs: timing.monotonicStartNs + UInt64(elapsedNs),
+                state: &state,
+                timing: timing)
+            #expect(nextCadence == expectedCadence)
+        }
+    }
+
+    @Test
+    func `timing validation rejects the first quiet period that overflows nanoseconds`() throws {
+        let clock = TestWatchCaptureClock()
+        let limit = Int(UInt64.max / 1_000_000)
+        let valid = Self.makeSession(clock: clock, quietMsToIdle: limit)
+        #expect(try valid.validateTiming().quietNs == UInt64(limit) * 1_000_000)
+
+        let invalid = Self.makeSession(clock: clock, quietMsToIdle: limit + 1)
+        #expect {
+            _ = try invalid.validateTiming()
+        } throws: { error in
+            guard case PeekabooError.invalidInput("Quiet period is too large") = error else { return false }
+            return true
+        }
     }
 
     @Test
@@ -200,6 +229,7 @@ struct WatchCaptureCadenceSchedulingTests {
         clock: TestWatchCaptureClock,
         idleFps: Double = 1,
         activeFps: Double = 10,
+        quietMsToIdle: Int = 1000,
         outputRoot: URL = FileManager.default.temporaryDirectory) -> WatchCaptureSession
     {
         WatchCaptureSession(
@@ -214,7 +244,7 @@ struct WatchCaptureCadenceSchedulingTests {
                     activeFps: activeFps,
                     changeThresholdPercent: 2,
                     heartbeatSeconds: 0,
-                    quietMsToIdle: 1000,
+                    quietMsToIdle: quietMsToIdle,
                     maxFrames: 10,
                     maxMegabytes: nil,
                     highlightChanges: false,
