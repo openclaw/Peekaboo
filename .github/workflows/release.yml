@@ -46,7 +46,7 @@ jobs:
       app-build-script: scripts/hosted-release/build-app.sh
       app-entitlements: Apps/Mac/Peekaboo/Peekaboo.entitlements
       sparkle-public-key: AGCY8w5vHirVfGGDGc8Szc5iuOqupZSh9pMj/Qs67XI=
-      sparkle-version: '2.10.0'
+      sparkle-version: '2.10.1'
       appcast-path: appcast.xml
       appcast-feed-url: https://raw.githubusercontent.com/openclaw/Peekaboo/main/appcast.xml
       dmg-background: assets/dmg-background.png

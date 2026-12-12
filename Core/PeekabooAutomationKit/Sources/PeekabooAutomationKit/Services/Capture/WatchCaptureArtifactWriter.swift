@@ -135,10 +135,8 @@ enum WatchCaptureArtifactWriter {
     }
 
     private static func encodePNG(image: CGImage, highlight: [CGRect]?, url: URL) throws -> Data {
-        let finalImage: CGImage = if let highlight, !highlight.isEmpty,
-                                     let annotated = self.annotate(image: image, boxes: highlight)
-        {
-            annotated
+        let finalImage: CGImage = if let highlight, !highlight.isEmpty {
+            try self.annotate(image: image, boxes: highlight)
         } else {
             image
         }
@@ -177,22 +175,36 @@ enum WatchCaptureArtifactWriter {
             .map(\.element)
     }
 
-    private static func annotate(image: CGImage, boxes: [CGRect]) -> CGImage? {
+    private static func annotate(image: CGImage, boxes: [CGRect]) throws -> CGImage {
+        // Render into a standard premultiplied RGBA surface; ImageIO-decoded straight-alpha
+        // (.last/.first) and 24-bit RGB (.none) images are invalid CGContext destination formats.
         guard let context = CGContext(
             data: nil,
             width: image.width,
             height: image.height,
-            bitsPerComponent: image.bitsPerComponent,
+            bitsPerComponent: 8,
             bytesPerRow: 0,
-            space: image.colorSpace ?? CGColorSpaceCreateDeviceRGB(),
-            bitmapInfo: image.bitmapInfo.rawValue)
-        else { return nil }
+            space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+        else {
+            throw PeekabooError.captureFailed(reason: "Failed to build highlight annotation context")
+        }
         context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
         context.setStrokeColor(NSColor.systemRed.withAlphaComponent(0.8).cgColor)
         context.setLineWidth(max(2, CGFloat(image.width) * 0.002))
+        let imageHeight = CGFloat(image.height)
         for box in boxes {
-            context.stroke(box)
+            let rect = box.standardized
+            let flipped = CGRect(
+                x: rect.origin.x,
+                y: imageHeight - rect.maxY,
+                width: rect.width,
+                height: rect.height)
+            context.stroke(flipped)
         }
-        return context.makeImage()
+        guard let annotated = context.makeImage() else {
+            throw PeekabooError.captureFailed(reason: "Failed to finalize highlight annotation image")
+        }
+        return annotated
     }
 }

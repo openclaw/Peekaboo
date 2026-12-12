@@ -106,6 +106,66 @@ struct WatchCapturePNGTests {
     }
 
     @Test
+    func `highlight annotation draws top-left boxes on straight-alpha and 24-bit RGB images`() throws {
+        let topBox = CGRect(x: 8, y: 4, width: 24, height: 12)
+
+        // Straight-alpha PNG decoded via ImageIO (.last)
+        let blackImage = try Self.makeSolidImage(width: 64, height: 64)
+        let straightAlphaData = try CapturePNGTestFixtures.encodedData(images: [blackImage], type: .png)
+        let straightAlpha = try CapturePNGTestFixtures.decodedImage(straightAlphaData)
+        #expect(straightAlpha.alphaInfo == .last)
+        let straightFrame = WatchCaptureFrame(
+            imageData: straightAlphaData,
+            metadata: CaptureMetadata(size: CGSize(width: 64, height: 64), mode: .screen),
+            transform: { $0 })
+        let straightOutput = try self.save(straightFrame, image: straightAlpha, highlight: [topBox])
+        let straightPixels = try Self.countRedPixels(
+            in: straightOutput.data,
+            topRows: 0..<24,
+            bottomRows: 40..<64)
+        #expect(straightPixels.top > 0)
+        #expect(straightPixels.bottom == 0)
+
+        // 24-bit RGB image (.none)
+        let rgb24 = try Self.make24BitRGBImage(width: 64, height: 64)
+        #expect(rgb24.alphaInfo == .none)
+        let rgbFrame = WatchCaptureFrame(
+            cgImage: rgb24,
+            metadata: CaptureMetadata(size: CGSize(width: 64, height: 64), mode: .screen),
+            motionBoxes: [topBox])
+        let rgbOutput = try self.save(rgbFrame, image: rgb24, highlight: [topBox])
+        let rgbPixels = try Self.countRedPixels(
+            in: rgbOutput.data,
+            topRows: 0..<24,
+            bottomRows: 40..<64)
+        #expect(rgbPixels.top > 0)
+        #expect(rgbPixels.bottom == 0)
+
+        // End-to-end WatchFrameDiffer top-region change -> WatchCaptureArtifactWriter highlight
+        let changedImage = try Self.makeSolidImage(width: 64, height: 64, whiteTopRect: topBox)
+        let prevBuffer = WatchFrameDiffer.makeLumaBuffer(from: blackImage, maxWidth: 64)
+        let currBuffer = WatchFrameDiffer.makeLumaBuffer(from: changedImage, maxWidth: 64)
+        let diff = WatchFrameDiffer.computeChange(using: .init(
+            strategy: .fast,
+            diffBudgetMs: nil,
+            previous: prevBuffer,
+            current: currBuffer,
+            deltaThreshold: 10,
+            originalSize: CGSize(width: 64, height: 64)))
+        let diffFrame = WatchCaptureFrame(
+            cgImage: changedImage,
+            metadata: CaptureMetadata(size: CGSize(width: 64, height: 64), mode: .screen),
+            motionBoxes: diff.boundingBoxes)
+        let diffOutput = try self.save(diffFrame, image: changedImage, highlight: diff.boundingBoxes)
+        let diffPixels = try Self.countRedPixels(
+            in: diffOutput.data,
+            topRows: 0..<24,
+            bottomRows: 40..<64)
+        #expect(diffPixels.top > 0)
+        #expect(diffPixels.bottom == 0)
+    }
+
+    @Test
     func `non-PNG and animated PNG sources keep first-image encoding`() throws {
         let image = try CapturePNGTestFixtures.makeImage(width: 64, height: 48)
         let inputs = try [
@@ -184,5 +244,88 @@ struct WatchCapturePNGTests {
 
     private static func sha256(_ data: Data) -> String {
         SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+    }
+
+    private static func makeSolidImage(
+        width: Int,
+        height: Int,
+        whiteTopRect: CGRect? = nil) throws -> CGImage
+    {
+        let context = try #require(CGContext(
+            data: nil,
+            width: width,
+            height: height,
+            bitsPerComponent: 8,
+            bytesPerRow: 0,
+            space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        context.setFillColor(CGColor(red: 0, green: 0, blue: 0, alpha: 1))
+        context.fill(CGRect(x: 0, y: 0, width: width, height: height))
+        if let rect = whiteTopRect {
+            let flipped = CGRect(
+                x: rect.minX,
+                y: CGFloat(height) - rect.maxY,
+                width: rect.width,
+                height: rect.height)
+            context.setFillColor(CGColor(red: 1, green: 1, blue: 1, alpha: 1))
+            context.fill(flipped)
+        }
+        return try #require(context.makeImage())
+    }
+
+    private static func make24BitRGBImage(width: Int, height: Int) throws -> CGImage {
+        let bytesPerRow = width * 3
+        let raw = Data(repeating: 0, count: bytesPerRow * height)
+        let provider = try #require(CGDataProvider(data: raw as CFData))
+        return try #require(CGImage(
+            width: width,
+            height: height,
+            bitsPerComponent: 8,
+            bitsPerPixel: 24,
+            bytesPerRow: bytesPerRow,
+            space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.none.rawValue),
+            provider: provider,
+            decode: nil,
+            shouldInterpolate: false,
+            intent: .defaultIntent))
+    }
+
+    private static func countRedPixels(
+        in pngData: Data,
+        topRows: Range<Int>,
+        bottomRows: Range<Int>) throws -> (top: Int, bottom: Int)
+    {
+        let image = try CapturePNGTestFixtures.decodedImage(pngData)
+        let width = image.width
+        let height = image.height
+        var rgba = [UInt8](repeating: 0, count: width * height * 4)
+        let context = try #require(CGContext(
+            data: &rgba,
+            width: width,
+            height: height,
+            bitsPerComponent: 8,
+            bytesPerRow: width * 4,
+            space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+        context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+        var top = 0
+        var bottom = 0
+        for row in 0..<height {
+            for col in 0..<width {
+                let offset = (row * width + col) * 4
+                let red = Int(rgba[offset])
+                let green = Int(rgba[offset + 1])
+                let blue = Int(rgba[offset + 2])
+                guard red > 120, red - green > 60, red - blue > 60 else { continue }
+                if topRows.contains(row) {
+                    top += 1
+                }
+                if bottomRows.contains(row) {
+                    bottom += 1
+                }
+            }
+        }
+        return (top, bottom)
     }
 }

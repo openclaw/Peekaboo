@@ -51,9 +51,9 @@ peekaboo see --app Finder --json
 
 That is the core loop: observe the current screen, choose an element from the result, and act on it.
 
-## What's new in 4.9.10
+## What's new in 4.9.11
 
-Peekaboo 4.9.10 is a maintenance release. `peekaboo mcp serve` now starts its native tools inside embedded Bridges that offer no browser handoff, such as OpenClaw.app, instead of failing at startup; on those hosts only browser actions are unavailable. Browser automation moves to the audited Chrome DevTools MCP 1.13.0: its new tools stay unavailable, file-backed scripts are refused, and full-page screenshots and screencasts need foreground authority. Tachikoma's realtime calculator now rejects malformed input instead of crashing, and Commander, TauTUI, AXorcist, the Swift package locks, Node and pnpm are refreshed.
+Peekaboo 4.9.11 is a fix release. `window close --foreground` on a minimized window now closes it through the window's own close button after restoring it, instead of sending Cmd-W, which could reach a different or hidden window of the same app. `app switch --verify` confirms the exact process it activated, `peekaboo mcp` shuts down cleanly on SIGTERM and SIGINT, `capture --highlight-changes` boxes land on the right region of saved frames again, `dialog file` no longer mistakes an untouched existing file for a completed save, and `dialog file --path` waits for macOS 27's slower Go to Folder sheet. Browser automation moves to the audited Chrome DevTools MCP 1.15.0 with no new tools enabled, the app updater moves to Sparkle 2.10.1, and AXorcist, the Swift package locks, Node 26.14.0 and pnpm 11.29.0 are refreshed.
 
 ## Automate an app
 

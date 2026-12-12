@@ -464,6 +464,153 @@ struct WindowStateMutationPolicyTests {
     }
 
     @Test
+    @MainActor
+    func `confirmed exact close uses restored identity and skips foreground fallback`() async throws {
+        let minimized = self.identity.withMinimizedState(true)
+        let restored = self.identity.withMinimizedState(false)
+        var events: [String] = []
+        var sequence = DesktopActionSequenceAccumulator()
+
+        let outcome = try await WindowManagementService.closeAfterPreparingForegroundIdentity(
+            expectedIdentity: minimized,
+            restoreMinimized: {
+                events.append("restore")
+                ForegroundCloseRecoveryAccounting.recordAcceptedDispatch(in: &sequence)
+                return restored
+            },
+            attemptExactClose: { identity in
+                events.append("exact close")
+                #expect(identity == restored)
+                return PinnedWindowCloseAttemptResult(dispatchCount: 1, disappeared: true)
+            },
+            recordExactClose: { outcome in
+                sequence.record(.outcome(outcome))
+                return sequence
+            },
+            foregroundFallback: { _ in
+                Issue.record("A confirmed exact close must not reach the foreground fallback")
+                return .confirmedNoChange()
+            })
+
+        #expect(events == ["restore", "exact close"])
+        #expect(outcome.state == .confirmedChange)
+        #expect(outcome.dispatchState.unitCount == DesktopActionOutcome.DispatchUnitCount(2))
+        #expect(outcome.delivery == .init(mechanism: .composite, mode: .background))
+    }
+
+    @Test
+    @MainActor
+    func `unconfirmed exact close records dispatch before foreground fallback`() async throws {
+        let restored = self.identity.withMinimizedState(false)
+        var events: [String] = []
+        var sequence = DesktopActionSequenceAccumulator()
+
+        let outcome = try await WindowManagementService.closeAfterPreparingForegroundIdentity(
+            expectedIdentity: self.identity.withMinimizedState(true),
+            restoreMinimized: {
+                events.append("restore")
+                ForegroundCloseRecoveryAccounting.recordAcceptedDispatch(in: &sequence)
+                return restored
+            },
+            attemptExactClose: { _ in
+                events.append("exact close")
+                return PinnedWindowCloseAttemptResult(dispatchCount: 1, disappeared: false)
+            },
+            recordExactClose: { outcome in
+                #expect(outcome.state == .suspectedNoop)
+                sequence.record(.outcome(outcome))
+                return sequence
+            },
+            foregroundFallback: { identity in
+                events.append("fallback")
+                #expect(identity == restored)
+                #expect(sequence.mutationDisposition == .definite(unitCount: DesktopActionOutcome.DispatchUnitCount(2)))
+                return .confirmedNoChange()
+            })
+
+        #expect(events == ["restore", "exact close", "fallback"])
+        #expect(outcome == .confirmedNoChange())
+    }
+
+    @Test
+    @MainActor
+    func `undispatched exact close proceeds to foreground fallback`() async throws {
+        let restored = self.identity.withMinimizedState(false)
+        var events: [String] = []
+
+        _ = try await WindowManagementService.closeAfterPreparingForegroundIdentity(
+            expectedIdentity: self.identity.withMinimizedState(true),
+            restoreMinimized: {
+                events.append("restore")
+                return restored
+            },
+            attemptExactClose: { _ in
+                events.append("exact close")
+                return PinnedWindowCloseAttemptResult(dispatchCount: 0, disappeared: false)
+            },
+            recordExactClose: { _ in
+                Issue.record("An undispatched exact close must not add a sequence step")
+                return DesktopActionSequenceAccumulator()
+            },
+            foregroundFallback: { _ in
+                events.append("fallback")
+                return .confirmedNoChange()
+            })
+
+        #expect(events == ["restore", "exact close", "fallback"])
+    }
+
+    @Test
+    @MainActor
+    func `non-minimized foreground fallback skips restore and further exact close`() async throws {
+        let unminimized = self.identity.withMinimizedState(false)
+        var fallbackIdentity: WindowMutationIdentity?
+
+        _ = try await WindowManagementService.closeAfterPreparingForegroundIdentity(
+            expectedIdentity: unminimized,
+            restoreMinimized: {
+                Issue.record("A non-minimized window must not be restored")
+                return unminimized
+            },
+            attemptExactClose: { _ in
+                Issue.record("The initial background attempt already ran for the non-minimized window")
+                return PinnedWindowCloseAttemptResult(dispatchCount: 0, disappeared: false)
+            },
+            recordExactClose: { _ in
+                Issue.record("There must be no post-restore close to record")
+                return DesktopActionSequenceAccumulator()
+            },
+            foregroundFallback: { identity in
+                fallbackIdentity = identity
+                return .confirmedNoChange()
+            })
+
+        #expect(fallbackIdentity == unminimized)
+    }
+
+    @Test
+    @MainActor
+    func `failed restore skips exact close and foreground fallback`() async {
+        await #expect(throws: ForegroundCloseTestError.restore) {
+            _ = try await WindowManagementService.closeAfterPreparingForegroundIdentity(
+                expectedIdentity: self.identity.withMinimizedState(true),
+                restoreMinimized: { throw ForegroundCloseTestError.restore },
+                attemptExactClose: { _ in
+                    Issue.record("A failed restore must not attempt exact close")
+                    return PinnedWindowCloseAttemptResult(dispatchCount: 0, disappeared: false)
+                },
+                recordExactClose: { _ in
+                    Issue.record("There must be no exact close to record after a failed restore")
+                    return DesktopActionSequenceAccumulator()
+                },
+                foregroundFallback: { _ in
+                    Issue.record("A failed restore must not reach foreground fallback")
+                    return .confirmedNoChange()
+                })
+        }
+    }
+
+    @Test
     func `foreground close rejects same-process sibling key window`() {
         let readiness = pinnedForegroundCloseReadiness(
             focusSucceeded: true,
@@ -811,6 +958,173 @@ struct WindowStateMutationPolicyTests {
     }
 
     @Test
+    func `minimized recovery candidate distinguishes unminimized, already minimized, and drifted windows`() {
+        let minimizedIdentity = self.identity.withMinimizedState(true)
+
+        #expect(exactMinimizedRecoveryCandidateDisposition(
+            expectedIdentity: minimizedIdentity,
+            liveProcessStartIdentity: 7,
+            candidateWindowID: 924,
+            candidateBounds: minimizedIdentity.capturedBounds,
+            candidateIsMinimized: false) == .readyToMinimize)
+
+        #expect(exactMinimizedRecoveryCandidateDisposition(
+            expectedIdentity: minimizedIdentity,
+            liveProcessStartIdentity: 7,
+            candidateWindowID: 924,
+            candidateBounds: minimizedIdentity.capturedBounds,
+            candidateIsMinimized: true) == .alreadyMinimized)
+
+        #expect(exactMinimizedRecoveryCandidateDisposition(
+            expectedIdentity: minimizedIdentity,
+            liveProcessStartIdentity: 99,
+            candidateWindowID: 924,
+            candidateBounds: minimizedIdentity.capturedBounds,
+            candidateIsMinimized: false) == .invalid)
+
+        #expect(exactMinimizedRecoveryCandidateDisposition(
+            expectedIdentity: minimizedIdentity,
+            liveProcessStartIdentity: 7,
+            candidateWindowID: 925,
+            candidateBounds: minimizedIdentity.capturedBounds,
+            candidateIsMinimized: false) == .invalid)
+
+        #expect(exactMinimizedRecoveryCandidateDisposition(
+            expectedIdentity: minimizedIdentity,
+            liveProcessStartIdentity: 7,
+            candidateWindowID: 924,
+            candidateBounds: CGRect(x: 0, y: 0, width: 10, height: 10),
+            candidateIsMinimized: false) == .invalid)
+
+        #expect(exactMinimizedRecoveryCandidateDisposition(
+            expectedIdentity: minimizedIdentity,
+            liveProcessStartIdentity: 7,
+            candidateWindowID: 924,
+            candidateBounds: minimizedIdentity.capturedBounds,
+            candidateIsMinimized: nil) == .invalid)
+
+        // A close that raised a Save/Don't Save sheet keeps its window visible for the user to answer.
+        #expect(exactMinimizedRecoveryCandidateDisposition(
+            expectedIdentity: minimizedIdentity,
+            liveProcessStartIdentity: 7,
+            candidateWindowID: 924,
+            candidateBounds: minimizedIdentity.capturedBounds,
+            candidateIsMinimized: false,
+            candidateHasAttachedSheet: true) == .awaitingSheetResponse)
+
+        #expect(exactMinimizedRecoveryCandidateDisposition(
+            expectedIdentity: minimizedIdentity,
+            liveProcessStartIdentity: 7,
+            candidateWindowID: 924,
+            candidateBounds: minimizedIdentity.capturedBounds,
+            candidateIsMinimized: true,
+            candidateHasAttachedSheet: true) == .alreadyMinimized)
+
+        #expect(exactMinimizedRecoveryCandidateDisposition(
+            expectedIdentity: minimizedIdentity,
+            liveProcessStartIdentity: 99,
+            candidateWindowID: 924,
+            candidateBounds: minimizedIdentity.capturedBounds,
+            candidateIsMinimized: false,
+            candidateHasAttachedSheet: true) == .invalid)
+    }
+
+    @Test
+    @MainActor
+    func `minimized recovery records dispatch accurately and keeps cleanup failure observable`() async {
+        let minimizedIdentity = self.identity.withMinimizedState(true)
+
+        var alreadyCount = 0
+        let alreadyFailure = await completePinnedMinimizedRecovery(
+            expectedIdentity: minimizedIdentity,
+            perform: { .alreadyMinimized },
+            onDispatchAccepted: { alreadyCount += 1 })
+        #expect(alreadyFailure == nil)
+        #expect(alreadyCount == 0)
+
+        var reminimizedCount = 0
+        let reminimizedFailure = await completePinnedMinimizedRecovery(
+            expectedIdentity: minimizedIdentity,
+            perform: { .reminimized },
+            onDispatchAccepted: { reminimizedCount += 1 })
+        #expect(reminimizedFailure == nil)
+        #expect(reminimizedCount == 1)
+
+        var dispatchedFailCount = 0
+        let dispatchedFailure = await completePinnedMinimizedRecovery(
+            expectedIdentity: minimizedIdentity,
+            perform: { .failed(dispatched: true, reason: "state remained unminimized") },
+            onDispatchAccepted: { dispatchedFailCount += 1 })
+        #expect(dispatchedFailure?.contains("state remained unminimized") == true)
+        #expect(dispatchedFailCount == 1)
+
+        var refusedFailCount = 0
+        let refusedFailure = await completePinnedMinimizedRecovery(
+            expectedIdentity: minimizedIdentity,
+            perform: { .failed(dispatched: false, reason: "AX minimize write was rejected") },
+            onDispatchAccepted: { refusedFailCount += 1 })
+        #expect(refusedFailure?.contains("AX minimize write was rejected") == true)
+        #expect(refusedFailCount == 0)
+    }
+
+    @Test
+    @MainActor
+    func `remained visible close failure avoids double counting units after minimized recovery`() {
+        var sequence = DesktopActionSequenceAccumulator()
+        // 1 unminimize + 1 focus + 2 hotkeys = 4 units, then 1 re-minimize recovery unit = 5 total.
+        ForegroundCloseRecoveryAccounting.recordAcceptedDispatch(in: &sequence)
+        sequence.record(.dispatched(
+            route: .local,
+            delivery: .init(mechanism: .accessibilityAction, mode: .foreground),
+            unitCount: .one))
+        sequence.record(.dispatched(
+            route: .local,
+            delivery: .init(mechanism: .globalEvents, mode: .foreground),
+            unitCount: .one))
+        sequence.record(.dispatched(
+            route: .local,
+            delivery: .init(mechanism: .globalEvents, mode: .foreground),
+            unitCount: .one))
+        ForegroundCloseRecoveryAccounting.recordAcceptedDispatch(in: &sequence)
+
+        let cleanupNote = "Window 924 could not be re-minimized after foreground close failure: AX write rejected."
+        let failure = WindowManagementService.remainedVisibleCloseFailure(
+            sequence: sequence,
+            targetReceipt: self.identity.actionTargetReceipt,
+            cleanupFailureDescription: cleanupNote)
+
+        #expect(failure.outcome.state == .dispatchedUnverified)
+        #expect(failure.outcome.retrySafety == .unsafe)
+        #expect(failure.outcome.dispatchState.unitCount == DesktopActionOutcome.DispatchUnitCount(5))
+        #expect(failure.causeDescription == cleanupNote)
+        #expect(failure.targetReceipt == self.identity.actionTargetReceipt)
+    }
+
+    @Test
+    @MainActor
+    func `composite close failure preserves cleanup failure description without becoming retry safe`() {
+        var sequence = DesktopActionSequenceAccumulator()
+        ForegroundCloseRecoveryAccounting.recordAcceptedDispatch(in: &sequence)
+        let leafFailure = DesktopActionFailure.refused(
+            reason: .targetUnavailable,
+            message: "Window has an attached sheet.",
+            causeDescription: "Sheet open")
+        let cleanupNote = "Window 924 could not be re-minimized after foreground close failure: sheet refused."
+
+        let combined = WindowManagementService.compositeCloseFailure(
+            leafFailure,
+            sequence: sequence,
+            targetReceipt: self.identity.actionTargetReceipt,
+            cleanupFailureDescription: cleanupNote)
+
+        #expect(combined.outcome.state == .indeterminate)
+        #expect(combined.outcome.retrySafety == .unsafe)
+        #expect(combined.outcome.dispatchState.mutationDispatched)
+        #expect(combined.causeDescription?.contains("Sheet open") == true)
+        #expect(combined.causeDescription?.contains(cleanupNote) == true)
+    }
+
+    @Test
     func `exact state mutation keeps the requested ID without another lookup`() throws {
         let windowID = try exactWindowIDForStateMutation(
             target: .windowId(924),
@@ -961,6 +1275,7 @@ struct WindowStateMutationPolicyTests {
 }
 
 private enum ForegroundCloseTestError: Error {
+    case restore
     case focus
     case hotkey
     case sheet

@@ -321,7 +321,7 @@ struct DialogFileExecutionOwnerTests {
 
     private func expectNavigationRefusal(_ fixture: FileExecutionOwnerFixture) async {
         do {
-            _ = try await fixture.service().resolveFileNavigationSheet(fixture.execution())
+            _ = try await fixture.service().resolveFileNavigationSheet(fixture.execution(), settleTimeout: .zero)
             Issue.record("Expected nested file navigation refusal")
         } catch let failure as DesktopActionFailure {
             #expect(failure.outcome.state == .refused)

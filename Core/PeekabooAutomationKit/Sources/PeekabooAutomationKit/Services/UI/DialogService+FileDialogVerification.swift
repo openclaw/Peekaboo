@@ -1,10 +1,43 @@
 import AppKit
 import AXorcist
+import Darwin
 import Foundation
 import PeekabooFoundation
 
 @MainActor
 extension DialogService {
+    struct PreSaveFileSnapshot: Equatable, Sendable {
+        let canonicalPath: String
+        let device: dev_t
+        let inode: ino_t
+        let size: off_t
+        let modificationSeconds: Int
+        let modificationNanoseconds: Int
+
+        nonisolated static func capture(atPath path: String) -> Self? {
+            let canonicalPath = DialogService.canonicalSavedFileURL(URL(fileURLWithPath: path)).path
+            var info = stat()
+            guard stat(canonicalPath, &info) == 0 else { return nil }
+            return Self(
+                canonicalPath: canonicalPath,
+                device: info.st_dev,
+                inode: info.st_ino,
+                size: info.st_size,
+                modificationSeconds: info.st_mtimespec.tv_sec,
+                modificationNanoseconds: info.st_mtimespec.tv_nsec)
+        }
+
+        nonisolated func matchesCurrentFile(atPath path: String) -> Bool {
+            let candidatePath = DialogService.canonicalSavedFileURL(URL(fileURLWithPath: path)).path
+            guard candidatePath == self.canonicalPath,
+                  let current = Self.capture(atPath: candidatePath)
+            else {
+                return false
+            }
+            return current == self
+        }
+    }
+
     struct SavedFileVerification {
         let path: String
         let foundVia: String
@@ -19,6 +52,7 @@ extension DialogService {
         let timeout: TimeInterval
         let retainedTarget: UIAutomationTarget.ExactWindow
         let retainedParentWindow: Element?
+        let priorExpectedFile: PreSaveFileSnapshot?
 
         init(
             appName: String?,
@@ -28,7 +62,8 @@ extension DialogService {
             startedAt: Date,
             timeout: TimeInterval,
             retainedTarget: UIAutomationTarget.ExactWindow,
-            retainedParentWindow: Element? = nil)
+            retainedParentWindow: Element? = nil,
+            priorExpectedFile: PreSaveFileSnapshot? = nil)
         {
             self.appName = appName
             self.priorDocumentPath = priorDocumentPath
@@ -38,6 +73,7 @@ extension DialogService {
             self.timeout = timeout
             self.retainedTarget = retainedTarget
             self.retainedParentWindow = retainedParentWindow
+            self.priorExpectedFile = priorExpectedFile
         }
 
         func retryingOverwrite(with target: UIAutomationTarget.ExactWindow) -> Self {
@@ -49,7 +85,8 @@ extension DialogService {
                 startedAt: self.startedAt,
                 timeout: self.timeout,
                 retainedTarget: target,
-                retainedParentWindow: self.retainedParentWindow)
+                retainedParentWindow: self.retainedParentWindow,
+                priorExpectedFile: self.priorExpectedFile)
         }
     }
 
@@ -151,7 +188,7 @@ extension DialogService {
         }
     }
 
-    private static func canonicalSavedFileURL(_ url: URL) -> URL {
+    private nonisolated static func canonicalSavedFileURL(_ url: URL) -> URL {
         url.standardizedFileURL.resolvingSymlinksInPath()
     }
 
@@ -213,7 +250,8 @@ extension DialogService {
 
                 if matchesName,
                    fileManager.fileExists(atPath: current),
-                   self.fileWasModified(atPath: current, since: request.startedAt)
+                   self.fileWasModified(atPath: current, since: request.startedAt),
+                   !self.isUnchangedPriorFile(atPath: current, comparedTo: request.priorExpectedFile)
                 {
                     return SavedFileVerification(path: current, foundVia: "document_path")
                 }
@@ -221,14 +259,16 @@ extension DialogService {
                 if matchesName,
                    let priorDocumentPath = request.priorDocumentPath,
                    current != priorDocumentPath,
-                   fileManager.fileExists(atPath: current)
+                   fileManager.fileExists(atPath: current),
+                   !self.isUnchangedPriorFile(atPath: current, comparedTo: request.priorExpectedFile)
                 {
                     return SavedFileVerification(path: current, foundVia: "document_path")
                 }
             }
 
             if let expectedPath = request.expectedPath,
-               fileManager.fileExists(atPath: expectedPath)
+               fileManager.fileExists(atPath: expectedPath),
+               self.expectedPathReflectsSave(expectedPath, request: request)
             {
                 return SavedFileVerification(path: expectedPath, foundVia: "expected_path")
             }
@@ -242,7 +282,8 @@ extension DialogService {
                let candidate = self.findRecentlyWrittenFile(
                    in: expectedDirectory,
                    fileNamePrefix: expectedBaseName,
-                   startedAt: request.startedAt)
+                   startedAt: request.startedAt,
+                   excludingUnchangedPriorFile: request.priorExpectedFile)
             {
                 return SavedFileVerification(path: candidate, foundVia: "expected_directory_scan")
             }
@@ -258,7 +299,8 @@ extension DialogService {
            let expectedBaseName = request.expectedBaseName,
            let fallback = self.fallbackFindRecentlyWrittenFile(
                filenamePrefix: expectedBaseName,
-               startedAt: request.startedAt)
+               startedAt: request.startedAt,
+               excludingUnchangedPriorFile: request.priorExpectedFile)
         {
             return SavedFileVerification(path: fallback, foundVia: "fallback_search")
         }
@@ -596,7 +638,11 @@ extension DialogService {
         return nil
     }
 
-    private func fallbackFindRecentlyWrittenFile(filenamePrefix: String, startedAt: Date) -> String? {
+    private func fallbackFindRecentlyWrittenFile(
+        filenamePrefix: String,
+        startedAt: Date,
+        excludingUnchangedPriorFile priorExpectedFile: PreSaveFileSnapshot? = nil) -> String?
+    {
         let fileManager = FileManager.default
 
         let candidates: [URL] = [
@@ -614,7 +660,8 @@ extension DialogService {
             if let match = self.findRecentlyWrittenFile(
                 in: directory,
                 fileNamePrefix: filenamePrefix,
-                startedAt: startedAt)
+                startedAt: startedAt,
+                excludingUnchangedPriorFile: priorExpectedFile)
             {
                 return match
             }
@@ -626,7 +673,8 @@ extension DialogService {
     private func findRecentlyWrittenFile(
         in directory: URL,
         fileNamePrefix: String,
-        startedAt: Date) -> String?
+        startedAt: Date,
+        excludingUnchangedPriorFile priorExpectedFile: PreSaveFileSnapshot? = nil) -> String?
     {
         let fileManager = FileManager.default
 
@@ -642,6 +690,7 @@ extension DialogService {
 
         let candidates: [(url: URL, modifiedAt: Date)] = urls.compactMap { url in
             guard url.lastPathComponent.hasPrefix(fileNamePrefix) else { return nil }
+            guard !self.isUnchangedPriorFile(atPath: url.path, comparedTo: priorExpectedFile) else { return nil }
             let modifiedAt = (try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate)
                 ?? Date.distantPast
             guard modifiedAt >= earliest else { return nil }
@@ -653,6 +702,20 @@ extension DialogService {
         }
 
         return best.url.path
+    }
+
+    /// A file that existed before Save verifies once the save replaced or rewrote it, even when the writer kept
+    /// its old modification time. A file created by the save must carry a fresh modification time.
+    private func expectedPathReflectsSave(_ path: String, request: SavedFileVerificationRequest) -> Bool {
+        if let prior = request.priorExpectedFile {
+            return !prior.matchesCurrentFile(atPath: path)
+        }
+        return self.fileWasModified(atPath: path, since: request.startedAt)
+    }
+
+    private func isUnchangedPriorFile(atPath path: String, comparedTo prior: PreSaveFileSnapshot?) -> Bool {
+        guard let prior else { return false }
+        return prior.matchesCurrentFile(atPath: path)
     }
 
     private func normalizeDocumentAttributeToPath(_ raw: String?) -> String? {

@@ -385,18 +385,28 @@ struct AppCommand: ParsableCommand {
             }
 
             let frontmost = try await self.services.applications.getFrontmostApplication()
+            let frontmostBundle = frontmost.bundleIdentifier ?? "unknown"
             throw PeekabooError.operationError(
-                message: "App switch verification failed: frontmost is \(frontmost.name)"
+                message: "App switch verification failed: frontmost is \(frontmost.name) "
+                    + "pid \(frontmost.processIdentifier) bundle \(frontmostBundle)"
             )
         }
 
         private func matches(frontmost: ServiceApplicationInfo, expected: ServiceApplicationInfo) -> Bool {
+            if let expectedIdentity = expected.processIdentity,
+               let frontmostIdentity = frontmost.processIdentity,
+               expectedIdentity != frontmostIdentity {
+                return false
+            }
+            guard frontmost.processIdentifier == expected.processIdentifier else {
+                return false
+            }
             if let expectedBundle = expected.bundleIdentifier,
                let frontmostBundle = frontmost.bundleIdentifier,
-               expectedBundle == frontmostBundle {
-                return true
+               expectedBundle != frontmostBundle {
+                return false
             }
-            return frontmost.name.compare(expected.name, options: .caseInsensitive) == .orderedSame
+            return true
         }
     }
 
