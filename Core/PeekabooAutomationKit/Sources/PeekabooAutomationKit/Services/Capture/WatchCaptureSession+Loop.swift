@@ -11,6 +11,7 @@ extension WatchCaptureSession {
         let heartbeatNs: UInt64
         let cadenceIdleNs: UInt64
         let cadenceActiveNs: UInt64
+        let quietNs: UInt64
     }
 
     struct ValidatedTiming {
@@ -18,6 +19,7 @@ extension WatchCaptureSession {
         let heartbeatNs: UInt64
         let cadenceIdleNs: UInt64
         let cadenceActiveNs: UInt64
+        let quietNs: UInt64
     }
 
     struct SamplingMetrics {
@@ -100,12 +102,17 @@ extension WatchCaptureSession {
 
         let cadenceIdleNs = try Self.cadenceNanoseconds(fps: idleFps)
         let cadenceActiveNs = try Self.cadenceNanoseconds(fps: activeFps)
+        let (quietNs, overflow) = UInt64(max(0, self.options.quietMsToIdle)).multipliedReportingOverflow(by: 1_000_000)
+        guard !overflow else {
+            throw PeekabooError.invalidInput("Quiet period is too large")
+        }
 
         return ValidatedTiming(
             durationNs: durationNs,
             heartbeatNs: heartbeatNs,
             cadenceIdleNs: cadenceIdleNs,
-            cadenceActiveNs: cadenceActiveNs)
+            cadenceActiveNs: cadenceActiveNs,
+            quietNs: quietNs)
     }
 
     func makeTiming(from validated: ValidatedTiming) -> SessionTiming {
@@ -117,7 +124,8 @@ extension WatchCaptureSession {
             durationNs: validated.durationNs,
             heartbeatNs: validated.heartbeatNs,
             cadenceIdleNs: validated.cadenceIdleNs,
-            cadenceActiveNs: validated.cadenceActiveNs)
+            cadenceActiveNs: validated.cadenceActiveNs,
+            quietNs: validated.quietNs)
     }
 
     func makeTiming() throws -> SessionTiming {
@@ -540,7 +548,8 @@ extension WatchCaptureSession {
     func updateActiveMode(
         changePercent: Double,
         nowNs: UInt64,
-        state: inout SessionState)
+        state: inout SessionState,
+        quietNs: UInt64)
     {
         let threshold = self.options.changeThresholdPercent
         let enterActive = changePercent >= threshold
@@ -548,7 +557,7 @@ extension WatchCaptureSession {
             changePercent: changePercent,
             threshold: threshold,
             lastActivityNs: state.lastActivityNs,
-            quietMs: self.options.quietMsToIdle,
+            quietNs: quietNs,
             nowNs: nowNs)
 
         if enterActive {
@@ -571,7 +580,7 @@ extension WatchCaptureSession {
         state: inout SessionState,
         timing: SessionTiming) -> UInt64
     {
-        self.updateActiveMode(changePercent: changePercent, nowNs: nowNs, state: &state)
+        self.updateActiveMode(changePercent: changePercent, nowNs: nowNs, state: &state, quietNs: timing.quietNs)
         return self.cadenceNanoseconds(for: state, timing: timing)
     }
 

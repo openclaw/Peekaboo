@@ -153,7 +153,7 @@ public final class WindowTrackerService: WindowTrackingProviding {
             self.lastPollAt = Date()
             let elapsed = Date().timeIntervalSince(start)
             let sleepSeconds = max(0.05, self.config.pollInterval - elapsed)
-            try? await Task.sleep(nanoseconds: UInt64(sleepSeconds * 1_000_000_000))
+            try? await Task.sleep(for: .seconds(sleepSeconds))
         }
     }
 

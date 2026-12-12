@@ -22,14 +22,14 @@ struct WatchHysteresisTests {
     }
 
     @Test
-    func `Exit requires calm for quietMs window`() {
+    func `Exit requires calm for the quiet period`() {
         let nowNs: UInt64 = 1_200_000_000
         let lastActivityNs: UInt64 = 0
         let shouldExit = WatchCaptureActivityPolicy.shouldExitActive(
             changePercent: 0.5,
             threshold: 2.0,
             lastActivityNs: lastActivityNs,
-            quietMs: 1000,
+            quietNs: 1_000_000_000,
             nowNs: nowNs)
         #expect(shouldExit)
     }
@@ -42,20 +42,20 @@ struct WatchHysteresisTests {
             changePercent: 1.2, // >= threshold/2 when threshold is 2.0
             threshold: 2.0,
             lastActivityNs: lastActivityNs,
-            quietMs: 500,
+            quietNs: 500_000_000,
             nowNs: nowNs)
         #expect(!shouldExit)
     }
 
     @Test
-    func `Stays active until quietMs elapses`() {
+    func `Stays active until the quiet period elapses`() {
         let nowNs: UInt64 = 300_000_000
         let lastActivityNs: UInt64 = 0
         let shouldExit = WatchCaptureActivityPolicy.shouldExitActive(
             changePercent: 0.1,
             threshold: 1.0,
             lastActivityNs: lastActivityNs,
-            quietMs: 1000,
+            quietNs: 1_000_000_000,
             nowNs: nowNs)
         #expect(!shouldExit)
     }
@@ -65,7 +65,7 @@ struct WatchHysteresisTests {
         var lastActivityNs: UInt64 = 0
         var active = false
         let threshold = 2.0
-        let quietMs = 800
+        let quietNs: UInt64 = 800_000_000
 
         func step(change: Double, deltaMs: Int) {
             let nowNs = UInt64(deltaMs) * 1_000_000
@@ -78,7 +78,7 @@ struct WatchHysteresisTests {
                 changePercent: change,
                 threshold: threshold,
                 lastActivityNs: lastActivityNs,
-                quietMs: quietMs,
+                quietNs: quietNs,
                 nowNs: nowNs)
             if shouldExit {
                 active = false
