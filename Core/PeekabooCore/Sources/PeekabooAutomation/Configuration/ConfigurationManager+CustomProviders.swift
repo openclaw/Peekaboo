@@ -47,7 +47,7 @@ extension ConfigurationManager {
         do {
             switch provider.type {
             case .openai:
-                return try await self.testOpenAICompatibleProvider(provider: provider, apiKey: apiKey)
+                return try await self.probe(self.modelsRequest(provider: provider, apiKey: apiKey))
             case .anthropic:
                 return try await self.testAnthropicCompatibleProvider(provider: provider, apiKey: apiKey)
             }
@@ -144,10 +144,7 @@ extension ConfigurationManager {
         }
     }
 
-    private func testOpenAICompatibleProvider(
-        provider: Configuration.CustomProvider,
-        apiKey: String) async throws -> (success: Bool, error: String?)
-    {
+    private func modelsRequest(provider: Configuration.CustomProvider, apiKey: String) throws -> URLRequest {
         let url = try self.requiredEndpointURL(provider.options.baseURL, path: "models")
         var request = URLRequest(url: url)
         request.httpMethod = "GET"
@@ -156,7 +153,10 @@ extension ConfigurationManager {
         provider.options.headers?.forEach { key, value in
             request.setValue(value, forHTTPHeaderField: key)
         }
+        return request
+    }
 
+    private func probe(_ request: URLRequest) async throws -> (success: Bool, error: String?) {
         let (data, response) = try await URLSession.shared.data(for: request)
         guard let httpResponse = response as? HTTPURLResponse else {
             return (false, "Invalid response")
@@ -191,17 +191,7 @@ extension ConfigurationManager {
         ]
 
         request.httpBody = try JSONSerialization.data(withJSONObject: testPayload)
-        let (data, response) = try await URLSession.shared.data(for: request)
-        guard let httpResponse = response as? HTTPURLResponse else {
-            return (false, "Invalid response")
-        }
-
-        guard Self.isSuccessfulCustomProviderProbe(statusCode: httpResponse.statusCode) else {
-            let errorMessage = String(data: data, encoding: .utf8) ?? "HTTP \(httpResponse.statusCode)"
-            return (false, errorMessage)
-        }
-
-        return (true, nil)
+        return try await self.probe(request)
     }
 
     static func isSuccessfulCustomProviderProbe(statusCode: Int) -> Bool {
@@ -223,15 +213,7 @@ extension ConfigurationManager {
         provider: Configuration.CustomProvider,
         apiKey: String) async throws -> (models: [String], error: String?)
     {
-        let url = try self.requiredEndpointURL(provider.options.baseURL, path: "models")
-        var request = URLRequest(url: url)
-        request.httpMethod = "GET"
-        request.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        provider.options.headers?.forEach { key, value in
-            request.setValue(value, forHTTPHeaderField: key)
-        }
-
+        let request = try self.modelsRequest(provider: provider, apiKey: apiKey)
         let (data, response) = try await URLSession.shared.data(for: request)
         guard let httpResponse = response as? HTTPURLResponse else {
             return ([], "Invalid response")

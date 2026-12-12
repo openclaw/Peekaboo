@@ -1,8 +1,3 @@
-//
-//  TypedValueTests.swift
-//  PeekabooCore
-//
-
 import Foundation
 import Testing
 @testable import PeekabooAgentRuntime
@@ -154,7 +149,33 @@ struct TypedValueTests {
         #expect(fractionalDouble.valueType == .number)
     }
 
-    // MARK: - Codable Tests
+    @Test
+    func `integer boundaries`() throws {
+        let upper = Double(Int.max)
+        let lower = -upper
+        let cases: [(Double, TypedValue)] = [
+            (upper, .double(upper)),
+            (upper.nextDown, .int(Int.max - 1023)),
+            (lower.nextUp, .int(Int.min + 1024)),
+            (lower, .int(Int.min)),
+            (lower.nextDown, .double(lower.nextDown)),
+            (42.5, .double(42.5)),
+        ]
+        for (number, expected) in cases {
+            #expect(try TypedValue.fromJSON(number) == expected)
+            let data = Data(String(format: "%.1f", number).utf8)
+            let decoded = try JSONDecoder().decode(TypedValue.self, from: data)
+            #expect(decoded == expected)
+        }
+    }
+
+    @Test
+    func `nested JSON bytes`() throws {
+        let value: TypedValue = ["items": [nil, true, 42, 2.5, "text", ["key": false]]]
+        let data = try JSONEncoder().encode(value)
+        #expect(data == Data(#"{"items":[null,true,42,2.5,"text",{"key":false}]}"#.utf8))
+        #expect(try JSONDecoder().decode(TypedValue.self, from: data) == value)
+    }
 
     @Test
     func `Encode and decode primitive types`() throws {
