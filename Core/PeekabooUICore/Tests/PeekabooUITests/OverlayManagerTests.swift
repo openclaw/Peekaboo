@@ -13,13 +13,42 @@ struct OverlayManagerTests {
             windows: [0],
             role: { roles[$0] },
             frame: { _ in self.windowBounds },
-            children: { $0 + 1 < roles.count ? [$0 + 1] : [] })
-        { _, role, parent in
-            OverlayManager.UIElement(
-                role: role, title: nil, label: nil, value: nil, description: nil, frame: .zero,
-                isActionable: false, elementID: "", appBundleID: "test", roleDescription: nil,
-                help: nil, isEnabled: true, isFocused: false, children: [], parentID: parent,
-                className: nil, identifier: nil, selectedText: nil, numberOfCharacters: nil, keyboardShortcut: nil)
+            children: { $0 + 1 < roles.count ? [$0 + 1] : [] },
+            makeElement: { self.element($1, frame: .zero, parent: $2) })
+    }
+
+    private func element(_ role: String, frame: CGRect, parent: UUID?) -> OverlayManager.UIElement {
+        OverlayManager.UIElement(
+            role: role, title: nil, label: nil, value: nil, description: nil, frame: frame,
+            isActionable: false, elementID: "", appBundleID: "test", roleDescription: nil,
+            help: nil, isEnabled: true, isFocused: false, children: [], parentID: parent,
+            className: nil, identifier: nil, selectedText: nil, numberOfCharacters: nil, keyboardShortcut: nil)
+    }
+
+    @MainActor
+    @Test
+    func `front window wins over overlapping controls at filtered detail levels`() {
+        let back = self.windowBounds
+        let front = back.offsetBy(dx: 25, dy: 25)
+        let first = CGRect(x: 0, y: 80, width: 20, height: 20)
+        let second = first.offsetBy(dx: 40, dy: 0)
+        let frames = [back, first, second, front, first, second]
+        let roles = ["AXWindow", "AXButton", "AXButton", "AXWindow", "AXLink", "AXLink"]
+        for level in [OverlayManager.DetailLevel.essential, .moderate] {
+            let manager = OverlayManager(enableMonitoring: false)
+            manager.detailLevel = level
+            var app = OverlayManager.ApplicationInfo(bundleIdentifier: "test", name: "Test", processID: 42, icon: nil)
+            app.elements = manager.detectElements(
+                windows: [0, 3], role: { roles[$0] }, frame: { frames[$0] },
+                children: { roles[$0] == "AXWindow" ? [$0 + 1, $0 + 2] : [] },
+                makeElement: { self.element($1, frame: frames[$0], parent: $2) })
+            manager.applications = [app]
+            for control in [first, second] {
+                let hit = manager.elementAtPoint(
+                    CGPoint(x: control.midX, y: control.midY),
+                    onScreenFrontToBack: [(42, front), (42, back)], frontmostPID: 42)
+                #expect(hit?.role == "AXLink")
+            }
         }
     }
 

@@ -8,15 +8,8 @@ struct AddCustomProviderView: View {
     @State private var currentStep: AddProviderStep = .selectType
     @State private var selectedTemplate: ProviderTemplate?
 
-    @State private var providerId = ""
-    @State private var name = ""
-    @State private var description = ""
-    @State private var type: Configuration.CustomProvider.ProviderType = .openai
-    @State private var modelId = ""
-    @State private var baseURL = ""
-    @State private var apiKey = ""
-    @State private var headers = ""
-    @State private var testResult: TestResult?
+    @State private var draft = Draft()
+    @State private var lastTest: TestResult?
     @State private var isTestingConnection = false
 
     @State private var showingError = false
@@ -45,28 +38,59 @@ struct AddCustomProviderView: View {
         }
     }
 
-    enum TestResult {
-        case success(String)
-        case failure(String)
+    struct Draft: Equatable {
+        var providerId = ""
+        var name = ""
+        var description = ""
+        var type: Configuration.CustomProvider.ProviderType = .openai
+        var modelId = ""
+        var baseURL = ""
+        var apiKey = ""
+        var headers = ""
 
-        init(probe: (success: Bool, error: String?)) {
-            self = probe.success ? .success("Connection successful! Provider is ready to use.") :
-                .failure(probe.error ?? "Connection failed")
+        var isValid: Bool {
+            !self.providerId.isEmpty && !self.name.isEmpty &&
+                !self.modelId.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
+                !self.baseURL.isEmpty && !self.apiKey.isEmpty
         }
 
+        @MainActor
+        var provider: Configuration.CustomProvider {
+            let model = self.modelId.trimmingCharacters(in: .whitespacesAndNewlines)
+            return Configuration.CustomProvider(
+                name: self.name,
+                description: self.description.isEmpty ? nil : self.description,
+                type: self.type,
+                options: .init(
+                    baseURL: self.baseURL,
+                    apiKey: self.apiKey,
+                    headers: PeekabooSettings.providerHeaders(self.headers)),
+                models: [model: .init(name: model)])
+        }
+    }
+
+    struct TestResult {
+        let draft: Draft
+        let probe: (success: Bool, error: String?)
+
         var isSuccess: Bool {
-            if case .success = self {
-                return true
-            }
-            return false
+            self.probe.success
         }
 
         var message: String {
-            switch self {
-            case let .success(msg): msg
-            case let .failure(msg): msg
-            }
+            self.isSuccess ? "Connection successful! Provider is ready to use." : self.probe.error ?? "Connection failed"
         }
+
+        @MainActor
+        func add(_ current: Draft, to settings: PeekabooSettings) throws -> Bool {
+            guard self.isSuccess, self.draft == current else { return false }
+            try settings.addCustomProvider(self.draft.provider, id: self.draft.providerId)
+            return true
+        }
+    }
+
+    private var testResult: TestResult? {
+        self.lastTest?.draft == self.draft ? self.lastTest : nil
     }
 
     var body: some View {
@@ -183,23 +207,16 @@ struct AddCustomProviderView: View {
     private var configurationView: some View {
         ProviderConfigurationStepView(
             selectedTemplate: self.selectedTemplate,
-            providerId: self.$providerId,
-            name: self.$name,
-            description: self.$description,
-            type: self.$type,
-            modelId: self.$modelId,
-            baseURL: self.$baseURL,
-            apiKey: self.$apiKey,
-            headers: self.$headers,
+            draft: self.$draft,
             isAdvancedMode: self.$isAdvancedMode)
     }
 
     private var testView: some View {
         ProviderTestStepView(
             selectedTemplate: self.selectedTemplate,
-            name: self.name,
-            baseURL: self.baseURL,
-            type: self.type,
+            name: self.draft.name,
+            baseURL: self.draft.baseURL,
+            type: self.draft.type,
             testResult: self.testResult,
             isTestingConnection: self.isTestingConnection,
             testAction: self.testConnection)
@@ -228,18 +245,10 @@ struct AddCustomProviderView: View {
         case .selectType:
             self.selectedTemplate != nil
         case .configure:
-            self.isConfigurationValid
+            self.draft.isValid
         case .test:
             self.testResult?.isSuccess == true
         }
-    }
-
-    private var isConfigurationValid: Bool {
-        !self.providerId.isEmpty &&
-            !self.name.isEmpty &&
-            !self.modelId.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
-            !self.baseURL.isEmpty &&
-            !self.apiKey.isEmpty
     }
 
     private func navigationAction() {
@@ -253,54 +262,35 @@ struct AddCustomProviderView: View {
                 self.currentStep = .test
             }
         case .test:
-            if self.testResult?.isSuccess == true {
-                self.addProvider()
-            }
+            self.addProvider()
         }
     }
 
     private func applyTemplate(_ template: ProviderTemplate) {
-        self.name = template.name
-        self.description = template.description
-        self.type = template.type
-        self.baseURL = template.baseURL
-        self.providerId = template.suggestedId
-        self.modelId = ""
+        self.draft.name = template.name
+        self.draft.description = template.description
+        self.draft.type = template.type
+        self.draft.baseURL = template.baseURL
+        self.draft.providerId = template.suggestedId
+        self.draft.modelId = ""
     }
 
     private func testConnection() {
         guard !self.isTestingConnection else { return }
         self.isTestingConnection = true
-        self.testResult = nil
-        Task {
-            self.testResult = await TestResult(probe: self.settings.testCustomProvider(self.provider))
+        self.lastTest = nil
+        Task { [draft] in
+            let probe = await self.settings.testCustomProvider(draft.provider)
+            self.lastTest = TestResult(draft: draft, probe: probe)
             self.isTestingConnection = false
         }
     }
 
-    private var provider: Configuration.CustomProvider {
-        let options = Configuration.ProviderOptions(
-            baseURL: self.baseURL,
-            apiKey: self.apiKey,
-            headers: PeekabooSettings.providerHeaders(self.headers))
-
-        return Configuration.CustomProvider(
-            name: self.name,
-            description: self.description.isEmpty ? nil : self.description,
-            type: self.type,
-            options: options,
-            models: [
-                self.modelId.trimmingCharacters(in: .whitespacesAndNewlines):
-                    Configuration.ModelDefinition(
-                        name: self.modelId.trimmingCharacters(in: .whitespacesAndNewlines)),
-            ],
-            enabled: true)
-    }
-
     private func addProvider() {
         do {
-            try self.settings.addCustomProvider(self.provider, id: self.providerId)
-            self.dismiss()
+            if try self.testResult?.add(self.draft, to: self.settings) == true {
+                self.dismiss()
+            }
         } catch {
             self.errorMessage = error.localizedDescription
             self.showingError = true
@@ -354,38 +344,33 @@ private struct ProviderSelectionStepView: View {
 
 private struct ProviderConfigurationStepView: View {
     let selectedTemplate: ProviderTemplate?
-    @Binding var providerId: String
-    @Binding var name: String
-    @Binding var description: String
-    @Binding var type: Configuration.CustomProvider.ProviderType
-    @Binding var modelId: String
-    @Binding var baseURL: String
-    @Binding var apiKey: String
-    @Binding var headers: String
+    @Binding var draft: AddCustomProviderView.Draft
     @Binding var isAdvancedMode: Bool
 
     var body: some View {
         VStack(spacing: 24) {
             if let template = self.selectedTemplate {
-                ProviderPreviewCard(template: template, name: self.name.isEmpty ? template.name : self.name)
+                ProviderPreviewCard(template: template, name: self.draft.name.isEmpty ? template.name : self.draft.name)
             }
 
             VStack(spacing: 20) {
                 SectionCard(title: "Basic Information", icon: "info.circle") {
                     VStack(spacing: 16) {
-                        FormField(title: "Provider ID", binding: self.$providerId, placeholder: "my-custom-provider") {
+                        FormField(
+                            title: "Provider ID", binding: self.$draft.providerId, placeholder: "my-custom-provider")
+                        {
                             Text("Unique identifier for this provider")
                                 .foregroundColor(.secondary)
                         }
 
-                        FormField(title: "Display Name", binding: self.$name, placeholder: "My Custom Provider") {
+                        FormField(title: "Display Name", binding: self.$draft.name, placeholder: "My Custom Provider") {
                             Text("Friendly name shown in the UI")
                                 .foregroundColor(.secondary)
                         }
 
                         FormField(
                             title: "Description",
-                            binding: self.$description,
+                            binding: self.$draft.description,
                             placeholder: "Optional description")
                         {
                             Text("Brief description of this provider")
@@ -400,7 +385,7 @@ private struct ProviderConfigurationStepView: View {
                             Text("Provider Type")
                                 .font(.headline)
 
-                            Picker("Type", selection: self.$type) {
+                            Picker("Type", selection: self.$draft.type) {
                                 ForEach(
                                     Configuration.CustomProvider.ProviderType.allCases,
                                     id: \.self)
@@ -414,7 +399,7 @@ private struct ProviderConfigurationStepView: View {
 
                         FormField(
                             title: "Model ID",
-                            binding: self.$modelId,
+                            binding: self.$draft.modelId,
                             placeholder: "provider-model-id")
                         {
                             Text("Exact model identifier exposed by this endpoint")
@@ -423,7 +408,7 @@ private struct ProviderConfigurationStepView: View {
 
                         FormField(
                             title: "Base URL",
-                            binding: self.$baseURL,
+                            binding: self.$draft.baseURL,
                             placeholder: "https://api.provider.com/v1")
                         {
                             Text("API endpoint URL for this provider")
@@ -432,7 +417,7 @@ private struct ProviderConfigurationStepView: View {
 
                         FormField(
                             title: "API Key",
-                            binding: self.$apiKey,
+                            binding: self.$draft.apiKey,
                             placeholder: "sk-... or ${API_KEY}", secure: true)
                         {
                             Text("Your API key or environment variable reference (use ${VAR})")
@@ -445,7 +430,7 @@ private struct ProviderConfigurationStepView: View {
                     VStack(spacing: 16) {
                         FormField(
                             title: "Custom Headers",
-                            binding: self.$headers,
+                            binding: self.$draft.headers,
                             placeholder: "Authorization:Bearer token,X-Custom:value")
                         {
                             Text("Additional headers in key:value,key:value format")

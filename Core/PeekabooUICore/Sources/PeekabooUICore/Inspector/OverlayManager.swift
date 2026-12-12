@@ -332,28 +332,33 @@ public final class OverlayManager {
         let mouseLocation = OverlayHitTesting.accessibilityPoint(
             fromAppKit: NSEvent.mouseLocation,
             primaryScreen: NSScreen.screens.first { $0.frame.origin == .zero }?.frame)
+        let hit = self.elementAtPoint(
+            mouseLocation,
+            onScreenFrontToBack: self.onScreenWindows(),
+            frontmostPID: NSWorkspace.shared.frontmostApplication.map { Int($0.processIdentifier) })
+        if self.hoveredElement?.id != hit?.id {
+            self.hoveredElement = hit
+        }
+    }
+
+    func elementAtPoint(
+        _ point: CGPoint,
+        onScreenFrontToBack: [(ownerPID: Int, bounds: CGRect)],
+        frontmostPID: Int?) -> UIElement?
+    {
         let groups = self.elementGroups()
         let groupFrames = groups.map { $0.elements.map(\.frame) }
         let layers = OverlayHitTesting.hoverLayers(
             elementGroups: groups.map { (ownerPID: Int($0.pid), frames: [$0.windowFrame]) },
-            onScreenFrontToBack: self.onScreenWindows(),
-            frontmostPID: NSWorkspace.shared.frontmostApplication.map { Int($0.processIdentifier) })
-        if let hit = OverlayHitTesting.hoveredElement(
-            containing: mouseLocation,
+            onScreenFrontToBack: onScreenFrontToBack,
+            frontmostPID: frontmostPID)
+        guard let hit = OverlayHitTesting.hoveredElement(
+            containing: point,
             layers: layers,
             groupFrames: groupFrames),
             groups[hit.group].elements.indices.contains(hit.element)
-        {
-            let element = groups[hit.group].elements[hit.element]
-            if self.hoveredElement?.id != element.id {
-                self.hoveredElement = element
-            }
-            return
-        }
-
-        if self.hoveredElement != nil {
-            self.hoveredElement = nil
-        }
+        else { return nil }
+        return groups[hit.group].elements[hit.element]
     }
 
     private func elementGroups() -> [(pid: pid_t, windowFrame: CGRect, elements: [UIElement])] {

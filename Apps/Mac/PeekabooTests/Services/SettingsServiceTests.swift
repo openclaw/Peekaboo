@@ -181,12 +181,12 @@ struct PeekabooSettingsPersistenceTests {
     }
 
     @Test
-    func `Rejected draft connection cannot unlock Add Provider`() async {
+    func `Rejected draft connection cannot unlock Add Provider`() async throws {
         let settings = makeTestSettings()
-        let provider = Configuration.CustomProvider(
-            name: "Draft", type: .openai,
-            options: .init(baseURL: "https://fixture.invalid/v1", apiKey: "synthetic", headers: ["X-Test": "draft"]))
-        let probe = await settings.testCustomProvider(provider) { request in
+        let draft = AddCustomProviderView.Draft(
+            providerId: "draft", name: "Draft", modelId: "chosen", baseURL: "https://fixture.invalid/v1",
+            apiKey: "synthetic", headers: "X-Test: draft")
+        let probe = await settings.testCustomProvider(draft.provider) { request in
             let url = try #require(request.url)
             #expect(url.path == "/v1/models")
             #expect(request.httpMethod == "GET")
@@ -195,18 +195,23 @@ struct PeekabooSettingsPersistenceTests {
             let response = try #require(HTTPURLResponse(url: url, statusCode: 401, httpVersion: nil, headerFields: nil))
             return (Data("rejected".utf8), response)
         }
-        let result = AddCustomProviderView.TestResult(probe: probe)
+        let result = AddCustomProviderView.TestResult(draft: draft, probe: probe)
         #expect(!result.isSuccess)
         #expect(result.message == "rejected")
+        try withIsolatedSettingsEnvironment { _, coordinator in
+            let store = PeekabooSettings(credentialCoordinator: coordinator)
+            let rejected = try result.add(draft, to: store)
+            #expect(!rejected)
+            #expect(store.getCustomProvider(id: draft.providerId) == nil)
+        }
     }
 
     @Test
-    func `Anthropic draft probes messages with the selected model`() async {
-        let provider = Configuration.CustomProvider(
-            name: "Draft", type: .anthropic,
-            options: .init(baseURL: "https://fixture.invalid/v1", apiKey: "synthetic"),
-            models: ["chosen": .init(name: "Chosen")])
-        let probe = await makeTestSettings().testCustomProvider(provider) { request in
+    func `Anthropic draft probes messages with the selected model`() async throws {
+        let draft = AddCustomProviderView.Draft(
+            providerId: "draft", name: "Draft", type: .anthropic, modelId: " chosen ",
+            baseURL: "https://fixture.invalid/v1", apiKey: "synthetic")
+        let probe = await makeTestSettings().testCustomProvider(draft.provider) { request in
             let url = try #require(request.url)
             #expect(url.path == "/v1/messages")
             #expect(request.httpMethod == "POST")
@@ -217,7 +222,19 @@ struct PeekabooSettingsPersistenceTests {
             let response = try #require(HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil))
             return (Data(), response)
         }
-        #expect(AddCustomProviderView.TestResult(probe: probe).isSuccess)
+        let result = AddCustomProviderView.TestResult(draft: draft, probe: probe)
+        try withIsolatedSettingsEnvironment { _, coordinator in
+            let store = PeekabooSettings(credentialCoordinator: coordinator)
+            var edited = draft
+            edited.modelId = "untested"
+            let savedEdited = try result.add(edited, to: store)
+            #expect(!savedEdited)
+            #expect(store.getCustomProvider(id: draft.providerId) == nil)
+            let savedOriginal = try result.add(draft, to: store)
+            #expect(savedOriginal)
+            let saved = try #require(store.getCustomProvider(id: draft.providerId))
+            #expect(saved.models?["chosen"] != nil)
+        }
     }
 
     private struct ProbePayload: Decodable {
