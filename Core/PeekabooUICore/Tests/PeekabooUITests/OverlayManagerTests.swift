@@ -6,10 +6,10 @@ struct OverlayManagerTests {
     private let windowBounds = CGRect(x: -150, y: 40, width: 300, height: 200)
 
     @MainActor
-    private func inspect(_ level: OverlayManager.DetailLevel, roles: [String]) -> [OverlayManager.UIElement] {
+    private func inspect(_ level: OverlayManager.DetailLevel, roles: [String]) async -> [OverlayManager.UIElement] {
         let manager = OverlayManager(enableMonitoring: false)
         manager.detailLevel = level
-        return manager.detectElements(
+        return await manager.detectElements(
             windows: [0],
             role: { roles[$0] },
             frame: { _ in self.windowBounds },
@@ -27,7 +27,7 @@ struct OverlayManagerTests {
 
     @MainActor
     @Test
-    func `front window wins over overlapping controls at filtered detail levels`() {
+    func `front window wins over overlapping controls at filtered detail levels`() async {
         let back = self.windowBounds
         let front = back.offsetBy(dx: 25, dy: 25)
         let first = CGRect(x: 0, y: 80, width: 20, height: 20)
@@ -38,7 +38,7 @@ struct OverlayManagerTests {
             let manager = OverlayManager(enableMonitoring: false)
             manager.detailLevel = level
             var app = OverlayManager.ApplicationInfo(bundleIdentifier: "test", name: "Test", processID: 42, icon: nil)
-            app.elements = manager.detectElements(
+            app.elements = await manager.detectElements(
                 windows: [0, 3], role: { roles[$0] }, frame: { frames[$0] },
                 children: { roles[$0] == "AXWindow" ? [$0 + 1, $0 + 2] : [] },
                 makeElement: { self.element($1, frame: frames[$0], parent: $2) })
@@ -54,21 +54,21 @@ struct OverlayManagerTests {
 
     @MainActor
     @Test
-    func `excluded containers still expose controls`() {
+    func `excluded containers still expose controls`() async {
         let roles = ["AXWindow", "AXGroup", "AXButton"]
-        let essential = self.inspect(.essential, roles: roles)
+        let essential = await self.inspect(.essential, roles: roles)
         #expect(essential.map(\.role) == ["AXButton"])
         #expect(essential.first?.parentID == nil)
         #expect(essential.first?.windowFrame == self.windowBounds)
-        let moderate = self.inspect(.moderate, roles: roles)
+        let moderate = await self.inspect(.moderate, roles: roles)
         #expect(moderate.map(\.role) == ["AXWindow", "AXButton"])
         #expect(moderate.last?.parentID == moderate.first?.id)
     }
 
     @MainActor
     @Test
-    func `assigning display identifiers preserves parent identity`() throws {
-        let elements = self.inspect(.all, roles: ["AXWindow", "AXGroup", "AXButton"])
+    func `assigning display identifiers preserves parent identity`() async throws {
+        let elements = await self.inspect(.all, roles: ["AXWindow", "AXGroup", "AXButton"])
         try #require(elements.count == 3)
         #expect(elements[1].parentID == elements[0].id)
         #expect(elements[2].parentID == elements[1].id)
@@ -77,7 +77,7 @@ struct OverlayManagerTests {
 
     @MainActor
     @Test
-    func `role styles and prefixes`() throws {
+    func `role styles and prefixes`() async throws {
         let roles: [ElementCategory: [String]] = [
             .button: ["AXButton", "AXPopUpButton"], .textInput: ["AXTextField", "AXTextArea"],
             .link: ["AXLink"], .text: ["AXStaticText", "AXUnknown"], .slider: ["AXSlider"],
@@ -88,7 +88,8 @@ struct OverlayManagerTests {
         for (category, names) in roles {
             let style = InspectorVisualizationPreset().style(for: category, state: .normal)
             for name in names {
-                let element = try #require(self.inspect(.all, roles: [name]).first)
+                let elements = await self.inspect(.all, roles: [name])
+                let element = try #require(elements.first)
                 #expect(element.category == category)
                 #expect(element.elementID == category.idPrefix + "1")
                 #expect(element.color == Color(cgColor: style.primaryColor))

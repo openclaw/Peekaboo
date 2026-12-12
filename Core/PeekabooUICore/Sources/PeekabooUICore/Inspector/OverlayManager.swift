@@ -127,6 +127,10 @@ public final class OverlayManager {
     @ObservationIgnored
     private var updateTimer: Timer?
     @ObservationIgnored
+    private var refreshTask: Task<Void, Never>?
+    @ObservationIgnored
+    private var refreshPending = false
+    @ObservationIgnored
     private var overlayWindows: [String: NSWindow] = [:] // Bundle ID -> Window
     @ObservationIgnored
     private let idGenerator = ElementIDGenerator()
@@ -154,6 +158,8 @@ public final class OverlayManager {
         }
         self.updateTimer?.invalidate()
         self.updateTimer = nil
+        self.refreshTask?.cancel()
+        self.refreshTask = nil
     }
 
     // MARK: - Public Methods
@@ -174,8 +180,16 @@ public final class OverlayManager {
     }
 
     public func refreshAllApplications() {
-        Task {
+        self.refreshTask?.cancel()
+        self.refreshTask = Task { [weak self] in
+            guard let self, !Task.isCancelled else { return }
+            self.refreshPending = false
             await self.updateApplicationList()
+            guard !Task.isCancelled else { return }
+            self.refreshTask = nil
+            if self.refreshPending, self.isOverlayActive {
+                self.refreshAllApplications()
+            }
         }
     }
 
@@ -202,7 +216,11 @@ public final class OverlayManager {
         self.updateTimer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in
             Task { @MainActor in
                 guard let self, self.isOverlayActive else { return }
-                await self.updateApplicationList()
+                if self.refreshTask == nil {
+                    self.refreshAllApplications()
+                } else {
+                    self.refreshPending = true
+                }
             }
         }
     }
@@ -214,6 +232,7 @@ public final class OverlayManager {
         var newApplications: [ApplicationInfo] = []
 
         for app in runningApps {
+            guard !Task.isCancelled else { return }
             guard let bundleID = app.bundleIdentifier else { continue }
 
             if self.selectedAppMode == .single, bundleID != self.selectedAppBundleID {
@@ -227,7 +246,7 @@ public final class OverlayManager {
                 icon: app.icon)
 
             if let axApp = Element.application(for: app.processIdentifier) {
-                appInfo.elements = self.detectElements(
+                appInfo.elements = await self.detectElements(
                     windows: axApp.windows() ?? [],
                     role: { $0.role() },
                     frame: { $0.frame() ?? .zero },
@@ -236,8 +255,10 @@ public final class OverlayManager {
             }
 
             newApplications.append(appInfo)
+            await Task.yield()
         }
 
+        guard !Task.isCancelled else { return }
         self.applications = newApplications
     }
 
@@ -246,26 +267,31 @@ public final class OverlayManager {
         role: (Node) -> String?,
         frame: (Node) -> CGRect,
         children: (Node) -> [Node],
-        makeElement: (Node, String, UUID?) -> UIElement) -> [UIElement]
+        makeElement: (Node, String, UUID?) -> UIElement) async -> [UIElement]
     {
         var elements: [UIElement] = []
-        func visit(_ node: Node, parentID: UUID?) {
-            guard let role = role(node) else { return }
-            var ancestor = parentID
-            if self.shouldIncludeElement(role: role) {
-                var element = makeElement(node, role, parentID)
-                element.elementID = self.idGenerator.generateID(for: element.category)
-                elements.append(element)
-                ancestor = element.id
-            }
-            for child in children(node) {
-                visit(child, parentID: ancestor)
-            }
-        }
-
+        var deadline = ContinuousClock.now + .milliseconds(8)
         for window in windows {
             let start = elements.count
-            visit(window, parentID: nil)
+            var pending: [(Node, UUID?)] = [(window, nil)]
+            while let (node, parentID) = pending.popLast() {
+                if ContinuousClock.now >= deadline {
+                    await Task.yield()
+                    deadline = .now + .milliseconds(8)
+                }
+                guard !Task.isCancelled else { return [] }
+                guard let role = role(node) else { continue }
+                var ancestor = parentID
+                if self.shouldIncludeElement(role: role) {
+                    var element = makeElement(node, role, parentID)
+                    element.elementID = self.idGenerator.generateID(for: element.category)
+                    elements.append(element)
+                    ancestor = element.id
+                }
+                for child in children(node).reversed() {
+                    pending.append((child, ancestor))
+                }
+            }
             if start < elements.count {
                 // Essential hides the window, but hover ordering still needs its AX bounds.
                 elements[start].windowFrame = self.detailLevel == .essential ? frame(window) : elements[start].frame

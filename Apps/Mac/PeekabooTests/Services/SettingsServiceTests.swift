@@ -207,6 +207,26 @@ struct PeekabooSettingsPersistenceTests {
     }
 
     @Test
+    func `Draft probes preserve saved provider request and status rules`() async {
+        let variable = "PEEKABOO_TEST_PROBE_\(UUID().uuidString)"
+        setenv(variable, "synthetic", 1)
+        defer { unsetenv(variable) }
+        let draft = AddCustomProviderView.Draft(
+            providerId: "draft", name: "Draft", modelId: "chosen", baseURL: "https://fixture.invalid/v1/",
+            apiKey: "{env:\(variable)}", headers: "Content-Type: application/vnd.test+json")
+        let probe = await makeTestSettings().testCustomProvider(draft.provider) { request in
+            let url = try #require(request.url)
+            #expect(url.absoluteString == "https://fixture.invalid/v1//models")
+            #expect(request.value(forHTTPHeaderField: "Authorization") == "Bearer synthetic")
+            #expect(request.value(forHTTPHeaderField: "Content-Type") == "application/vnd.test+json")
+            let response = try #require(HTTPURLResponse(url: url, statusCode: 201, httpVersion: nil, headerFields: nil))
+            return (Data("unexpected status".utf8), response)
+        }
+        #expect(!probe.success)
+        #expect(probe.error == "unexpected status")
+    }
+
+    @Test
     func `Anthropic draft probes messages with the selected model`() async throws {
         let draft = AddCustomProviderView.Draft(
             providerId: "draft", name: "Draft", type: .anthropic, modelId: " chosen ",
