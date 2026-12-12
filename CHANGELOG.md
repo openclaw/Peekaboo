@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Update Tachikoma to preserve multi-round tool execution, streaming cancellation and completed action results, validate provider completions, and honor realtime transcription configuration. Thanks @SebTardif (openclaw/Tachikoma#144).
+
 ## 4.9.11 - 2026-12-05
 
 **Highlights:** `window close --foreground` now closes a restored minimized window through its own close button instead of Cmd-W, so it can no longer close a different window of the same app; `app switch --verify` confirms the exact activated process; `peekaboo mcp` shuts down cleanly on SIGTERM and SIGINT; `--highlight-changes` frames, `dialog file` save verification and Go to Folder on macOS 27 are fixed; and browser automation moves to the audited Chrome DevTools MCP 1.15.0, the app updater to Sparkle 2.10.1, and CI to Node 26.14.0 and pnpm 11.29.0.
