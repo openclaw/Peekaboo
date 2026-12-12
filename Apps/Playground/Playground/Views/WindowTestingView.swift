@@ -4,7 +4,6 @@ import SwiftUI
 struct WindowTestingView: View {
     @EnvironmentObject var actionLogger: ActionLogger
     @State private var windowSize = CGSize(width: 800, height: 600)
-    @State private var windowPosition = CGPoint(x: 100, y: 100)
     @State private var isMinimized = false
     @State private var isMaximized = false
     @State private var newWindowCount = 0
@@ -14,7 +13,6 @@ struct WindowTestingView: View {
             VStack(spacing: 20) {
                 SectionHeader(title: "Window Testing", icon: "macwindow")
 
-                // Current window info
                 GroupBox("Current Window") {
                     if let window = NSApp.mainWindow {
                         VStack(alignment: .leading, spacing: 10) {
@@ -53,7 +51,6 @@ struct WindowTestingView: View {
                     }
                 }
 
-                // Window controls
                 GroupBox("Window Controls") {
                     VStack(spacing: 15) {
                         HStack(spacing: 20) {
@@ -108,7 +105,6 @@ struct WindowTestingView: View {
                     }
                 }
 
-                // Window positioning
                 GroupBox("Window Positioning") {
                     VStack(spacing: 15) {
                         HStack(spacing: 20) {
@@ -158,7 +154,6 @@ struct WindowTestingView: View {
                     }
                 }
 
-                // Window resizing
                 GroupBox("Window Resizing") {
                     VStack(spacing: 15) {
                         HStack(spacing: 20) {
@@ -186,7 +181,6 @@ struct WindowTestingView: View {
                     }
                 }
 
-                // Multiple windows
                 GroupBox("Multiple Windows") {
                     VStack(spacing: 15) {
                         HStack {
@@ -229,7 +223,6 @@ struct WindowTestingView: View {
                     }
                 }
 
-                // Window state triggers
                 GroupBox("State Triggers") {
                     Text("These buttons simulate window state changes for testing:")
                         .font(.caption)

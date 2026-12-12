@@ -19,17 +19,14 @@ struct PeekabooApp: App {
         snapshotManager: InMemorySnapshotManager(
             options: .init(copyArtifactsOnStore: true),
             desktopMutationWatermarkStore: DesktopMutationWatermarkStore()))
-    // Core state - initialized together for proper dependencies
     @State private var settings = PeekabooSettings()
     @State private var sessionStore = SessionStore()
     @State private var permissions = Permissions()
 
     @State private var agent: PeekabooAgent?
 
-    /// Control Inspector window creation
     @AppStorage("inspectorWindowRequested") private var inspectorRequested = false
 
-    /// Logger
     private let logger = Logger(subsystem: "boo.peekaboo.app", category: "PeekabooApp")
 
     /// Use the confirmed file snapshot and established environment/config precedence, never an unsaved draft.
@@ -58,10 +55,8 @@ struct PeekabooApp: App {
                             services: self.services)
                     }
 
-                    // Configure Tachikoma with API keys from settings
                     self.configureTachikomaWithSettings()
 
-                    // Set up window opening handler
                     self.appDelegate.windowOpener = { windowId in
                         Task { @MainActor in
                             guard windowId != AgentSessionUI.mainWindowIdentifier ||
@@ -71,7 +66,6 @@ struct PeekabooApp: App {
                         }
                     }
 
-                    // Connect app delegate to state
                     let context = AppStateConnectionContext(
                         services: self.services,
                         settings: self.settings,
@@ -80,7 +74,6 @@ struct PeekabooApp: App {
                         agent: self.agent!)
                     self.appDelegate.connectToState(context)
 
-                    // Check permissions
                     await self.permissions.check()
                     self.appDelegate.maybeShowPermissionsOnboardingIfNeeded()
                 }
@@ -90,7 +83,6 @@ struct PeekabooApp: App {
         .windowStyle(.hiddenTitleBar)
         .commandsRemoved() // Remove from File menu
 
-        // Main window - Powerful debugging and development interface
         WindowGroup("Peekaboo Sessions", id: "main") {
             if AgentSessionUI.isAvailable(agentModeEnabled: self.settings.agentModeEnabled) {
                 SessionMainWindow()
@@ -136,14 +128,12 @@ struct PeekabooApp: App {
         .defaultLaunchBehavior(.suppressed)
         .restorationBehavior(.disabled)
 
-        // Inspector window
         WindowGroup("Inspector", id: "inspector") {
             if self.inspectorRequested {
                 InspectorWindow()
                     .environment(self.settings)
                     .environment(self.permissions)
             } else {
-                // Placeholder view until Inspector is actually requested
                 Color.clear
                     .frame(width: 1, height: 1)
                     .onAppear {
@@ -158,14 +148,12 @@ struct PeekabooApp: App {
         .defaultLaunchBehavior(self.launchPolicy.suppressesAutomaticScenePresentation ? .suppressed : .automatic)
         .restorationBehavior(self.launchPolicy.disablesSceneRestoration ? .disabled : .automatic)
 
-        // Settings scene
         Settings {
             SettingsWindow(updater: self.appDelegate.updaterController)
                 .environment(self.settings)
                 .environment(self.permissions)
                 .environment(self.appDelegate.visualizerCoordinator ?? VisualizerCoordinator())
                 .onAppear {
-                    // Ensure visualizer coordinator is available
                     if self.appDelegate.visualizerCoordinator == nil {
                         self.logger.error("VisualizerCoordinator not initialized in AppDelegate")
                     }
@@ -199,13 +187,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var didReceiveTerminationSignal = false
     private var didSchedulePermissionsOnboarding = false
 
-    // State connections
     private var settings: PeekabooSettings?
     private var sessionStore: SessionStore?
     private var permissions: Permissions?
     private var agent: PeekabooAgent?
 
-    // Visualizer components
     var visualizerCoordinator: VisualizerCoordinator?
     private var visualizerEventReceiver: VisualizerEventReceiver?
     private var didConnectDockIconManager = false
@@ -255,13 +241,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             DockIconManager.shared.setBackgroundBridgeHostMode(true)
         }
 
-        // Initialize visualizer components
         self.visualizerCoordinator = VisualizerCoordinator()
         if let coordinator = self.visualizerCoordinator {
             self.visualizerEventReceiver = VisualizerEventReceiver(visualizerCoordinator: coordinator)
         }
-
-        // Status bar will be created after state is connected
     }
 
     fileprivate func connectToState(_ context: AppStateConnectionContext) {
@@ -280,26 +263,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 updater: self.updaterController)
         }
 
-        // Connect dock icon manager to settings
         if !self.didConnectDockIconManager {
             DockIconManager.shared.setBackgroundBridgeHostMode(self.launchPolicy.isBackgroundBridgeHost)
             DockIconManager.shared.connectToSettings(context.settings)
             self.didConnectDockIconManager = true
         }
 
-        // Connect visualizer coordinator to settings
         if !self.didConnectVisualizerSettings, let coordinator = self.visualizerCoordinator {
             coordinator.connectSettings(context.settings)
             self.didConnectVisualizerSettings = true
         }
 
-        // Setup keyboard shortcuts
         if !self.didSetupKeyboardShortcuts {
             self.setupKeyboardShortcuts()
             self.didSetupKeyboardShortcuts = true
         }
 
-        // Setup notification observers
         if !self.didSetupNotificationObservers {
             self.setupNotificationObservers()
             self.didSetupNotificationObservers = true
@@ -383,11 +362,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationShouldHandleReopen(_: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         guard !self.launchPolicy.isBackgroundBridgeHost || flag else { return false }
-        // Reopen fires for dock clicks and for `open`/relaunch attempts while
-        // the app is already running. A dock click is real user intent, but a
-        // dock icon only exists while the activation policy is .regular — in
-        // .accessory mode the reopen is programmatic, and auto-opening the
-        // sessions window for those made it appear far too often.
+        // Accessory mode has no Dock icon, so a reopen is programmatic, not an explicit Dock click.
         if flag {
             NSApp.activate(ignoringOtherApps: true)
         } else if NSApp.activationPolicy() == .regular {
@@ -448,10 +423,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         DockIconManager.shared.prepareForPresentation()
 
-        // Activate the app first
         NSApp.activate(ignoringOtherApps: true)
 
-        // Find or create the main window
         DispatchQueue.main.async {
             guard AgentSessionUI.isAvailable(agentModeEnabled: settings.agentModeEnabled) else {
                 self.dismissAgentSessionUI()
@@ -460,7 +433,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
             self.logger.info("Looking for existing main window...")
 
-            // First try to find an existing main window by identifier
             if let existingWindow = NSApp.windows.first(where: {
                 $0.identifier?.rawValue == AgentSessionUI.mainWindowIdentifier
             }) {
@@ -469,7 +441,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 return
             }
 
-            // Also check by title as fallback
             if let existingWindow = NSApp.windows.first(where: { $0.title == AgentSessionUI.mainWindowTitle }) {
                 self.logger.info("Found existing main window by title, bringing to front")
                 existingWindow.makeKeyAndOrderFront(nil)
@@ -478,13 +449,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
             self.logger.info("No existing main window found, creating new one")
 
-            // Use the window opener if available
             if let opener = self.windowOpener {
                 self.logger.info("Using windowOpener to create main window")
                 opener(AgentSessionUI.mainWindowIdentifier)
             } else {
                 self.logger.info("No windowOpener available, posting notification")
-                // Post notification to open window
                 NotificationCenter.default.post(name: .openMainWindow, object: nil)
             }
         }
@@ -502,10 +471,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         self.logger.info("showInspector called")
 
-        // Mark that Inspector has been requested
         UserDefaults.standard.set(true, forKey: "inspectorWindowRequested")
 
-        // Open the inspector window
         self.openWindow(id: "inspector")
     }
 
@@ -521,32 +488,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         DockIconManager.shared.prepareForPresentation()
 
-        // Use the window opener if available
         if let opener = self.windowOpener {
             self.logger.info("Using windowOpener to open window: \(id)")
             opener(id)
         } else {
             self.logger.info("WindowOpener not available, posting notification")
-            // Post notification as fallback
             NotificationCenter.default.post(name: .openWindow(id: id), object: nil)
         }
 
-        // Activate the app
         NSApp.activate(ignoringOtherApps: true)
     }
 
     // MARK: - Notifications
 
     private func setupNotificationObservers() {
-        // Listen for Inspector window request
         NotificationCenter.default.addObserver(
             self,
             selector: #selector(self.handleShowInspector),
             name: .showInspector,
             object: nil)
-
-        // Listen for keyboard shortcut changes
-        // Keyboard shortcuts are now handled automatically by the KeyboardShortcuts library
     }
 
     private func observeAgentMode() {
@@ -581,7 +541,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @objc private func handleShowInspector() {
         self.logger.info("Received ShowInspector notification")
-        // Mark that Inspector has been requested
         UserDefaults.standard.set(true, forKey: "inspectorWindowRequested")
         self.showInspector()
     }
@@ -589,7 +548,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     // MARK: - Keyboard Shortcuts
 
     private func setupKeyboardShortcuts() {
-        // Set up global keyboard shortcuts using KeyboardShortcuts library
         KeyboardShortcuts.onKeyDown(for: .togglePopover) { [weak self] in
             self?.logger.info("Global shortcut triggered: togglePopover")
             self?.statusBarController?.togglePopover()
@@ -614,7 +572,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         self.bridgeStartTask = Task { @MainActor [weak self] in
             guard let self else { return }
             defer { self.bridgeStartTask = nil }
-            var retryDelayNanoseconds: UInt64 = 250_000_000
+            var retryDelay = Duration.milliseconds(250)
             var ownershipRetryCount = 0
             while !Task.isCancelled {
                 do {
@@ -642,11 +600,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     self.logger.info(
                         "Peekaboo Bridge socket is busy; retrying after legacy host migration")
                     do {
-                        try await Task.sleep(nanoseconds: retryDelayNanoseconds)
+                        try await Task.sleep(for: retryDelay)
                     } catch {
                         return
                     }
-                    retryDelayNanoseconds = min(retryDelayNanoseconds * 2, 5_000_000_000)
+                    retryDelay = min(retryDelay * 2, .seconds(5))
                 } catch {
                     self.logger
                         .error("Failed to start Peekaboo Bridge: \(error.localizedDescription, privacy: .public)")
@@ -674,6 +632,4 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     // MARK: - Public Access
-
-    // Returns the visualizer coordinator for preview functionality
 }

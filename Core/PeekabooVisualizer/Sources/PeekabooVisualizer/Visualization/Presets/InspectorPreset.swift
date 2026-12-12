@@ -1,14 +1,6 @@
-//
-import PeekabooFoundation
-
-//  InspectorPreset.swift
-//  PeekabooCore
-//
-//  Inspector-style visualization preset with circle indicators
-//
-
 import CoreGraphics
 import Foundation
+import PeekabooFoundation
 
 /// Inspector-style visualization with circle indicators and hover effects
 @MainActor
@@ -109,62 +101,5 @@ public struct InspectorVisualizationPreset: ElementStyleProvider {
                 backgroundColor: nil,
                 textColor: CGColor(gray: 0.7, alpha: 1),
                 padding: LabelStyle.EdgeInsets(horizontal: 0, vertical: 0)))
-    }
-}
-
-// MARK: - Inspector-Specific Extensions
-
-extension InspectorVisualizationPreset {
-    /// Special style for the circle indicator itself
-    public func circleStyle(for category: ElementCategory, isHovered: Bool) -> ElementStyle {
-        // Special style for the circle indicator itself
-        let baseColor = PeekabooColorPalette.color(for: category)
-
-        return ElementStyle(
-            primaryColor: baseColor,
-            fillOpacity: isHovered ? self.hoverOpacity : self.normalOpacity,
-            strokeWidth: 0,
-            strokeOpacity: 0,
-            cornerRadius: 15,
-            shadow: nil,
-            labelStyle: LabelStyle(
-                fontSize: 8,
-                fontWeight: .bold,
-                backgroundColor: nil,
-                textColor: CGColor(gray: 1, alpha: 1),
-                padding: LabelStyle.EdgeInsets(horizontal: 0, vertical: 0)))
-    }
-
-    /// Style for the hover frame overlay
-    public func frameOverlayStyle(for category: ElementCategory) -> ElementStyle {
-        // Style for the hover frame overlay
-        let baseColor = PeekabooColorPalette.color(for: category)
-
-        return ElementStyle(
-            primaryColor: baseColor,
-            fillOpacity: 0,
-            strokeWidth: 2,
-            strokeOpacity: 1.0,
-            cornerRadius: 0,
-            shadow: nil,
-            labelStyle: .default)
-    }
-
-    /// Style for the info bubble shown on hover
-    public func infoBubbleStyle() -> ElementStyle {
-        // Style for the info bubble shown on hover
-        ElementStyle(
-            primaryColor: CGColor(gray: 0, alpha: 1),
-            fillOpacity: 0.8,
-            strokeWidth: 0,
-            strokeOpacity: 0,
-            cornerRadius: 4,
-            shadow: nil,
-            labelStyle: LabelStyle(
-                fontSize: 10,
-                fontWeight: .regular,
-                backgroundColor: nil,
-                textColor: CGColor(gray: 1, alpha: 1),
-                padding: LabelStyle.EdgeInsets(horizontal: 6, vertical: 3)))
     }
 }

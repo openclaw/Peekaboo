@@ -63,14 +63,11 @@ struct PeekabooSettingsTests {
             let settings = PeekabooSettings(credentialCoordinator: credentialCoordinator)
             settings.selectedProvider = "openai"
 
-            // Empty key should be invalid
             #expect(!settings.hasValidAPIKey)
 
-            // Set a key
             settings.openAIAPIKey = "sk-test123"
             #expect(settings.hasValidAPIKey)
 
-            // Clear the key
             settings.openAIAPIKey = ""
             #expect(!settings.hasValidAPIKey)
         }
@@ -135,15 +132,12 @@ struct PeekabooSettingsTests {
             for (keyPath, _) in toggles {
                 let originalValue = settings[keyPath: keyPath]
 
-                // Toggle on
                 settings[keyPath: keyPath] = true
                 #expect(settings[keyPath: keyPath] == true)
 
-                // Toggle off
                 settings[keyPath: keyPath] = false
                 #expect(settings[keyPath: keyPath] == false)
 
-                // Restore original
                 settings[keyPath: keyPath] = originalValue
             }
         }
@@ -153,6 +147,83 @@ struct PeekabooSettingsTests {
 @Suite(.tags(.services, .integration), .serialized)
 @MainActor
 struct PeekabooSettingsPersistenceTests {
+    @Test
+    func `First migration writes defaults and updates preserve unrelated fields`() throws {
+        try withIsolatedSettingsEnvironment { _, coordinator in
+            let defaults = UserDefaults.standard
+            defaults.set(false, forKey: "peekaboo.migratedToConfigJson")
+            defaults.set("fixture", forKey: "peekaboo.selectedModel")
+            let settings = PeekabooSettings(credentialCoordinator: coordinator)
+            let manager = ConfigurationManager.shared
+            let migrated = try #require(manager.loadConfiguration())
+            #expect(defaults.bool(forKey: "peekaboo.migratedToConfigJson"))
+            #expect(migrated.agent?.defaultModel == settings.selectedModel)
+            #expect(migrated.aiProviders?.providers == "anthropic/\(settings.selectedModel),ollama/llava:latest")
+            try manager.updateConfiguration { config in
+                config.agent?.maxSteps = 37
+            }
+            for (provider, expected) in [("minimaxi", "minimax-cn"), ("lm-studio", "lmstudio")] {
+                settings.selectedProvider = provider
+                let updated = try #require(manager.loadConfiguration())
+                #expect(updated.agent?.maxSteps == 37)
+                #expect(updated.aiProviders?.providers?.hasPrefix("\(expected)/\(settings.selectedModel),") == true)
+            }
+            settings.selectedProvider = "unregistered"
+            #expect(manager.loadConfiguration()?.aiProviders?.providers?.hasPrefix("anthropic/claude-opus-5,") == true)
+        }
+    }
+
+    @Test
+    func `Header parsing keeps the last value and embedded colons`() {
+        #expect(PeekabooSettings.providerHeaders("") == nil)
+        #expect(PeekabooSettings.providerHeaders("invalid") == [:])
+        #expect(PeekabooSettings.providerHeaders("X: one, X: two:three ") == ["X": "two:three"])
+    }
+
+    @Test
+    func `Rejected draft connection cannot unlock Add Provider`() async {
+        let settings = makeTestSettings()
+        let provider = Configuration.CustomProvider(
+            name: "Draft", type: .openai,
+            options: .init(baseURL: "https://fixture.invalid/v1", apiKey: "synthetic", headers: ["X-Test": "draft"]))
+        let probe = await settings.testCustomProvider(provider) { request in
+            let url = try #require(request.url)
+            #expect(url.path == "/v1/models")
+            #expect(request.httpMethod == "GET")
+            #expect(request.value(forHTTPHeaderField: "Authorization") == "Bearer synthetic")
+            #expect(request.value(forHTTPHeaderField: "X-Test") == "draft")
+            let response = try #require(HTTPURLResponse(url: url, statusCode: 401, httpVersion: nil, headerFields: nil))
+            return (Data("rejected".utf8), response)
+        }
+        let result = AddCustomProviderView.TestResult(probe: probe)
+        #expect(!result.isSuccess)
+        #expect(result.message == "rejected")
+    }
+
+    @Test
+    func `Anthropic draft probes messages with the selected model`() async {
+        let provider = Configuration.CustomProvider(
+            name: "Draft", type: .anthropic,
+            options: .init(baseURL: "https://fixture.invalid/v1", apiKey: "synthetic"),
+            models: ["chosen": .init(name: "Chosen")])
+        let probe = await makeTestSettings().testCustomProvider(provider) { request in
+            let url = try #require(request.url)
+            #expect(url.path == "/v1/messages")
+            #expect(request.httpMethod == "POST")
+            #expect(request.value(forHTTPHeaderField: "anthropic-version") == "2023-06-01")
+            let body = try #require(request.httpBody)
+            let payload = try JSONDecoder().decode(ProbePayload.self, from: body)
+            #expect(payload.model == "chosen")
+            let response = try #require(HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil))
+            return (Data(), response)
+        }
+        #expect(AddCustomProviderView.TestResult(probe: probe).isSuccess)
+    }
+
+    private struct ProbePayload: Decodable {
+        let model: String
+    }
+
     @Test
     func `API keys are not persisted in UserDefaults`() throws {
         try withIsolatedSettingsEnvironment { _, credentialCoordinator in
@@ -885,11 +956,10 @@ struct PeekabooSettingsConfigHydrationTests {
 
     @Test
     func `Hydrated OpenRouter model remains available in model picker`() {
-        let modelGroups = AgentSettingsView.appendingSelectedOpenRouterModel(
+        let modelGroups = AgentSettingsView.appendingCurrentSelectionIfMissing(
             to: [("openai", [(id: "gpt-5.5", name: "GPT-5.5")])],
             selectedProvider: "openrouter",
-            selectedModel: "anthropic/claude-sonnet-4.6",
-            customProviderIDs: [])
+            selectedModel: "anthropic/claude-sonnet-4.6")
 
         #expect(modelGroups.contains { group in
             group.provider == "openrouter" &&
