@@ -13,9 +13,7 @@ read_when:
 - `capture action` — run a command while capturing the screen.
 - `capture video` — create a capture from an existing video.
 
-Each command produces a "capture": a set of screenshots, a `contact.png` file with thumbnails, and a `metadata.json`[^metadata] with a summary of the capture. For `capture action`, an `action.json` is also written with details of the action performed.
-
-[^metadata]: The fields in the metadata file are described [here](#).
+Each command produces a "capture": a set of screenshots, a `contact.png` file with thumbnails, and a [`metadata.json`](#metadatajson) with a summary of the capture. For `capture action`, an `action.json` is also written with details of the action performed.
 
 ## `capture live`
 
@@ -41,12 +39,23 @@ Each command produces a "capture": a set of screenshots, a `contact.png` file wi
 
 By default, capture goes through the Bridge route and uses the capture method that the selected host is configured with. If you set `--capture-engine` without `--bridge-socket`, capture runs on the machine where you run the command, and that machine needs screen-recording permission. If you set `--capture-engine` together with `--bridge-socket` (or `PEEKABOO_BRIDGE_SOCKET`), capture uses that engine on that host and fails if the host does not support it; Peekaboo does not fall back to local capture or another host. Use `--no-remote` to always capture locally. Combining an explicit socket with a local input-policy setting fails with `BRIDGE_UNAVAILABLE`: remove that setting to use the host, or add `--no-remote` to capture locally. See [capture engine selection](../engine.md).
 
+## `metadata.json`
+
+`stats` separates sampling from what was kept:
+
+- `samplingDurationMs` covers the sampling loop; `totalDurationMs` also includes video finalization and the contact sheet.
+- `captureAttempts`, `framesSampled`, `captureFailures` and `framesDiffFiltered` account for every frame; `decodeFailures` counts undecodable video samples.
+- `sampledFps` is valid samples per second of sampling and `keptFps` is retained frames over the same interval. The `lowFps` warning compares the sampled rate, not the kept rate, with the requested rate.
+- Older fields remain as aliases: `durationMs` is `totalDurationMs`, `fpsIdle` and `fpsActive` are the requested rates, `fpsEffective` is `keptFps`, and `framesDropped` sums capture failures, decode failures and diff-filtered frames.
+
+`capture video` also records the requested sampling options and the effective FPS under `options.video`. Every saved frame and the contact sheet carry the SHA-256 of their PNG bytes, which Peekaboo re-checks before reporting success. MCP returns the same fields in snake_case.
+
 ## `capture action` flags
 - Targeting/focus/cadence/caps/output: same as `capture live`, except `--duration` is replaced by `--duration-limit` (default `60s`, max `180s`; bare values are milliseconds).
 - Action timing: `--pre-roll` (default `250ms`), `--post-roll` (default `500ms`), `--action-timeout` (defaults to the remaining duration after the startup gate, post-roll, and bounded process-group cleanup reserve).
 - Command: pass the child command after `--`, e.g. `peekaboo capture action -- echo smoke`. This keeps child flags separate from Peekaboo options.
 
-The command exits non-zero if the child command exits non-zero, times out, leaves a process-group descendant that Peekaboo cannot terminate, or or the capture files are missing or fail validation. JSON output includes the child command exit code/stdout/stderr, the normal `CaptureResult`, artifact validation details, the canonical `outcome`, and the SHA-256 receipt for `action.json`. Command success is cross-checked against the child, validation, and manifest receipt; effect/dispatch/retry fields are derived from the canonical outcome. A released child reports dispatched-unverified evidence rather than claiming a verified partial desktop change. Failures before focus or child release report a canonical refused, retry-safe, not-dispatched outcome.
+The command exits non-zero if the child command exits non-zero, times out, leaves a process-group descendant that Peekaboo cannot terminate, or the capture files are missing or fail validation. JSON output includes the child command exit code/stdout/stderr, the normal `CaptureResult`, artifact validation details, the canonical `outcome`, and the SHA-256 receipt for `action.json`. Command success is cross-checked against the child, validation, and manifest receipt; effect/dispatch/retry fields are derived from the canonical outcome. A released child reports dispatched-unverified evidence rather than claiming a verified partial desktop change. Failures before focus or child release report a canonical refused, retry-safe, not-dispatched outcome.
 
 The child starts after the requested pre-roll while capture remains active, and capture continues through the full
 post-roll. Positive post-roll also requires a valid image whose sampling began after the child completed; processing
