@@ -84,7 +84,7 @@ struct DaemonLaunchRuntimeTests {
 
             let exitDeadline = Date().addingTimeInterval(2)
             while let daemonPID, kill(daemonPID, 0) == 0, Date() < exitDeadline {
-                try await Task.sleep(nanoseconds: 50_000_000)
+                try await Task.sleep(for: .milliseconds(50), clock: .suspending)
             }
             let processIsGone = kill(startPID, 0) == -1 && errno == ESRCH
             #expect(processIsGone)

@@ -1,8 +1,3 @@
-//
-//  AgentMessages.swift
-//  PeekabooCLI
-//
-
 enum AgentMessages {
     enum Chat {
         static let jsonDisabled = "Interactive chat is not available while --json output is enabled."
@@ -20,7 +15,5 @@ enum AgentMessages {
         static func processingError(_ error: any Error) -> String {
             "Audio processing failed: \(error.localizedDescription)"
         }
-
-        static let genericProcessingError = "Audio processing failed"
     }
 }

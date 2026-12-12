@@ -828,7 +828,7 @@ extension CommandRuntimeInjectionTests {
                 timeout: 1
             )
         }
-        try await Task.sleep(nanoseconds: 200_000_000)
+        try await Task.sleep(for: .milliseconds(200), clock: .suspending)
         #expect(flock(leaseFD, LOCK_UN) == 0)
 
         #expect(try await waitTask.value == .available)
@@ -913,7 +913,7 @@ extension CommandRuntimeInjectionTests {
                 replacement: .init(status: status, processID: getpid())
             )
         }
-        try await Task.sleep(nanoseconds: 300_000_000)
+        try await Task.sleep(for: .milliseconds(300), clock: .suspending)
         await daemon.recordActivityEnd(operation: .captureScreen)
 
         #expect(await rollbackTask.value)
@@ -948,7 +948,7 @@ extension CommandRuntimeInjectionTests {
                 replacement: .init(status: status, processID: getpid())
             )
         }
-        try await Task.sleep(nanoseconds: 300_000_000)
+        try await Task.sleep(for: .milliseconds(300), clock: .suspending)
         await daemon.recordActivityEnd(operation: .captureScreen)
 
         #expect(await rollbackTask.value)

@@ -18,23 +18,18 @@ extension PasteCommand: CommanderSignatureProviding {
                 .commandOption("uti", help: "UTI for base64 payload or to force type", long: "uti"),
                 .commandOption(
                     "alsoText",
-                    help: "Optional plain-text companion when setting binary",
-                    long: "also-text"
+                    help: "Optional plain-text companion when setting binary"
                 ),
                 .commandOption(
                     "restoreDelay",
                     help: "Clipboard restore delay; bare values are milliseconds, or use ms/s suffixes " +
-                        "(maximum 10000ms)",
-                    long: "restore-delay"
+                        "(maximum 10000ms)"
                 ),
             ],
             flags: [
                 .commandFlag("allowLarge", help: "Allow payloads larger than 10 MB", long: "allow-large"),
             ],
-            optionGroups: [
-                InteractionTargetOptions.commanderSignature(),
-                FocusCommandOptions.commanderSignature(includeBackgroundDelivery: true),
-            ]
+            optionGroups: InteractionTargetOptions.withFocus(includeBackgroundDelivery: true)
         )
     }
 }

@@ -14,8 +14,7 @@ extension CaptureLiveCommand: CommanderSignatureProviding {
                 .commandOption("pid", help: "Target application by process ID", long: "pid"),
                 .commandOption(
                     "mode",
-                    help: "Capture mode (screen, window, frontmost, area; region alias accepted)",
-                    long: "mode"
+                    help: "Capture mode (screen, window, frontmost, area; region alias accepted)"
                 ),
                 .commandOption("windowTitle", help: "Capture window with specific title", long: "window-title"),
                 .commandOption("windowIndex", help: "Window index to capture", long: "window-index"),
@@ -23,34 +22,28 @@ extension CaptureLiveCommand: CommanderSignatureProviding {
                 .commandOption("region", help: "Region to capture: x,y,width,height", long: "region"),
                 .commandOption(
                     "captureFocus",
-                    help: "Focus behavior: background (default), foreground (activate target), or legacy auto",
-                    long: "capture-focus"
+                    help: "Focus behavior: background (default), foreground (activate target), or legacy auto"
                 ),
                 .commandOption(
                     "captureEngine",
                     help: "Capture engine: auto (default)|classic|cg|modern|sckit; caller-local unless an explicit " +
-                        "Bridge socket selects a compatible host; --no-remote always selects the caller",
-                    long: "capture-engine"
+                        "Bridge socket selects a compatible host; --no-remote always selects the caller"
                 ),
                 .commandOption(
                     "duration",
-                    help: "Duration; bare values are milliseconds (default 60s, max 180s)",
-                    long: "duration"
+                    help: "Duration; bare values are milliseconds (default 60s, max 180s)"
                 ),
                 .commandOption(
                     "idleFps",
-                    help: "Idle FPS (default 2; finite range 0.1...5)",
-                    long: "idle-fps"
+                    help: "Idle FPS (default 2; finite range 0.1...5)"
                 ),
                 .commandOption(
                     "activeFps",
-                    help: "Active FPS (default 8; finite range 0.5...15; must be >= idle FPS)",
-                    long: "active-fps"
+                    help: "Active FPS (default 8; finite range 0.5...15; must be >= idle FPS)"
                 ),
                 .commandOption(
                     "threshold",
-                    help: "Whole-frame change percent to keep motion frames (default 2.5; 0 keeps all)",
-                    long: "threshold"
+                    help: "Whole-frame change percent to keep motion frames (default 2.5; 0 keeps all)"
                 ),
                 .commandOption("heartbeat", help: "Heartbeat interval (default 5s)", long: "heartbeat"),
                 .commandOption("quiet", help: "Calm period before idle (default 1s)", long: "quiet"),
@@ -62,8 +55,7 @@ extension CaptureLiveCommand: CommanderSignatureProviding {
                 .commandOption("path", help: "Output directory", long: "path"),
                 .commandOption(
                     "autoclean",
-                    help: "Time before temp sessions auto-clean (default 7200s)",
-                    long: "autoclean"
+                    help: "Time before temp sessions auto-clean (default 7200s)"
                 ),
                 .commandOption("videoOut", help: "Optional MP4 output path", long: "video-out"),
             ],

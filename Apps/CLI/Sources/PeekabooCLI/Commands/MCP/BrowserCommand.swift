@@ -386,15 +386,13 @@ extension BrowserCommand: CommanderSignatureProviding {
                 .commandOption("channel", help: "Chrome channel", long: "channel"),
                 .commandOption(
                     "browserUrl",
-                    help: "Exact loopback DevTools HTTP endpoint for connect",
-                    long: "browser-url"
+                    help: "Exact loopback DevTools HTTP endpoint for connect"
                 ),
                 .commandOption("pageId", help: "Chrome DevTools page ID", long: "page-id"),
                 .commandOption("url", help: "URL for navigate/new-page", long: "url"),
                 .commandOption(
                     "navigationType",
-                    help: "Navigation type: url|back|forward|reload",
-                    long: "navigation-type"
+                    help: "Navigation type: url|back|forward|reload"
                 ),
                 .commandOption("uid", help: "Element uid from browser snapshot", long: "uid"),
                 .commandOption("toUid", help: "Drop target uid for drag", long: "to-uid"),
@@ -405,8 +403,7 @@ extension BrowserCommand: CommanderSignatureProviding {
                 .commandOption("dialogAction", help: "Dialog action: accept|dismiss", long: "dialog-action"),
                 .commandOption(
                     "timeout",
-                    help: "Timeout; bare values are milliseconds, or use ms/s suffixes",
-                    long: "timeout"
+                    help: "Timeout; bare values are milliseconds, or use ms/s suffixes"
                 ),
                 .commandOption("pageSize", help: "Console/network page size", long: "page-size"),
                 .commandOption("pageIndex", help: "Console/network page index", long: "page-index"),
@@ -428,8 +425,7 @@ extension BrowserCommand: CommanderSignatureProviding {
                 .commandOption("responseFilePath", help: "Path for saving a response body", long: "response-file-path"),
                 .commandOption(
                     "path",
-                    help: "Absolute input file for upload-file; output path for snapshot/screenshot/trace",
-                    long: "path"
+                    help: "Absolute input file for upload-file; output path for snapshot/screenshot/trace"
                 ),
                 .commandOption("format", help: "Screenshot format: png|jpeg|webp", long: "format"),
                 .commandOption("quality", help: "Screenshot quality for jpeg/webp", long: "quality"),
@@ -439,39 +435,33 @@ extension BrowserCommand: CommanderSignatureProviding {
                 .commandOption("mcpTool", help: "Advanced browser MCP tool for call action", long: "mcp-tool"),
                 .commandOption(
                     "mcpArgsJson",
-                    help: "Advanced JSON object args for call/fill-form",
-                    long: "mcp-args-json"
+                    help: "Advanced JSON object args for call/fill-form"
                 ),
                 .commandOption(
                     "handoffFile",
                     help: "Atomically create one signed browser handoff receipt at an unused path " +
-                        "in an owner-only directory",
-                    long: "handoff-file"
+                        "in an owner-only directory"
                 ),
             ],
             flags: [
                 .commandFlag(
                     "includeSnapshot",
-                    help: "Include fresh snapshot when supported",
-                    long: "include-snapshot"
+                    help: "Include fresh snapshot when supported"
                 ),
                 .commandFlag("double", help: "Double-click for click", long: "double"),
                 .commandFlag("bringToFront", help: "Bring selected page to front", long: "bring-to-front"),
                 .commandFlag(
                     "noBringToFront",
-                    help: "Keep selected page in background (default; legacy explicit form)",
-                    long: "no-bring-to-front"
+                    help: "Keep selected page in background (default; legacy explicit form)"
                 ),
                 .commandFlag("background", help: "Open new page in background (default)", long: "background"),
                 .commandFlag(
                     "foreground",
-                    help: "Allow browser user activation, foreground effects, and standalone CLI auto-connect",
-                    long: "foreground"
+                    help: "Allow browser user activation, foreground effects, and standalone CLI auto-connect"
                 ),
                 .commandFlag(
                     "includePreserved",
-                    help: "Include preserved console/network data",
-                    long: "include-preserved"
+                    help: "Include preserved console/network data"
                 ),
                 .commandFlag("fullPage", help: "Capture full-page screenshot", long: "full-page"),
                 .commandFlag("noReload", help: "Do not reload when starting a trace", long: "no-reload"),

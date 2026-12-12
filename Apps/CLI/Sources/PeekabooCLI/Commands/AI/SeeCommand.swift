@@ -2,128 +2,43 @@ import AppKit
 import Commander
 import CoreGraphics
 import Foundation
-import PeekabooBridge
 import PeekabooCore
 import PeekabooFoundation
 
-/// Capture a screenshot and build an interactive UI map
 @available(macOS 14.0, *)
 struct SeeCommand: ApplicationResolvable, ErrorHandlingCommand, PreRuntimeValidatingCommand,
 RuntimeBackedCommand {
-    @Option(
-        help: "Application name or bundle ID; mutually exclusive with --pid (also: menubar, frontmost)"
-    )
     var app: String?
-
-    @Option(name: .long, help: "Target application by process ID; mutually exclusive with --app")
     var pid: Int32?
-
-    @Option(help: "Window title selector; requires --app or --pid")
     var windowTitle: String?
-
-    @Option(help: "Window index selector; requires --app or --pid")
     var windowIndex: Int?
-
-    @Option(
-        name: .long,
-        help:
-        "CoreGraphics window ID; may be used without --app/--pid (from `peekaboo window list --json`)"
-    )
     var windowId: Int?
-
-    @Option(help: "Capture mode (screen, window, frontmost, multi, area)")
     var mode: PeekabooCore.CaptureMode?
-
-    @Option(help: "Region for area captures as x,y,width,height in global display coordinates")
     var region: String?
-
-    @Option(help: "Crop an exact --window-id as x,y,width,height in window-local logical points")
     var roi: String?
 
-    @Option(help: "Image format: png or jpg")
     var format: PeekabooCore.ImageFormat = .png
-
-    @Flag(help: "Capture at native Retina scale (default stores 1x logical resolution)")
     var retina = false
 
-    @Option(
-        names: [
-            .automatic, .customLong("save"), .customLong("output"),
-            .customShort("o", allowingJoined: false),
-        ],
-        help: "Output screenshot path; pixel-only captures default to the configured save directory "
-            + "(aliases: --save, --output, -o)"
-    )
     var path: String?
-
-    @Option(
-        name: .long,
-        help:
-        "Specific screen index to capture (0-based). If not specified, captures all screens when in screen mode"
-    )
     var screenIndex: Int?
 
-    @Flag(help: "Generate annotated screenshot with interaction markers")
     var annotate = false
-
-    @Flag(
-        help: "Skip element detection; exact --window-id captures still publish a coordinate receipt"
-    )
     var noElements = false
-
-    @Flag(help: "Add host-local Vision OCR text to the accessibility element map")
     var ocr = false
-
-    @Flag(help: "Require a fresh, uncached Accessibility tree for this observation")
     var fresh = false
-
-    @Flag(
-        help: "Print the AX tree; exact pixel-only windows can return labeled application-partial read-only semantics"
-    )
     var tree = false
-
-    @Flag(help: "Skip image capture; requires --tree")
     var noScreenshot = false
-
-    @Flag(name: .long, help: "Capture menu bar popovers via window list + OCR")
     var menubar = false
 
-    @Option(help: "Analyze captured content with AI")
     var analyze: String?
-
-    @Option(
-        name: .long,
-        help: """
-        Overall timeout (bare values are milliseconds; default: 20s, or 60s with --analyze).
-        Increase this if element detection regularly times out for large/complex windows.
-        """
-    )
     var timeout: CLIDuration?
-
-    @Option(
-        name: .long,
-        help: """
-        Capture engine: auto|modern|sckit|classic|cg (default: auto).
-        modern/sckit force ScreenCaptureKit; classic/cg force CGWindowList;
-        auto tries CGWindowList then falls back when allowed. The preference is sent to the
-        selected Bridge host; add --no-remote to explicitly capture in the caller process.
-        """
-    )
     var captureEngine: String?
 
-    @Flag(help: "Allow an AXPress web-content focus retry for sparse Chromium/Tauri trees")
     var webFocus = false
-
-    @Flag(help: "Deprecated no-op; web-content focus retries are disabled by default")
     var noWebFocus = false
-
-    @Option(name: .long, help: "Maximum AX traversal depth (env: PEEKABOO_AX_MAX_DEPTH)")
     var depth: Int?
-
-    @Option(name: .long, help: "Maximum AX elements to collect (env: PEEKABOO_AX_MAX_ELEMENTS)")
     var maxElements: Int?
-
-    @Option(name: .long, help: "Maximum AX children per node (env: PEEKABOO_AX_MAX_CHILDREN)")
     var maxChildren: Int?
 
     @RuntimeStorage var runtime: CommandRuntime?
@@ -555,7 +470,6 @@ RuntimeBackedCommand {
         // ScreenCaptureService performs the authoritative permission check inside each capture path.
         // Avoid duplicating that TCC probe here; `see` is often called in latency-sensitive loops.
 
-        // Perform capture and element detection
         logger.verbose("Starting capture and detection phase", category: "Capture")
         let captureResult = try await performCaptureWithDetection(
             snapshotID: snapshotID,
@@ -585,7 +499,6 @@ RuntimeBackedCommand {
 
         do {
             try Task.checkCancellation()
-            // Generate annotated screenshot if requested
             var annotatedPath = captureResult.annotatedPath
             var annotatedData = captureResult.annotatedData
             let annotationsAllowed = self.allowsAnnotationForCurrentCapture()
@@ -620,7 +533,6 @@ RuntimeBackedCommand {
                     ]
                 )
             }
-            // Perform AI analysis if requested
             var analysisResult: SeeAnalysisData?
             if let prompt = analyze {
                 guard let screenshotData = captureResult.screenshotData else {
@@ -628,7 +540,6 @@ RuntimeBackedCommand {
                         "Observation completed without verified screenshot bytes"
                     )
                 }
-                // Pre-analysis diagnostics
                 let fileSize = screenshotData.count
                 logger.verbose(
                     "Starting AI analysis",

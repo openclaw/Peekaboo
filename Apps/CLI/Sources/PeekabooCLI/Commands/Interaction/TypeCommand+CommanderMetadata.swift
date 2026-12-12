@@ -18,13 +18,11 @@ extension TypeCommand: CommanderSignatureProviding {
                 ),
                 .commandOption(
                     "snapshot",
-                    help: "Snapshot ID (or explicit 'latest'); no snapshot is inferred when omitted",
-                    long: "snapshot"
+                    help: "Snapshot ID (or explicit 'latest'); no snapshot is inferred when omitted"
                 ),
                 .commandOption(
                     "at",
-                    help: "Exact-window focus point in x,y form; requires a fresh screenshot snapshot",
-                    long: "at"
+                    help: "Exact-window focus point in x,y form; requires a fresh screenshot snapshot"
                 ),
                 .commandOption(
                     "coordinateSpaceOption",
@@ -33,36 +31,28 @@ extension TypeCommand: CommanderSignatureProviding {
                 ),
                 .commandOption(
                     "delay",
-                    help: "Keystroke delay; bare values are milliseconds, or use ms/s suffixes",
-                    long: "delay"
+                    help: "Keystroke delay; bare values are milliseconds, or use ms/s suffixes"
                 ),
                 .commandOption(
                     "profile",
-                    help: "Typing profile: linear (default) or human",
-                    long: "profile"
+                    help: "Typing profile: linear (default) or human"
                 ),
                 .commandOption(
                     "wpm",
-                    help: "Approximate human typing speed (words per minute)",
-                    long: "wpm"
+                    help: "Approximate human typing speed (words per minute)"
                 ),
             ],
             flags: [
                 .commandFlag(
                     "acceptDispatched",
-                    help: "Accept dispatched but unverified typing as success; observe before retrying",
-                    long: "accept-dispatched"
+                    help: "Accept dispatched but unverified typing as success; observe before retrying"
                 ),
                 .commandFlag(
                     "clear",
-                    help: clearHelp,
-                    long: "clear"
+                    help: clearHelp
                 ),
             ],
-            optionGroups: [
-                InteractionTargetOptions.commanderSignature(),
-                FocusCommandOptions.commanderSignature(includeBackgroundDelivery: true),
-            ]
+            optionGroups: InteractionTargetOptions.withFocus(includeBackgroundDelivery: true)
         )
     }
 }

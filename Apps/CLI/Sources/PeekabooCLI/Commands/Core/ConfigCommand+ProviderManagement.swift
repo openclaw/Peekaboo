@@ -6,7 +6,6 @@ import PeekabooFoundation
 @available(macOS 14.0, *)
 @MainActor
 extension ConfigCommand {
-    /// List configured custom AI providers.
     struct ListProvidersCommand: ConfigRuntimeCommand {
         static let commandDescription = CommandDescription(
             commandName: "list",
@@ -73,7 +72,6 @@ extension ConfigCommand {
         }
     }
 
-    /// Test a custom AI provider connection.
     struct TestProviderCommand: ConfigRuntimeCommand {
         static let commandDescription = CommandDescription(
             commandName: "test",
@@ -154,7 +152,6 @@ extension ConfigCommand {
         }
     }
 
-    /// Remove a custom AI provider.
     struct RemoveProviderCommand: ConfigRuntimeCommand {
         static let commandDescription = CommandDescription(
             commandName: "remove",
@@ -182,7 +179,7 @@ extension ConfigCommand {
             self.prepare(using: runtime)
 
             guard let provider = self.configManager.getCustomProvider(id: self.providerId) else {
-                self.emitNotFoundError()
+                self.emitError(code: "PROVIDER_NOT_FOUND", message: "Provider '\(self.providerId)' not found")
                 throw ExitCode.failure
             }
 
@@ -227,29 +224,6 @@ extension ConfigCommand {
             }
         }
 
-        private func emitNotFoundError() {
-            if self.jsonOutput {
-                let errorOutput = ErrorOutput(
-                    error: true,
-                    code: "PROVIDER_NOT_FOUND",
-                    message: "Provider '\(providerId)' not found",
-                    details: nil
-                )
-                outputJSON(errorOutput, logger: self.logger)
-            } else {
-                print("[error] Provider '\(self.providerId)' not found")
-            }
-        }
-
-        private func emitError(code: String, message: String) {
-            if self.jsonOutput {
-                let errorOutput = ErrorOutput(error: true, code: code, message: message, details: nil)
-                outputJSON(errorOutput, logger: self.logger)
-            } else {
-                print("[error] \(message)")
-            }
-        }
-
         private func emitDryRun(provider: Configuration.CustomProvider) {
             if self.jsonOutput {
                 let output = SuccessOutput(success: true, data: [
@@ -264,7 +238,6 @@ extension ConfigCommand {
         }
     }
 
-    /// Discover or list models for a custom AI provider.
     struct ModelsProviderCommand: ConfigRuntimeCommand {
         static let commandDescription = CommandDescription(
             commandName: "models",
@@ -295,7 +268,7 @@ extension ConfigCommand {
             self.prepare(using: runtime)
 
             guard let provider = self.configManager.getCustomProvider(id: providerId) else {
-                self.emitNotFoundError()
+                self.emitError(code: "PROVIDER_NOT_FOUND", message: "Provider '\(self.providerId)' not found")
                 throw ExitCode.failure
             }
 
@@ -381,20 +354,6 @@ extension ConfigCommand {
             }
         }
 
-        private func emitNotFoundError() {
-            if self.jsonOutput {
-                let errorOutput = ErrorOutput(
-                    error: true,
-                    code: "PROVIDER_NOT_FOUND",
-                    message: "Provider '\(providerId)' not found",
-                    details: nil
-                )
-                outputJSON(errorOutput, logger: self.logger)
-            } else {
-                print("[error] Provider '\(self.providerId)' not found")
-            }
-        }
-
         private func saveModels(
             _ models: [String],
             for providerId: String,
@@ -420,6 +379,17 @@ extension ConfigCommand {
                 enabled: provider.enabled
             )
             try self.configManager.addCustomProvider(updated, id: providerId)
+        }
+    }
+}
+
+extension ConfigRuntimeCommand {
+    fileprivate func emitError(code: String, message: String) {
+        if self.jsonOutput {
+            let errorOutput = ErrorOutput(error: true, code: code, message: message, details: nil)
+            outputJSON(errorOutput, logger: self.logger)
+        } else {
+            print("[error] \(message)")
         }
     }
 }

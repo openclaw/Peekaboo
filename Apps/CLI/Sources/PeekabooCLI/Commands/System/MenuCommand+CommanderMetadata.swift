@@ -6,26 +6,20 @@ extension MenuCommand.ClickSubcommand: CommanderSignatureProviding {
             options: [
                 .commandOption(
                     "item",
-                    help: "Menu item to click",
-                    long: "item"
+                    help: "Menu item to click"
                 ),
                 .commandOption(
                     "path",
-                    help: "Menu path for nested items",
-                    long: "path"
+                    help: "Menu path for nested items"
                 ),
             ],
             flags: [
                 .commandFlag(
                     "foreground",
-                    help: "Allow frontmost-menu targeting or focus a target; background clicks require --app/--pid",
-                    long: "foreground"
+                    help: "Allow frontmost-menu targeting or focus a target; background clicks require --app/--pid"
                 ),
             ],
-            optionGroups: [
-                InteractionTargetOptions.commanderSignature(),
-                FocusCommandOptions.commanderSignature(includeForeground: false),
-            ]
+            optionGroups: InteractionTargetOptions.withFocus(includeForeground: false)
         )
     }
 }
@@ -36,19 +30,14 @@ extension MenuCommand.ListSubcommand: CommanderSignatureProviding {
             flags: [
                 .commandFlag(
                     "includeDisabled",
-                    help: "Include disabled menu items",
-                    long: "include-disabled"
+                    help: "Include disabled menu items"
                 ),
                 .commandFlag(
                     "foreground",
-                    help: "Focus the target before listing its menu",
-                    long: "foreground"
+                    help: "Focus the target before listing its menu"
                 ),
             ],
-            optionGroups: [
-                InteractionTargetOptions.commanderSignature(),
-                FocusCommandOptions.commanderSignature(includeForeground: false),
-            ]
+            optionGroups: InteractionTargetOptions.withFocus(includeForeground: false)
         )
     }
 }

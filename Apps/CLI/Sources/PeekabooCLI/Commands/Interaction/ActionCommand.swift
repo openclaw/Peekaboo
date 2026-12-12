@@ -7,16 +7,9 @@ import PeekabooFoundation
 @available(macOS 14.0, *)
 @MainActor
 struct ActionCommand: ConfirmedActionOutputFormattable, ErrorHandlingCommand, OutputFormattable, RuntimeBackedCommand {
-    @Argument(help: "Accessibility action name, e.g. AXPress, AXShowMenu, AXIncrement")
     var actionName: String?
-
-    @Option(help: "Accessibility action name (alternative to the positional argument)")
     var action: String?
-
-    @Option(help: "Element ID or query to act on")
     var on: String?
-
-    @Option(help: "Snapshot ID, or 'latest' (uses latest if not specified)")
     var snapshot: String?
 
     @OptionGroup var target: InteractionTargetOptions
@@ -40,7 +33,7 @@ struct ActionCommand: ConfirmedActionOutputFormattable, ErrorHandlingCommand, Ou
             prepare: {
                 let actionName = try self.requireAction()
                 try self.validateForegroundConsent(for: actionName)
-                return try (self.requireTarget(), actionName)
+                return try (requiredElementTarget(self.on), actionName)
             },
             operation: { automation, target, actionName, snapshotId in
                 try await AutomationServiceBridge.performAction(
@@ -63,13 +56,6 @@ struct ActionCommand: ConfirmedActionOutputFormattable, ErrorHandlingCommand, Ou
             },
             handleError: { self.handleError($0) }
         )
-    }
-
-    private func requireTarget() throws -> String {
-        guard let on = self.on?.trimmingCharacters(in: .whitespacesAndNewlines), !on.isEmpty else {
-            throw ValidationError("--on is required")
-        }
-        return on
     }
 
     func requireAction() throws -> String {
@@ -130,7 +116,7 @@ extension ActionCommand: PreRuntimeValidatingCommand {
             prepare: {
                 let actionName = try self.requireAction()
                 try self.validateForegroundConsent(for: actionName)
-                return try (self.requireTarget(), actionName)
+                return try (requiredElementTarget(self.on), actionName)
             }
         )
     }
@@ -159,14 +145,10 @@ extension ActionCommand: CommanderSignatureProviding {
                 .commandOption("on", help: "Element ID or query to act on", long: "on"),
                 .commandOption(
                     "snapshot",
-                    help: "Snapshot ID, or 'latest' (uses latest if not specified)",
-                    long: "snapshot"
+                    help: "Snapshot ID, or 'latest' (uses latest if not specified)"
                 ),
             ],
-            optionGroups: [
-                InteractionTargetOptions.commanderSignature(),
-                FocusCommandOptions.commanderSignature(),
-            ]
+            optionGroups: InteractionTargetOptions.withFocus()
         )
     }
 }

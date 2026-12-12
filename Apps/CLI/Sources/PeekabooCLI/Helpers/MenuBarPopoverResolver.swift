@@ -170,33 +170,6 @@ enum MenuBarPopoverResolver {
         return nil
     }
 
-    static func windowInfoById(from windowList: [[String: Any]]) -> [Int: MenuBarPopoverWindowInfo] {
-        var info: [Int: MenuBarPopoverWindowInfo] = [:]
-        for windowInfo in windowList {
-            let windowId = windowInfo[kCGWindowNumber as String] as? Int ?? 0
-            if windowId == 0 {
-                continue
-            }
-            info[windowId] = MenuBarPopoverWindowInfo(
-                ownerName: windowInfo[kCGWindowOwnerName as String] as? String,
-                title: windowInfo[kCGWindowName as String] as? String
-            )
-        }
-        return info
-    }
-
-    static func candidates(
-        from windowList: [[String: Any]],
-        screens: [MenuBarPopoverDetector.ScreenBounds],
-        ownerPID: pid_t?
-    ) -> [MenuBarPopoverCandidate] {
-        MenuBarPopoverDetector.candidates(
-            windowList: windowList,
-            screens: screens,
-            ownerPID: ownerPID
-        )
-    }
-
     private static func selectCandidate(
         from candidates: [MenuBarPopoverCandidate],
         windowInfoById: [Int: MenuBarPopoverWindowInfo],

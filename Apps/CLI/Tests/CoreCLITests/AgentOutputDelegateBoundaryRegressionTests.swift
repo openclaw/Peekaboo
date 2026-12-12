@@ -6,6 +6,19 @@ import Testing
 @Suite(.serialized)
 @MainActor
 struct AgentOutputDelegateBoundaryRegressionTests {
+    @Test
+    func `New arguments respect the three-change limit and duplicate updates are silent`() async throws {
+        let delegate = AgentOutputDelegate(outputMode: .minimal, jsonOutput: false, task: "test")
+        delegate.lastToolArguments["click"] = [:]
+        let arguments = #"{"one":1,"two":2,"three":3,"four":4}"#
+        let output = try await captureStandardOutputText {
+            delegate.agentDidEmitEvent(.toolCallUpdated(name: "click", arguments: arguments))
+            delegate.agentDidEmitEvent(.toolCallUpdated(name: "click", arguments: arguments))
+        }
+        #expect(output.filter { $0 == "+" }.count == 3)
+        #expect(output.filter { $0 == "↻" }.count == 1)
+    }
+
     @Test(arguments: [
         #"{"success":false,"error":"Agent execution was cancelled","cancelled":true}"#,
         #"{"error":"Legacy communication failure"}"#,

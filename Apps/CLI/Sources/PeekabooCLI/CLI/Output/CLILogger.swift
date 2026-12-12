@@ -1,7 +1,6 @@
 import Commander
 import Foundation
 
-/// Log level enumeration for structured logging
 public enum LogLevel: Int, Comparable, Sendable {
     case trace = 0 // Most verbose
     case verbose = 1
@@ -28,10 +27,7 @@ public enum LogLevel: Int, Comparable, Sendable {
     }
 }
 
-/// Thread-safe logging utility for Peekaboo.
-///
-/// Provides logging functionality that can switch between stderr output (for normal operation)
-/// and buffered collection (for JSON output mode) to avoid interfering with structured output.
+/// Buffer logs in JSON mode to keep structured output clean.
 final class Logger: @unchecked Sendable {
     static let shared = Logger()
     private nonisolated(unsafe) var debugLogs: [String] = []
@@ -42,14 +38,12 @@ final class Logger: @unchecked Sendable {
     private let queue = DispatchQueue(label: "logger.queue", attributes: .concurrent)
     private let iso8601Formatter: ISO8601DateFormatter
 
-    /// Performance tracking
     private nonisolated(unsafe) var performanceTimers: [String: Date] = [:]
 
     private init() {
         self.iso8601Formatter = ISO8601DateFormatter()
         self.iso8601Formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
 
-        // Check environment for log level
         var configuredLevel: LogLevel = .warning
         if let envValue = ProcessInfo.processInfo.environment["PEEKABOO_LOG_LEVEL"],
            let envLevel = LogLevel.parse(raw: envValue) {
@@ -93,7 +87,6 @@ final class Logger: @unchecked Sendable {
         }
     }
 
-    /// Log a message at a specific level
     private func log(_ level: LogLevel, _ message: String, category: String? = nil, metadata: [String: Any]? = nil) {
         guard level >= self.minimumLogLevel || (level == .verbose && self.verboseMode) else { return }
 
@@ -151,9 +144,7 @@ final class Logger: @unchecked Sendable {
 
     // MARK: - Performance Tracking
 
-    /// Start a performance timer
     func startTimer(_ name: String) {
-        // Start a performance timer
         let timestamp = self.iso8601Formatter.string(from: Date())
         let verboseEnabled = self.verboseMode
         let shouldBuffer = self.isJsonOutputMode
@@ -171,7 +162,6 @@ final class Logger: @unchecked Sendable {
         }
     }
 
-    /// Stop a performance timer and log the duration
     func stopTimer(_ name: String, threshold: TimeInterval? = nil) {
         var startTime: Date?
         self.queue.sync(flags: .barrier) {
@@ -198,18 +188,14 @@ final class Logger: @unchecked Sendable {
 
     // MARK: - Operation Tracking
 
-    /// Log the start of an operation
     func operationStart(_ operation: String, metadata: [String: Any]? = nil) {
-        // Log the start of an operation
         var meta = metadata ?? [:]
         meta["operation"] = operation
         self.verbose("Starting operation", category: "Operation", metadata: meta)
         self.startTimer(operation)
     }
 
-    /// Log the completion of an operation
     func operationComplete(_ operation: String, success: Bool = true, metadata: [String: Any]? = nil) {
-        // Log the completion of an operation
         var meta = metadata ?? [:]
         meta["operation"] = operation
         meta["success"] = success
@@ -231,10 +217,7 @@ final class Logger: @unchecked Sendable {
 
     /// For testing - ensures all pending operations are complete
     func flush() {
-        // For testing - ensures all pending operations are complete
-        self.queue.sync(flags: .barrier) {
-            // This ensures all pending async operations are complete
-        }
+        self.queue.sync(flags: .barrier) {}
     }
 }
 
@@ -256,10 +239,6 @@ public func logWarn(_ message: String, category: String? = nil, metadata: [Strin
 
 public func logError(_ message: String, category: String? = nil, metadata: [String: Any]? = nil) {
     Logger.shared.error(message, category: category, metadata: metadata)
-}
-
-public func logCritical(_ message: String, category: String? = nil, metadata: [String: Any]? = nil) {
-    Logger.shared.critical(message, category: category, metadata: metadata)
 }
 
 public enum CLIInstrumentation {
