@@ -153,3 +153,27 @@ private final class Race<Value: Sendable>: @unchecked Sendable {
         timer?.cancel()
     }
 }
+
+/// Cooperative deadline expiry for one HTTP tool call.
+///
+/// Distinct from a generic execution failure so the HTTP dispatcher can answer with the real cause:
+/// what expired, that the call was cancelled, and that the server still owns the unfinished worker
+/// until it returns. The message deliberately does not suggest retrying blindly, because the tool may
+/// already have performed part of its work before the deadline.
+struct MCPCallDeadlineExpired: LocalizedError, Sendable {
+    let toolName: String?
+    let deadline: Duration
+
+    var errorDescription: String? {
+        let subject = self.toolName.map { "Tool call '\($0)'" } ?? "Tool call"
+        let seconds = Double(self.deadline.components.seconds)
+            + Double(self.deadline.components.attoseconds) / 1e18
+        return "\(subject) did not finish within the \(Self.format(seconds)) HTTP deadline and was " +
+            "cancelled. The server still tracks the unfinished call until it returns. Do not retry " +
+            "blindly: the action may already have taken effect, so verify its result first."
+    }
+
+    private static func format(_ seconds: Double) -> String {
+        seconds == seconds.rounded() ? "\(Int(seconds)) s" : String(format: "%.1f s", seconds)
+    }
+}

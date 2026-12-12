@@ -19,18 +19,23 @@ public final class MCPHTTPDispatcher: Sendable {
     private let toolRegistry: MCPToolRegistry
     private let serverName: String
     private let serverVersion: String
+    /// Cooperative per-call deadline. Overridable so a test can drive the real HTTP path with a short
+    /// deadline instead of waiting two minutes; production keeps the server default.
+    private let callDeadline: Duration?
     private let logger = Logger(subsystem: "boo.peekaboo.mcp", category: "http")
 
     public init(
         server: PeekabooMCPServer,
         toolRegistry: MCPToolRegistry,
         serverName: String,
-        serverVersion: String)
+        serverVersion: String,
+        callDeadline: Duration? = nil)
     {
         self.server = server
         self.toolRegistry = toolRegistry
         self.serverName = serverName
         self.serverVersion = serverVersion
+        self.callDeadline = callDeadline
     }
 
     struct Outcome: Sendable {
@@ -53,12 +58,20 @@ public final class MCPHTTPDispatcher: Sendable {
             case "server/discover":
                 return Outcome(body: message.response(result: self.discoverResult()), status: 200)
             case "tools/list":
-                return Outcome(body: message.response(result: await self.toolsListResult()), status: 200)
+                return await Outcome(body: message.response(result: self.toolsListResult()), status: 200)
             case "tools/call":
                 let call = try Self.toolCall(message: message)
-                return Outcome(body: message.response(result: try await self.server.runHTTPToolCall(
-                    toolName: call.name,
-                    arguments: call.arguments)), status: 200)
+                let fields = if let callDeadline = self.callDeadline {
+                    try await self.server.runHTTPToolCall(
+                        toolName: call.name,
+                        arguments: call.arguments,
+                        deadline: callDeadline)
+                } else {
+                    try await self.server.runHTTPToolCall(
+                        toolName: call.name,
+                        arguments: call.arguments)
+                }
+                return Outcome(body: message.response(result: fields), status: 200)
             case "resources/list":
                 return Outcome(
                     body: message.response(result: Self.listResult(key: "resources", items: [])),
@@ -81,11 +94,21 @@ public final class MCPHTTPDispatcher: Sendable {
                         message: "Method not found: \(method)"),
                     status: 404)
             }
+        } catch let error as MCPCallDeadlineExpired {
+            // A cooperative deadline, not an internal fault: keep the diagnostic the operator needs and
+            // do not imply the call is safe to repeat (the unfinished worker may already have acted).
+            return Outcome(
+                body: message.errorResponse(
+                    code: MCPHTTPProtocol.internalErrorCode,
+                    message: error.errorDescription ?? "Tool call exceeded the HTTP deadline",
+                    data: ["expired": .bool(true), "reason": .string("deadline")]),
+                status: 500)
         } catch is CancellationError {
             return Outcome(
                 body: message.errorResponse(
                     code: MCPHTTPProtocol.internalErrorCode,
-                    message: "Request cancelled"),
+                    message: "Request cancelled: the client closed the connection or the server stopped " +
+                        "serving before this call finished"),
                 status: 500)
         } catch let error as MCP.MCPError {
             return Outcome(
@@ -135,8 +158,12 @@ public final class MCPHTTPDispatcher: Sendable {
             "name": .string(tool.name),
             "inputSchema": tool.inputSchema,
         ]
-        if let description = tool.description { fields["description"] = .string(description) }
-        if let title = tool.title { fields["title"] = .string(title) }
+        if let description = tool.description {
+            fields["description"] = .string(description)
+        }
+        if let title = tool.title {
+            fields["title"] = .string(title)
+        }
         return .object(fields)
     }
 

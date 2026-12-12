@@ -22,6 +22,8 @@ struct MCPHTTPWireTests {
     private struct Fixture {
         let port: UInt16
         let stop: @Sendable () async -> Void
+        /// Calls the server currently tracks as executing (admitted *and* running).
+        let activeCalls: @Sendable () async -> Int
 
         func post(
             _ body: String,
@@ -39,7 +41,9 @@ struct MCPHTTPWireTests {
     }
 
     @MainActor
-    private static func startServer(host: String = "127.0.0.1") async throws -> Fixture
+    private static func startServer(
+        host: String = "127.0.0.1",
+        callDeadline: Duration? = nil) async throws -> Fixture
     {
         let snapshots = InMemorySnapshotManager()
         let context = await MCPToolTestHelpers.makeContext(snapshots: snapshots)
@@ -54,7 +58,12 @@ struct MCPHTTPWireTests {
         let token = try MCPHTTPBearerToken(secret: MCPHTTPTestClient.token)
         let (ports, continuation) = AsyncStream<UInt16>.makeStream()
         let serving = Task {
-            try await server.serve(httpConfiguration: configuration, bearerToken: token) { port in
+            try await server.serve(
+                httpConfiguration: configuration,
+                bearerToken: token,
+                callDeadline: callDeadline,
+                trace: false)
+            { port in
                 continuation.yield(port)
             }
         }
@@ -63,10 +72,31 @@ struct MCPHTTPWireTests {
             serving.cancel()
             throw MCPHTTPFixtureError.neverListened
         }
-        return Fixture(port: port, stop: {
-            serving.cancel()
-            _ = try? await serving.value
-        })
+        return Fixture(
+            port: port,
+            stop: {
+                serving.cancel()
+                _ = try? await serving.value
+            },
+            activeCalls: {
+                await server.activeCallCountForTesting()
+            })
+    }
+
+    /// Waits until the server reports at least `count` active calls, or the timeout elapses.
+    private static func waitForActiveCalls(
+        _ fixture: Fixture,
+        count: Int,
+        timeout: TimeInterval = 10) async -> Bool
+    {
+        let deadline = Date().addingTimeInterval(timeout)
+        while Date() < deadline {
+            if await fixture.activeCalls() >= count {
+                return true
+            }
+            try? await Task.sleep(for: .milliseconds(20))
+        }
+        return await fixture.activeCalls() >= count
     }
 
     private enum MCPHTTPFixtureError: Error { case neverListened }
@@ -417,6 +447,154 @@ struct MCPHTTPWireTests {
     }
 
     @Test(.timeLimit(.minutes(1)))
+    func `a pipelined oversized head is refused after the earlier accepted call, not instead of it`() async throws {
+        let fixture = try await Self.startServer()
+        defer { Task { await fixture.stop() } }
+
+        // One keep-alive socket: a valid slow call, then (before its answer arrives) a POST whose
+        // Content-Length is one byte over the 4 MiB cap. The refusal must queue behind the call.
+        let connection = try MCPHTTPTestClient.Connection(port: fixture.port)
+        let base = [
+            ("Authorization", "Bearer \(MCPHTTPTestClient.token)"),
+            ("Content-Type", "application/json"),
+            ("Host", "127.0.0.1:\(fixture.port)"),
+        ]
+        let sleepBody = Self.request(
+            id: 51,
+            method: "tools/call",
+            params: ["name": "sleep", "arguments": ["duration": 2000]])
+        try connection.write(
+            headers: base + Self.modernHeaders(method: "tools/call", name: "sleep"),
+            body: Data(sleepBody.utf8))
+        // Positively observe the earlier call executing before the later head arrives, instead of
+        // relying on a sleep's timing. Until it is active, the refusal could legitimately be first.
+        let started = await Self.waitForActiveCalls(fixture, count: 1)
+        #expect(started, "the accepted call must be executing before the refused head is sent")
+        // Head only: declares an over-cap body, then sends nothing. Assembly rejects it on the head.
+        let oversizedHead = [
+            "POST /mcp HTTP/1.1",
+            "Host: 127.0.0.1:\(fixture.port)",
+            "Authorization: Bearer \(MCPHTTPTestClient.token)",
+            "Content-Type: application/json",
+            "MCP-Protocol-Version: \(Self.version)",
+            "Mcp-Method: tools/list",
+            "Content-Length: \(MCPHTTPRequestPolicy.maximumBodyBytes + 1)",
+            "",
+            "",
+        ].joined(separator: "\r\n")
+        try connection.writeRaw(Data(oversizedHead.utf8))
+
+        // The earlier call's own response arrives first and keeps its id; the 413 follows it.
+        let first = try connection.readResponse(timeout: 10)
+        let second = try connection.readResponse(timeout: 10)
+        #expect(first.status == 200, "the accepted call's response must not be replaced by the later 413")
+        #expect(first.json?["id"] as? Int == 51)
+        #expect(first.error == nil)
+        #expect(second.status == 413)
+        // The refusal terminates the connection (no keep-alive after a terminal rejection).
+        #expect(second.header("Connection")?.lowercased() == "close")
+        #expect(connection.waitForEOF(timeout: 5), "the connection must close after the 413")
+    }
+
+    @Test(.timeLimit(.minutes(1)))
+    func `a chunked body overflowing the cap is refused after the earlier accepted call, without buffering it`() async
+        throws
+    {
+        let fixture = try await Self.startServer()
+        defer { Task { await fixture.stop() } }
+
+        // A chunked upload has no declared length, so the cap is enforced while buffering body bytes.
+        // The refusal must still wait for the earlier request and drop the overflow instead of keeping it.
+        let connection = try MCPHTTPTestClient.Connection(port: fixture.port)
+        let base = [
+            ("Authorization", "Bearer \(MCPHTTPTestClient.token)"),
+            ("Content-Type", "application/json"),
+            ("Host", "127.0.0.1:\(fixture.port)"),
+        ]
+        let sleepBody = Self.request(
+            id: 52,
+            method: "tools/call",
+            params: ["name": "sleep", "arguments": ["duration": 2000]])
+        try connection.write(
+            headers: base + Self.modernHeaders(method: "tools/call", name: "sleep"),
+            body: Data(sleepBody.utf8))
+        let started = await Self.waitForActiveCalls(fixture, count: 1)
+        #expect(started, "the accepted call must be executing before the overflowing body is sent")
+
+        let head = [
+            "POST /mcp HTTP/1.1",
+            "Host: 127.0.0.1:\(fixture.port)",
+            "Authorization: Bearer \(MCPHTTPTestClient.token)",
+            "Content-Type: application/json",
+            "Transfer-Encoding: chunked",
+            "MCP-Protocol-Version: \(Self.version)",
+            "Mcp-Method: tools/list",
+            "",
+            "",
+        ].joined(separator: "\r\n")
+        try connection.writeRaw(Data(head.utf8))
+        // A little over the 4 MiB cap in 64 KiB chunks; writes may fail once the server answers and closes.
+        let chunk = Data(repeating: 0x20, count: 64 * 1024)
+        let chunkHead = Data("\(String(chunk.count, radix: 16))\r\n".utf8)
+        let chunkTail = Data("\r\n".utf8)
+        let chunkCount = MCPHTTPRequestPolicy.maximumBodyBytes / chunk.count + 2
+        for _ in 0..<chunkCount {
+            guard (try? connection.writeRaw(chunkHead)) != nil,
+                  (try? connection.writeRaw(chunk)) != nil,
+                  (try? connection.writeRaw(chunkTail)) != nil
+            else { break }
+        }
+        _ = try? connection.writeRaw(Data("0\r\n\r\n".utf8))
+
+        // The earlier call's own response arrives first with its id; the 413 follows it.
+        let first = try connection.readResponse(timeout: 10)
+        #expect(first.status == 200, "the accepted call's response must not be replaced by the later refusal")
+        #expect(first.json?["id"] as? Int == 52)
+        let second = try connection.readResponse(timeout: 10)
+        #expect(second.status == 413)
+        #expect(connection.waitForEOF(timeout: 5), "the connection must close after the terminal refusal")
+
+        // The server keeps serving other clients: the refused upload never became a request.
+        let list = try fixture.post(
+            Self.request(method: "tools/list"),
+            headers: Self.modernHeaders(method: "tools/list"))
+        #expect(list.status == 200)
+    }
+
+    @Test(.timeLimit(.minutes(1)))
+    func `a call that outlives the deadline answers with the timeout diagnostic and keeps its id`() async throws {
+        // Real HTTP path with an injected 100 ms deadline: the client sees the documented timeout, not a
+        // generic internal error, and the id is preserved.
+        let fixture = try await Self.startServer(callDeadline: .milliseconds(100))
+        defer { Task { await fixture.stop() } }
+
+        let body = Self.request(
+            id: 61,
+            method: "tools/call",
+            params: ["name": "sleep", "arguments": ["duration": 5_000]])
+        let response = try fixture.post(
+            body,
+            headers: Self.modernHeaders(method: "tools/call", name: "sleep"))
+
+        #expect(response.status == 500)
+        #expect(response.json?["id"] as? Int == 61)
+        let error = try #require(response.error)
+        #expect(error["code"] as? Int == MCPHTTPProtocol.internalErrorCode)
+        let message = try #require(error["message"] as? String)
+        #expect(message.contains("'sleep'"), "the diagnostic must name what expired: \(message)")
+        #expect(message.contains("deadline"))
+        #expect(message.contains("verify"), "the diagnostic must not suggest a blind retry: \(message)")
+        let data = error["data"] as? [String: Any]
+        #expect(data?["expired"] as? Bool == true)
+
+        // The endpoint is still healthy after a timeout.
+        let list = try fixture.post(
+            Self.request(method: "tools/list"),
+            headers: Self.modernHeaders(method: "tools/list"))
+        #expect(list.status == 200)
+    }
+
+    @Test(.timeLimit(.minutes(1)))
     func `GET and DELETE are not part of this revision`() async throws {
         let fixture = try await Self.startServer()
         defer { Task { await fixture.stop() } }
@@ -587,17 +765,28 @@ struct MCPHTTPWireTests {
             headers: Self.modernHeaders(method: "tools/list"))
         #expect(notAnObject.status == 400)
 
-        // The server answers 413 and closes while the client is still uploading, which the kernel may
-        // report as a reset; either way the body is never buffered or parsed.
+        // An over-cap body is refused with 413, and the refusal closes the connection. The request is a
+        // real POST, so the server answers rather than racing a client that has already stopped reading.
         let oversized = Data(repeating: 0x20, count: 5 * 1024 * 1024)
-        let refusal: Int? = try? MCPHTTPTestClient.send(
-            to: fixture.port,
-            headers: [
-                ("Authorization", "Bearer \(MCPHTTPTestClient.token)"),
-                ("Content-Type", "application/json"),
-            ],
-            body: oversized).status
-        #expect(refusal == nil || refusal == 413)
+        let connection = try MCPHTTPTestClient.Connection(port: fixture.port)
+        let oversizedHead = [
+            "POST /mcp HTTP/1.1",
+            "Host: 127.0.0.1:\(fixture.port)",
+            "Authorization: Bearer \(MCPHTTPTestClient.token)",
+            "Content-Type: application/json",
+            "MCP-Protocol-Version: \(Self.version)",
+            "Mcp-Method: tools/list",
+            "Content-Length: \(oversized.count)",
+            "",
+            "",
+        ].joined(separator: "\r\n")
+        try connection.writeRaw(Data(oversizedHead.utf8))
+        // Send the body until the server answers and closes; the tail may fail with EPIPE, which is fine.
+        _ = try? connection.writeRaw(oversized)
+        let refusal = try connection.readResponse(timeout: 10)
+        #expect(refusal.status == 413)
+        #expect(refusal.header("Connection")?.lowercased() == "close")
+        #expect(connection.waitForEOF(timeout: 5), "the connection must close after the 413")
 
         // Still serving after the refusals.
         let list = try fixture.post(
@@ -681,6 +870,50 @@ struct MCPHTTPWireTests {
             try await Task.sleep(for: .milliseconds(100))
         }
         #expect(served, "call slots were not released after client disconnects")
+    }
+
+    @Test(.timeLimit(.minutes(2)))
+    func `a disconnect after the call is executing cancels it`() async throws {
+        let fixture = try await Self.startServer()
+        defer { Task { await fixture.stop() } }
+
+        // Write a slow call and wait until the server reports it executing. Closing *before* execution
+        // only hits the early `Task.checkCancellation`; this test disconnects mid-execution, which is
+        // what a coordinator's real client did (and where a missing cancel would show).
+        let body = Self.request(
+            id: 71,
+            method: "tools/call",
+            params: ["name": "sleep", "arguments": ["duration": 20_000]])
+        let connection = try MCPHTTPTestClient.Connection(port: fixture.port)
+        try connection.write(
+            headers: [
+                ("Authorization", "Bearer \(MCPHTTPTestClient.token)"),
+                ("Content-Type", "application/json"),
+                ("Host", "127.0.0.1:\(fixture.port)"),
+            ] + Self.modernHeaders(method: "tools/call", name: "sleep"),
+            body: Data(body.utf8))
+
+        let started = await Self.waitForActiveCalls(fixture, count: 1, timeout: 10)
+        #expect(started, "the sleep call must be executing before the disconnect")
+
+        // Explicit FIN, then confirm the call really stops running (20 s sleep would still be registered
+        // otherwise). This is the observable cancellation the trace marker reports.
+        connection.disconnect()
+        var drained = false
+        for _ in 0..<100 {
+            if await fixture.activeCalls() == 0 {
+                drained = true
+                break
+            }
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        #expect(drained, "a disconnect mid-execution must cancel the running call")
+
+        // The server keeps serving new clients afterwards.
+        let list = try fixture.post(
+            Self.request(method: "tools/list"),
+            headers: Self.modernHeaders(method: "tools/list"))
+        #expect(list.status == 200)
     }
 
     @Test(.timeLimit(.minutes(1)))
@@ -884,6 +1117,7 @@ struct MCPHTTPPolicyTests {
                 ("Mcp-Method", "tools/call"), ("MCP-Protocol-Version", "2026-07-28"), ("Mcp-Name", encodedSee),
             ]) == nil)
     }
+
     @Test
     func `JSON-RPC version and id null rules`() {
         func kind(_ body: String) -> String {

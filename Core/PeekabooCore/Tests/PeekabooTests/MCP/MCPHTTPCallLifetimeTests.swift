@@ -72,7 +72,7 @@ struct MCPHTTPCallLifetimeTests {
         _ = await startIterator.next()
 
         // The response path returns at the deadline even though the worker ignores cancellation.
-        await #expect(throws: PeekabooAgentRuntime.MCPError.self) { try await call.value }
+        await #expect(throws: PeekabooAgentRuntime.MCPCallDeadlineExpired.self) { try await call.value }
         let registeredAfterTimeout = await server.activeCallCountForTesting()
         #expect(registeredAfterTimeout == 1, "worker must stay registered after the response timed out")
         let finishedYet = await gate.isFinished
@@ -112,7 +112,18 @@ struct MCPHTTPCallLifetimeTests {
         var startIterator = started.stream.makeAsyncIterator()
         _ = await startIterator.next()
 
-        await #expect(throws: PeekabooAgentRuntime.MCPError.self) { try await call.value }
+        // A deadline is reported as a typed expiry, not a generic execution failure, and it names what
+        // expired without suggesting a blind retry.
+        do {
+            _ = try await call.value
+            Issue.record("a call past its deadline must throw")
+        } catch let expired as PeekabooAgentRuntime.MCPCallDeadlineExpired {
+            let message = try #require(expired.errorDescription)
+            #expect(message.contains("deadline"))
+            #expect(message.contains("verify"))
+        } catch {
+            Issue.record("expected MCPCallDeadlineExpired, got \(error)")
+        }
 
         // Give the cancelled worker a moment to unwind; the registry must drain to zero on its own.
         var drained = false
@@ -124,6 +135,50 @@ struct MCPHTTPCallLifetimeTests {
             try await Task.sleep(for: .milliseconds(20))
         }
         #expect(drained, "a cooperative worker cancelled at the deadline must deregister")
+        await server.stopForTesting()
+    }
+
+    @Test(.timeLimit(.minutes(1)))
+    @MainActor
+    func `a tool call cancelled while running deregisters and reports cancellation, without a completed result`() async
+        throws
+    {
+        let server = try await Self.makeServer()
+        let started = AsyncStream<Void>.makeStream()
+        let sawCancel = AsyncStream<Void>.makeStream()
+
+        let call = Task {
+            try await server.runHTTPWorkerForTesting(deadline: nil) {
+                started.continuation.yield()
+                do {
+                    try await Task.sleep(for: .seconds(30))
+                } catch {
+                    sawCancel.continuation.yield()
+                    throw error
+                }
+                return Self.ok
+            }
+        }
+        var startIterator = started.stream.makeAsyncIterator()
+        _ = await startIterator.next()
+
+        // Cancelling the caller (as a client disconnect does) cancels the worker cooperatively.
+        call.cancel()
+        await #expect(throws: CancellationError.self) { try await call.value }
+
+        var cancelIterator = sawCancel.stream.makeAsyncIterator()
+        let observed: Void? = await cancelIterator.next()
+        #expect(observed != nil, "the disconnect cancellation must reach the running worker")
+
+        var drained = false
+        for _ in 0..<100 {
+            if await server.activeCallCountForTesting() == 0 {
+                drained = true
+                break
+            }
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        #expect(drained, "a cancelled call must deregister so teardown does not wait forever")
         await server.stopForTesting()
     }
 }
