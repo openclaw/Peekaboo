@@ -6,6 +6,8 @@
 - Keep `peekaboo daemon run` from crashing when `--poll-interval` or `--idle-timeout` is too large to express in nanoseconds. Thanks @SebTardif! #1222.
 - Reject `--quiet` values too large to express in nanoseconds before capture starts instead of crashing mid-capture. Thanks @SebTardif! #1221.
 - Keep agent-terminal components within their available width while preserving styled labels, setting values, and nested quote text; update TauTUI to the reviewed rendering fixes. Thanks @SebTardif! [TauTUI#30](https://github.com/steipete/TauTUI/pull/30).
+- Prevent crashes when calculating step delays for very long foreground drags and moves. Thanks @SebTardif! #1216.
+- Fresh `see` captures now accept window titles from en-GB Google Chrome with several profiles. Thanks @bojanx100! #1207, fixes #1206.
 - Test the actual custom provider connection before enabling Add Provider in Mac settings, and show connection failures.
 - Show nested controls at Essential and Moderate detail in Inspector and keep parent links intact when assigning display IDs.
 
