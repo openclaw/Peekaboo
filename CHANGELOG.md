@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Update Tachikoma to preserve multi-round tool execution, streaming cancellation and completed action results, validate provider completions, and honor realtime transcription configuration. Thanks @SebTardif (openclaw/Tachikoma#144).
+- Update Tachikoma to preserve multi-round tool execution, streaming cancellation and completed action results, reject malformed stream endings before tool dispatch, and honor realtime transcription configuration. Thanks @SebTardif (openclaw/Tachikoma#144, openclaw/Tachikoma#145).
 
 ## 4.9.11 - 2026-12-05
 
