@@ -295,12 +295,6 @@ extension PeekabooAgentService {
         }
     }
 
-    /// Parse a model string and return a mock model object for compatibility
-    func parseModelString(_ modelString: String) async throws -> Any {
-        // This is a compatibility stub - in the new API we use LanguageModel enum directly
-        modelString
-    }
-
     /// Execute task using direct streamText calls with event streaming
     func executeWithStreaming(
         context: SessionContext,

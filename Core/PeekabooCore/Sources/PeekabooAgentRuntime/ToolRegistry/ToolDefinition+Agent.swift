@@ -6,7 +6,6 @@ import Tachikoma
 extension PeekabooToolDefinition {
     /// Convert parameters to agent tool parameters
     public func toAgentToolParameters() -> Tachikoma.AgentToolParameters {
-        // Convert parameters to agent tool parameters
         var properties: [String: Tachikoma.AgentToolParameterProperty] = [:]
         var required: [String] = []
 
@@ -47,27 +46,5 @@ extension PeekabooToolDefinition {
         }
 
         return Tachikoma.AgentToolParameters(properties: properties, required: required)
-    }
-
-    /// Get formatted examples for agent tools
-    public var agentExamples: String {
-        if examples.isEmpty {
-            return ""
-        }
-
-        return "\n\nExamples:\n" + examples.map { "  \($0)" }.joined(separator: "\n")
-    }
-}
-
-/// Map CLI parameter names to their ArgumentParser property wrapper info
-public struct ParameterMapping: Sendable {
-    public let cliName: String
-    public let propertyName: String
-    public let argumentType: CLIOptions.ArgumentType
-
-    public init(cliName: String, propertyName: String, argumentType: CLIOptions.ArgumentType) {
-        self.cliName = cliName
-        self.propertyName = propertyName
-        self.argumentType = argumentType
     }
 }

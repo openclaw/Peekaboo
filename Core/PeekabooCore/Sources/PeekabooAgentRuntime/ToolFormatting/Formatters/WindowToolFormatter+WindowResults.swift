@@ -62,29 +62,26 @@ extension WindowToolFormatter {
         return parts.isEmpty ? "→ listed" : parts.joined(separator: " ")
     }
 
-    func formatMinimizeWindowResult(_ result: [String: Any]) -> String {
-        var parts: [String] = []
+    private func windowResultPrefix(_ verb: String, result: [String: Any]) -> [String] {
+        var parts = ["→ \(verb)"]
 
-        parts.append("→ Minimized")
-
-        // Window info
         if let app = ToolResultExtractor.string("app", from: result) {
             parts.append(app)
         }
 
-        if let title = ToolResultExtractor.string("windowTitle", from: result) {
-            let truncated = title.count > 40
-                ? String(title.prefix(40)) + "..."
-                : title
-            parts.append("\"\(truncated)\"")
+        if let title = self.truncatedTitle(from: result, limit: 40) {
+            parts.append("\"\(title)\"")
         }
 
-        // Animation info
+        return parts
+    }
+
+    func formatMinimizeWindowResult(_ result: [String: Any]) -> String {
+        var parts = self.windowResultPrefix("Minimized", result: result)
         if let animated = ToolResultExtractor.bool("animated", from: result), animated {
             parts.append("with animation")
         }
 
-        // Dock position
         if let dockPosition = ToolResultExtractor.string("dockPosition", from: result) {
             parts.append("to \(dockPosition) of Dock")
         }
@@ -93,23 +90,8 @@ extension WindowToolFormatter {
     }
 
     func formatMaximizeWindowResult(_ result: [String: Any]) -> String {
-        var parts: [String] = []
+        var parts = self.windowResultPrefix("Maximized", result: result)
 
-        parts.append("→ Maximized")
-
-        // Window info
-        if let app = ToolResultExtractor.string("app", from: result) {
-            parts.append(app)
-        }
-
-        if let title = ToolResultExtractor.string("windowTitle", from: result) {
-            let truncated = title.count > 40
-                ? String(title.prefix(40)) + "..."
-                : title
-            parts.append("\"\(truncated)\"")
-        }
-
-        // Size info
         if let newBounds = ToolResultExtractor.dictionary("bounds", from: result) {
             if let width = newBounds["width"] as? Int,
                let height = newBounds["height"] as? Int
@@ -118,12 +100,10 @@ extension WindowToolFormatter {
             }
         }
 
-        // Fullscreen state
         if let fullscreen = ToolResultExtractor.bool("fullscreen", from: result), fullscreen {
             parts.append("• Entered fullscreen")
         }
 
-        // Screen info
         if let screen = ToolResultExtractor.string("screen", from: result) {
             parts.append("on \(screen)")
         }
@@ -136,12 +116,10 @@ extension WindowToolFormatter {
     func formatListScreensResult(_ result: [String: Any]) -> String {
         var parts: [String] = []
 
-        // Screen count
         if let screens: [[String: Any]] = ToolResultExtractor.array("screens", from: result) {
             let count = screens.count
             parts.append("→ \(count) screen\(count == 1 ? "" : "s")")
 
-            // Main screen
             if let mainScreen = screens.first(where: {
                 ($0["isMain"] as? Bool) == true || ($0["isPrimary"] as? Bool) == true
             }) {
@@ -158,13 +136,11 @@ extension WindowToolFormatter {
                 parts.append("(\(resolution))")
             }
 
-            // External screens
             let externalCount = screens.count(where: { ($0["isBuiltin"] as? Bool) == false })
             if externalCount > 0 {
                 parts.append("• \(externalCount) external")
             }
 
-            // Total resolution
             let resolutions = screens.compactMap(self.screenDimensions)
             if screens.count > 1, resolutions.count == screens.count {
                 let totalWidth = resolutions.map(\.width).reduce(0, +)

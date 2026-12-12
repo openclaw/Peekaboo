@@ -344,7 +344,7 @@ extension TypeTool {
         mutationTracker.reportsCharactersTyped = true
         do {
             if focusResult.completed {
-                try await Task.sleep(nanoseconds: 100_000_000)
+                try await Task.sleep(for: .milliseconds(100))
             }
             if let plannedTarget {
                 let focusPinnedTarget = try focusResult.focusedElement.map {

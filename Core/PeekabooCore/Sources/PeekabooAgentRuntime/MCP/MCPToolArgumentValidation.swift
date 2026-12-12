@@ -1,6 +1,18 @@
 import Foundation
 import MCP
+import PeekabooAutomationKit
+import PeekabooFoundation
 import TachikomaMCP
+
+struct ToolValidationError<Tool>: Error {
+    let message: String
+    let refusalReason: DesktopActionOutcome.RefusalReason
+
+    init(_ message: String, refusalReason: DesktopActionOutcome.RefusalReason = .invalidRequest) {
+        self.message = message
+        self.refusalReason = refusalReason
+    }
+}
 
 struct MCPToolArgumentValueError: LocalizedError, Sendable, Equatable {
     enum Expectation: String, Sendable {
@@ -28,16 +40,35 @@ struct MCPToolArgumentSchemaError: LocalizedError, Sendable, Equatable {
     }
 }
 
-/// Side-effect-free semantic validation that must complete before execution authority is evaluated.
-///
-/// JSON Schema catches wire shapes, while individual tools own cross-field and domain-specific rules. Keeping this
-/// hook in the shared argument validator ensures malformed input is reported as an invalid request instead of being
-/// masked by a stricter execution-policy refusal.
+/// Validate without side effects before execution policy can mask an invalid request.
 protocol MCPToolArgumentSemanticValidating {
     func validateArgumentSemantics(_ arguments: ToolArguments) throws
 }
 
 extension ToolArguments {
+    func observationFreshness() throws -> Bool {
+        guard let value = self.getValue(for: "fresh") else { return false }
+        guard case let .bool(fresh) = value else {
+            throw PeekabooError.invalidInput("fresh must be a boolean")
+        }
+        return fresh
+    }
+
+    func observationTraversalBudget() throws -> AXTraversalBudget {
+        try AXTraversalBudget.resolved(
+            maxDepth: self.positiveInt("max_depth"),
+            maxElementCount: self.positiveInt("max_elements"),
+            maxChildrenPerNode: self.positiveInt("max_children"))
+    }
+
+    private func positiveInt(_ key: String) throws -> Int? {
+        guard let value = try self.validatedInt(key) else { return nil }
+        guard value > 0 else {
+            throw PeekabooError.invalidInput("\(key) must be a positive integer")
+        }
+        return value
+    }
+
     func validatedInt(_ key: String) throws -> Int? {
         guard self.getValue(for: key) != nil else { return nil }
         guard let value = self.getInt(key) else {

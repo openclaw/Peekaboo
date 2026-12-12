@@ -40,18 +40,7 @@ struct TypePixelFocusTarget {
     let exactWindow: UIAutomationTarget.ExactWindow
 }
 
-struct TypeToolValidationError: Error {
-    let message: String
-    let refusalReason: DesktopActionOutcome.RefusalReason
-
-    init(
-        _ message: String,
-        refusalReason: DesktopActionOutcome.RefusalReason = .invalidRequest)
-    {
-        self.message = message
-        self.refusalReason = refusalReason
-    }
-}
+typealias TypeToolValidationError = ToolValidationError<TypeTool>
 
 struct TargetElementContext {
     let snapshot: UISnapshot

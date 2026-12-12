@@ -19,7 +19,6 @@ public struct CaptureTool: MCPTool {
     }
 
     public var inputSchema: Value {
-        // Source selection + options split by source
         SchemaBuilder.object(
             properties: [
                 "source": SchemaBuilder.string(
@@ -237,7 +236,7 @@ public struct CaptureTool: MCPTool {
         } catch let failure as DesktopActionFailure {
             throw failure.attributed(to: identity.actionTargetReceipt)
         }
-        try await Task.sleep(nanoseconds: 50_000_000)
+        try await Task.sleep(for: .milliseconds(50))
     }
 
     private static func exactTargetIdentity(for scope: CaptureScope) throws -> DesktopTargetIdentity? {
