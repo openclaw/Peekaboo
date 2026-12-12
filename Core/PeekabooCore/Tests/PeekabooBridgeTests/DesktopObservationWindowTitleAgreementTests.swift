@@ -164,11 +164,8 @@ struct DesktopObservationWindowTitleAgreementTests {
 
     // MARK: - British English profile decoration
 
-    /// Profile names as `ChromeProfileMenuNames` reports them for a Chrome with two profiles.
     private static let chromeProfiles: @Sendable () -> Set<String> = { ["Work", "Personal"] }
 
-    /// British English Chrome (multiple profiles) exposes "{page} – {profile}" (U+2013) through
-    /// Accessibility while CoreGraphics keeps "{page}".
     @Test
     func `en-GB chrome profile title matches the bare document title`() {
         #expect(PeekabooBridgeDesktopObservationBinding.windowTitlesAgree(
@@ -197,8 +194,6 @@ struct DesktopObservationWindowTitleAgreementTests {
             chromeProfileNames: Self.chromeProfiles))
     }
 
-    /// An en dash also separates page and site names. Without a matching profile it is page text,
-    /// so an undecorated "{page} – {site}" title must not agree with "{page}".
     @Test
     func `an undecorated en dash title is not read as a profile decoration`() {
         #expect(!PeekabooBridgeDesktopObservationBinding.windowTitlesAgree(
@@ -217,7 +212,6 @@ struct DesktopObservationWindowTitleAgreementTests {
             applicationName: "Google Chrome"))
     }
 
-    /// With fewer than two profiles Chromium adds no decoration and no names are reported.
     @Test
     func `en-GB chrome profile decoration needs known profile names`() {
         #expect(!PeekabooBridgeDesktopObservationBinding.windowTitlesAgree(
@@ -229,6 +223,15 @@ struct DesktopObservationWindowTitleAgreementTests {
             "Peekaboo title test",
             applicationName: "Google Chrome",
             chromeProfileNames: { [] }))
+    }
+
+    @Test(arguments: ["work", " Work", "Work ", "Work 2"])
+    func `en-GB chrome requires an exact profile name`(_ name: String) {
+        #expect(!PeekabooBridgeDesktopObservationBinding.windowTitlesAgree(
+            "Doc \u{2013} \(name)",
+            "Doc",
+            applicationName: "Google Chrome",
+            chromeProfileNames: Self.chromeProfiles))
     }
 
     @Test
@@ -292,9 +295,8 @@ struct DesktopObservationWindowTitleAgreementTests {
             chromeProfileNames: Self.chromeProfiles))
     }
 
-    /// Chrome's profile names are read only when a title could carry the en dash decoration.
     @Test
-    func `profile names are not requested without an en dash`() {
+    func `profile names are requested only for unresolved en dash titles`() {
         var requests = 0
         let names = { () -> Set<String> in
             requests += 1
@@ -303,6 +305,11 @@ struct DesktopObservationWindowTitleAgreementTests {
         #expect(PeekabooBridgeDesktopObservationBinding.windowTitlesAgree(
             "Doc - Google Chrome",
             "Doc",
+            applicationName: "Google Chrome",
+            chromeProfileNames: names))
+        #expect(PeekabooBridgeDesktopObservationBinding.windowTitlesAgree(
+            "Automations \u{2013} Guesty - Google Chrome",
+            "Automations \u{2013} Guesty",
             applicationName: "Google Chrome",
             chromeProfileNames: names))
         #expect(!PeekabooBridgeDesktopObservationBinding.windowTitlesAgree(
@@ -333,28 +340,30 @@ struct DesktopObservationWindowTitleAgreementTests {
             applicationName: "Google Chrome"))
     }
 
-    /// " - Google Chrome" inside the page is document text. Stripping it before the profile
-    /// grammar would turn the CoreGraphics title into "Download" and reject the real pair.
-    @Test
-    func `localized chrome profile decoration preserves a document ending in the application name`() {
-        let decorated = "Download - Google Chrome - Chrome - Work"
+    @Test(arguments: [" - Chrome - Work", " \u{2013} Work"])
+    func `localized chrome profile decoration preserves a document ending in the application name`(_ suffix: String) {
         let document = "Download - Google Chrome"
+        let decorated = document + suffix
         #expect(PeekabooBridgeDesktopObservationBinding.windowTitlesAgree(
             decorated,
             document,
-            applicationName: "Google Chrome"))
+            applicationName: "Google Chrome",
+            chromeProfileNames: Self.chromeProfiles))
         #expect(PeekabooBridgeDesktopObservationBinding.windowTitlesAgree(
             document,
             decorated,
-            applicationName: "Google Chrome"))
+            applicationName: "Google Chrome",
+            chromeProfileNames: Self.chromeProfiles))
         #expect(!PeekabooBridgeDesktopObservationBinding.windowTitlesAgree(
             decorated,
             "Download",
-            applicationName: "Google Chrome"))
+            applicationName: "Google Chrome",
+            chromeProfileNames: Self.chromeProfiles))
         #expect(!PeekabooBridgeDesktopObservationBinding.windowTitlesAgree(
             decorated,
             "Upload - Google Chrome",
-            applicationName: "Google Chrome"))
+            applicationName: "Google Chrome",
+            chromeProfileNames: Self.chromeProfiles))
     }
 
     /// A profile whose name is the application name must stay part of the decoration.

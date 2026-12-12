@@ -1,30 +1,38 @@
 import Testing
-@testable import PeekabooBridge
+@testable import PeekabooAutomationKit
 
 struct ChromeProfileMenuNamesTests {
-    private typealias Item = ChromeProfileMenuNames.MenuItem
-    private static let profileID = ChromeProfileMenuNames.switchProfileIdentifier
+    private struct Item {
+        let identifier: String?
+        var title: String?
+    }
 
-    /// A reader over fixed menus that records every request it serves.
+    private static let profileID = "switchToProfileFromMenu:"
+
     private final class FakeMenus {
         let menus: [[Item]]
         var requests: [(menu: Int, limit: Int?)] = []
-        init(_ menus: [[Item]]) { self.menus = menus }
+        init(_ menus: [[Item]]) {
+            self.menus = menus
+        }
 
-        var reader: ChromeProfileMenuNames.MenuReader {
-            ChromeProfileMenuNames.MenuReader(
-                menuCount: { self.menus.count },
+        func names() -> Set<String> {
+            ChromeProfileMenuNames.names(
+                in: self.menus.indices,
                 items: { index, limit in
                     self.requests.append((index, limit))
                     let items = self.menus[index]
                     return limit.map { Array(items.prefix($0)) } ?? items
-                })
+                },
+                identifier: \.identifier,
+                title: \.title)
         }
     }
 
-    private static func profile(_ title: String) -> Item { Item(identifier: Self.profileID, title: title) }
+    private static func profile(_ title: String) -> Item {
+        Item(identifier: self.profileID, title: title)
+    }
 
-    /// Chrome 158 (en-GB, macOS 27.2) lists its profiles this way, followed by Edit and Add items.
     private static let profilesMenu: [Item] = [
         Self.profile("Bojan"),
         Self.profile("Ines (Ines Valmont)"),
@@ -39,29 +47,25 @@ struct ChromeProfileMenuNamesTests {
     @Test
     func `every profile item title is reported and other items are ignored`() {
         let menus = FakeMenus([Self.historyMenu, Self.profilesMenu])
-        #expect(ChromeProfileMenuNames.names(reader: menus.reader) == [
+        #expect(menus.names() == [
             "Bojan", "Ines (Ines Valmont)", "Work \u{2013} Client",
         ])
     }
 
-    /// Large menus are probed only by their leading items; only the Profiles menu is read in full.
     @Test
     func `only the profiles menu is read in full`() {
         let menus = FakeMenus([Self.historyMenu, Self.historyMenu, Self.profilesMenu])
-        _ = ChromeProfileMenuNames.names(reader: menus.reader)
-        let probe = ChromeProfileMenuNames.leadingItemProbeCount
+        _ = menus.names()
         #expect(menus.requests.map(\.menu) == [0, 1, 2, 2])
-        #expect(menus.requests.map(\.limit) == [probe, probe, probe, nil])
+        #expect(menus.requests.map(\.limit) == [4, 4, 4, nil])
     }
 
-    /// Chromium adds no profile decoration with a single profile.
     @Test
     func `a single profile reports no names`() {
         let menus = FakeMenus([[Self.profile("Bojan"), Item(identifier: "newProfile:", title: "Add Profile…")]])
-        #expect(ChromeProfileMenuNames.names(reader: menus.reader).isEmpty)
+        #expect(menus.names().isEmpty)
     }
 
-    /// The identifier, not the localized text, marks a profile item.
     @Test
     func `items without the switch identifier are not profiles`() {
         let menus = FakeMenus([[
@@ -69,20 +73,19 @@ struct ChromeProfileMenuNamesTests {
             Item(identifier: nil, title: "Work"),
             Item(identifier: "newProfile:", title: "Add Profile…"),
         ]])
-        #expect(ChromeProfileMenuNames.names(reader: menus.reader).isEmpty)
+        #expect(menus.names().isEmpty)
     }
 
-    /// Two profiles with blank titles still mean a decorated title, but give nothing to match.
     @Test
     func `blank titles are skipped`() {
         let menus = FakeMenus([[Self.profile("  "), Self.profile("Personal"), Item(identifier: Self.profileID)]])
-        #expect(ChromeProfileMenuNames.names(reader: menus.reader) == ["Personal"])
+        #expect(menus.names() == ["Personal"])
     }
 
     @Test
     func `no menus or no profiles menu report no names`() {
-        #expect(ChromeProfileMenuNames.names(reader: FakeMenus([]).reader).isEmpty)
-        #expect(ChromeProfileMenuNames.names(reader: FakeMenus([Self.historyMenu]).reader).isEmpty)
+        #expect(FakeMenus([]).names().isEmpty)
+        #expect(FakeMenus([Self.historyMenu]).names().isEmpty)
     }
 
     @Test
