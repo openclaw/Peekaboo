@@ -171,15 +171,70 @@ struct MCPOrdinarySnapshotMutationTests {
     }
 
     @Test
-    func `modifier click retains exactly one host owned lease`() async throws {
+    func `opted in unverified click consumes authority and blocks replay`() async throws {
         let fixture = try await MCPSnapshotMutationTestFixture.make()
+        fixture.automation.uiAutomationOutcomeScript.setDefaultOutcome(.dispatchedUnverified(
+            delivery: .init(mechanism: .windowTargetedEvents, mode: .background),
+            evidence: .deliveryAccepted))
 
-        let response = try await ClickTool(context: fixture.context).execute(arguments: ToolArguments(raw: [
+        let response = try await fixture.context.catalogClickTool().execute(
+            arguments: Self.optedInClickArguments(fixture))
+
+        #expect(!response.isError)
+        #expect(response.meta?.objectValue?["state"] == .string("dispatched_unverified"))
+        #expect(fixture.automation.mutationCalls == 1)
+        #expect(fixture.snapshots.finishCalls.count == 1)
+        #expect(fixture.snapshots.finishCalls.first?.requiresFreshObservation == true)
+        let retry = try await fixture.context.catalogClickTool().execute(
+            arguments: Self.optedInClickArguments(fixture))
+        try MCPToolTestHelpers.expectCanonicalRefusalMetadata(reason: .targetUnavailable, in: retry)
+        #expect(fixture.automation.mutationCalls == 1)
+        #expect(fixture.automation.uiAutomationOutcomeScript.totalCallCount == 1)
+        #expect(fixture.snapshots.finishCalls.count == 1)
+        try await Self.expectHistoricalReads(fixture)
+    }
+
+    @Test(arguments: [false, true])
+    func `opted in click retains pending authority after unknown completion`(cancellation: Bool) async throws {
+        let fixture = try await MCPSnapshotMutationTestFixture.make()
+        fixture.automation.mutationError = cancellation
+            ? CancellationError()
+            : PeekabooError.snapshotStale("Synthetic completion unknown after leaf entry")
+
+        do {
+            let response = try await fixture.context.catalogClickTool().execute(
+                arguments: Self.optedInClickArguments(fixture))
+            #expect(!cancellation)
+            #expect(response.isError)
+        } catch {
+            #expect(cancellation && error is CancellationError)
+        }
+
+        #expect(fixture.automation.mutationCalls == 1)
+        #expect(fixture.snapshots.finishCalls.isEmpty)
+        let retry = try await fixture.context.catalogClickTool().execute(
+            arguments: Self.optedInClickArguments(fixture))
+        try MCPToolTestHelpers.expectCanonicalRefusalMetadata(reason: .targetUnavailable, in: retry)
+        #expect(fixture.automation.mutationCalls == 1)
+    }
+
+    @Test(arguments: [nil, false, true] as [Bool?])
+    func `modifier click retains exactly one host owned lease`(acceptDispatched: Bool?) async throws {
+        let fixture = try await MCPSnapshotMutationTestFixture.make()
+        // nil is the strict tool. The opt-in offered to MCP callers has no say over a modifier click.
+        let offered = try fixture.context.catalogClickTool()
+        let tool: any MCPTool = acceptDispatched == nil ? ClickTool(context: fixture.context) : offered
+        var arguments: [String: Any] = [
             "snapshot": fixture.snapshotID,
             "coords": "150,100",
             "modifiers": ["shift"],
             "foreground": true,
-        ]))
+        ]
+        if let acceptDispatched {
+            arguments["accept_dispatched"] = acceptDispatched
+        }
+
+        let response = try await tool.execute(arguments: ToolArguments(raw: arguments))
 
         #expect(!response.isError)
         #expect(response.meta?.objectValue?["state"] == .string("dispatched_unverified"))
@@ -283,6 +338,10 @@ struct MCPOrdinarySnapshotMutationTests {
     private static func expectHistoricalReads(_ fixture: MCPSnapshotMutationTestFixture) async throws {
         #expect(try await fixture.snapshots.getDetectionResult(snapshotId: fixture.snapshotID) != nil)
         #expect(await fixture.context.uiSnapshots.getSnapshot(id: fixture.snapshotID) != nil)
+    }
+
+    private static func optedInClickArguments(_ fixture: MCPSnapshotMutationTestFixture) -> ToolArguments {
+        ToolArguments(raw: ["snapshot": fixture.snapshotID, "on": "T1", "wait_for": 0, "accept_dispatched": true])
     }
 
     private static func foregroundScrollArguments(_ fixture: MCPSnapshotMutationTestFixture) -> ToolArguments {

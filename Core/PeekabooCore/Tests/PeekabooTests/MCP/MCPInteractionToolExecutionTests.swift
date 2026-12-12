@@ -1378,7 +1378,7 @@ extension MCPToolExecutionTests {
         return snapshot
     }
 
-    private func makeExactCoordinateSnapshot(in snapshots: InMemorySnapshotManager) async throws
+    func makeExactCoordinateSnapshot(in snapshots: InMemorySnapshotManager) async throws
         -> (UISnapshot, ServiceWindowInfo)
     {
         let snapshotId = try await snapshots.createSnapshot()
@@ -1469,7 +1469,7 @@ extension MCPToolExecutionTests {
 }
 
 @MainActor
-private final class OutcomeMockAutomationService: MockAutomationService,
+final class OutcomeMockAutomationService: MockAutomationService,
 ScriptedUIAutomationActionOutcomeProviding {
     let uiAutomationOutcomeScript: UIAutomationOutcomeScript
 

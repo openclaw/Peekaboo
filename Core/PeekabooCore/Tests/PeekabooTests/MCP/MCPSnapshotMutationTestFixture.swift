@@ -12,9 +12,23 @@ struct MCPSnapshotMutationTestFixture {
     let storage: InMemorySnapshotManager
     let snapshots: SnapshotMutationRecordingManager
     let automation: MCPSnapshotLeaseAutomationService
+    let applications: ScriptedApplicationInventoryService
     let windows: MCPSnapshotLeaseWindowService
     let coordinator: MCPSnapshotLeaseMutationCoordinator
     let context: MCPToolContext
+    let linked: LinkedSnapshotTargetFixture
+
+    /// Application and window inventory reads, which background target authorization performs.
+    var targetInventoryReads: Int {
+        self.applications.applicationMutationInventoryCallCount + self.applications.listApplicationsCallCount +
+            self.applications.findApplicationRequests.count + self.applications.listWindowsRequests.count +
+            self.windows.windowMutationInventoryRequests.count + self.windows.listWindowRequests.count
+    }
+
+    /// Mirrors the fixture observation into a tool snapshot owner, such as the one a wire server isolates.
+    func publishUISnapshot(into store: MCPToolUISnapshotStore) async {
+        await Self.publish(self.linked, into: store)
+    }
 
     static func make() async throws -> Self {
         let focused = FocusedElementIdentity(
@@ -35,7 +49,41 @@ struct MCPSnapshotMutationTestFixture {
         let storage = try await InMemorySnapshotManager.containing(linked.detectionResult)
         let snapshots = SnapshotMutationRecordingManager(wrapping: storage)
         let uiSnapshots = MCPToolUISnapshotStore(owner: MCPToolSnapshotOwner())
-        let mirror = await uiSnapshots.createSnapshot(id: linked.snapshotID)
+        await self.publish(linked, into: uiSnapshots)
+        let graph = try LinkedApplicationInventoryGraph(nodes: [
+            .init(application: linked.desktopTarget.application, windows: [linked.desktopTarget.window]),
+        ])
+        let automation = try MCPSnapshotLeaseAutomationService(
+            focused: focused,
+            targetIdentity: linked.targetIdentity,
+            snapshots: snapshots)
+        let applications = ScriptedApplicationInventoryService(graph: graph)
+        let windows = MCPSnapshotLeaseWindowService(graph: graph, window: linked.desktopTarget.window)
+        let coordinator = MCPSnapshotLeaseMutationCoordinator()
+        let context = await MCPToolTestHelpers.makeContext(
+            automation: automation,
+            applications: applications,
+            windows: windows,
+            snapshots: snapshots,
+            snapshotMutationCoordinator: coordinator,
+            snapshotOwner: uiSnapshots.owner)
+        return Self(
+            snapshotID: linked.snapshotID,
+            storage: storage,
+            snapshots: snapshots,
+            automation: automation,
+            applications: applications,
+            windows: windows,
+            coordinator: coordinator,
+            context: context,
+            linked: linked)
+    }
+
+    private static func publish(_ linked: LinkedSnapshotTargetFixture, into store: MCPToolUISnapshotStore) async {
+        guard let focused = linked.desktopTarget.windowContext.focusedElement else {
+            preconditionFailure("The snapshot mutation fixture always records a focused element")
+        }
+        let mirror = await store.createSnapshot(id: linked.snapshotID)
         await mirror.setScreenshot(
             path: linked.detectionResult.screenshotPath,
             metadata: CaptureMetadata(
@@ -52,30 +100,6 @@ struct MCPSnapshotMutationTestFixture {
             roleDescription: "text field",
             identifier: focused.identifier,
             frame: focused.frame)])
-        let graph = try LinkedApplicationInventoryGraph(nodes: [
-            .init(application: linked.desktopTarget.application, windows: [linked.desktopTarget.window]),
-        ])
-        let automation = try MCPSnapshotLeaseAutomationService(
-            focused: focused,
-            targetIdentity: linked.targetIdentity,
-            snapshots: snapshots)
-        let windows = MCPSnapshotLeaseWindowService(graph: graph, window: linked.desktopTarget.window)
-        let coordinator = MCPSnapshotLeaseMutationCoordinator()
-        let context = await MCPToolTestHelpers.makeContext(
-            automation: automation,
-            applications: ScriptedApplicationInventoryService(graph: graph),
-            windows: windows,
-            snapshots: snapshots,
-            snapshotMutationCoordinator: coordinator,
-            snapshotOwner: uiSnapshots.owner)
-        return Self(
-            snapshotID: linked.snapshotID,
-            storage: storage,
-            snapshots: snapshots,
-            automation: automation,
-            windows: windows,
-            coordinator: coordinator,
-            context: context)
     }
 }
 

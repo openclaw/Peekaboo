@@ -1,6 +1,7 @@
 import Foundation
 import MCP
 import PeekabooAutomationKit
+import PeekabooAutomationKitTestSupport
 import PeekabooFoundation
 import TachikomaMCP
 import Testing
@@ -409,6 +410,14 @@ struct PeekabooMCPServerTests {
                 }
                 #expect(targetSchema["minLength"] == .int(1))
             }
+            guard case let .object(acceptanceSchema)? = properties["accept_dispatched"] else {
+                Issue.record("click dispatch acceptance property is missing")
+                await session.stop()
+                return
+            }
+            #expect(acceptanceSchema["type"] == .string("boolean"))
+            #expect(acceptanceSchema["default"] == .bool(false))
+            #expect(schema["required"]?.arrayValue?.contains(.string("accept_dispatched")) != true)
             #expect(click.description?.contains("pid alone is never a safe coordinate target") == true)
         } catch {
             await session.stop()
@@ -980,6 +989,238 @@ struct PeekabooMCPServerTests {
             }
             #expect(message == Self.missingFactoryMessage)
         }
+    }
+}
+
+extension PeekabooMCPServerTests {
+    @Test(arguments: [nil, false, true] as [Bool?])
+    @MainActor
+    func `click wire returns unverified dispatch as success only on explicit opt in`(acceptance: Bool?) async throws {
+        try await Self.withUnverifiedClickWire { fixture, session in
+            var extra: [String: Value] = [:]
+            extra["accept_dispatched"] = acceptance.map(Value.bool)
+
+            let result = try await Self.callClick(session, snapshotID: fixture.snapshotID, extra: extra)
+
+            #expect((result.isError == true) == (acceptance != true))
+            var metadata = try Self.wireMetadata(result)
+            let identity = try #require(metadata.removeValue(forKey: "target_identity")?.objectValue)
+            #expect(identity["window_id"] == .int(42))
+            #expect(metadata == [
+                "state": "dispatched_unverified",
+                "effect": "unverifiable",
+                "route": "local",
+                "delivery_mechanism": "window_targeted_events",
+                "delivery_mode": "background",
+                "evidence": "delivery_accepted",
+                "dispatch_state": "dispatched",
+                "dispatched_unit_count": 1,
+                "retry_safety": "unsafe",
+                "escalation": "observe_before_retry",
+                "mutation_dispatched": true,
+                "retry_safe": false,
+                "requires_fresh_observation": true,
+                "target_receipt": [
+                    "pid": 333,
+                    "process_start_identity": 33,
+                    "process_start_identity_decimal": "33",
+                    "window_id": 42,
+                ],
+            ])
+            if acceptance == true {
+                #expect(Self.wireText(result).contains(
+                    "Click dispatched but not verified; observe the target before retrying"))
+            }
+
+            // Success must never read as permission to replay the consumed snapshot.
+            let replay = try await Self.callClick(
+                session,
+                snapshotID: fixture.snapshotID,
+                extra: ["accept_dispatched": true])
+            #expect(replay.isError == true)
+            let refusal = try Self.wireMetadata(replay)
+            #expect(refusal["state"] == "refused")
+            #expect(refusal["refusal_reason"] == "target_unavailable")
+            #expect(refusal["mutation_dispatched"] == false)
+            #expect(fixture.automation.mutationCalls == 1)
+            #expect(fixture.automation.uiAutomationOutcomeScript.totalCallCount == 1)
+            #expect(fixture.snapshots.finishCalls.count == 1)
+            #expect(fixture.snapshots.finishCalls.first?.requiresFreshObservation == true)
+        }
+    }
+
+    @Test(arguments: [Value.string("true"), .string("false"), .int(1), .int(0), .null])
+    @MainActor
+    func `click wire refuses a non boolean accept dispatched before dispatch`(value: Value) async throws {
+        try await Self.withUnverifiedClickWire { fixture, session in
+            let result = try await Self.callClick(
+                session,
+                snapshotID: fixture.snapshotID,
+                extra: ["accept_dispatched": value])
+
+            #expect(result.isError == true)
+            #expect(Self.wireText(result).contains("accept_dispatched must be a boolean"))
+            let metadata = try Self.wireMetadata(result)
+            #expect(metadata["state"] == "refused")
+            #expect(metadata["refusal_reason"] == "invalid_request")
+            #expect(metadata["mutation_dispatched"] == false)
+            #expect(fixture.automation.mutationCalls == 0)
+            #expect(fixture.snapshots.beginCalls.isEmpty)
+            #expect(fixture.coordinator.prepareCount == 0)
+            #expect(fixture.coordinator.cancelCount == 0)
+            #expect(fixture.coordinator.completeCount == 0)
+        }
+    }
+
+    @Test(arguments: ClickSnapshotState.allCases)
+    @MainActor
+    func `click wire refuses a malformed accept dispatched before target authorization`(
+        state: ClickSnapshotState) async throws
+    {
+        let fixture = try await MCPSnapshotMutationTestFixture.make()
+        let session = try await MCPWireSession.connect(context: fixture.context)
+        do {
+            if state != .absentFromSession {
+                let owner = await session.server.snapshotOwnerForTesting()
+                await fixture.publishUISnapshot(into: MCPToolUISnapshotStore(owner: owner))
+            }
+            let snapshotID = state == .unknown ? SnapshotReference.generate().rawValue : fixture.snapshotID
+            let reads = fixture.targetInventoryReads
+
+            let result = try await Self.callClick(
+                session,
+                snapshotID: snapshotID,
+                extra: ["accept_dispatched": "true"])
+
+            #expect(result.isError == true)
+            let metadata = try Self.wireMetadata(result)
+            #expect(metadata["state"] == "refused")
+            #expect(metadata["refusal_reason"] == "invalid_request")
+            #expect(metadata["mutation_dispatched"] == false)
+            #expect(fixture.targetInventoryReads == reads)
+            #expect(fixture.coordinator.prepareCount == 0)
+            #expect(fixture.coordinator.cancelCount == 0)
+            #expect(fixture.coordinator.completeCount == 0)
+            #expect(fixture.snapshots.beginCalls.isEmpty)
+            #expect(fixture.automation.mutationCalls == 0)
+            #expect(fixture.automation.uiAutomationOutcomeScript.totalCallCount == 0)
+
+            if state == .current {
+                // Control: the same probes do observe a well-formed request for this snapshot.
+                let wellFormed = try await Self.callClick(
+                    session,
+                    snapshotID: snapshotID,
+                    extra: ["accept_dispatched": true])
+                #expect(wellFormed.isError != true)
+                #expect(fixture.targetInventoryReads > reads)
+                #expect(fixture.coordinator.prepareCount == 1)
+                #expect(fixture.automation.mutationCalls == 1)
+            }
+        } catch {
+            await session.stop()
+            throw error
+        }
+        await session.stop()
+    }
+
+    /// How the requested snapshot relates to the serving session.
+    enum ClickSnapshotState: String, CaseIterable, Sendable {
+        case current, absentFromSession, unknown
+    }
+
+    @Test
+    @MainActor
+    func `click wire opt in grants no foreground or stale snapshot authority`() async throws {
+        try await Self.withUnverifiedClickWire { fixture, session in
+            let foreground = try await Self.callClick(
+                session,
+                snapshotID: fixture.snapshotID,
+                extra: ["accept_dispatched": true, "foreground": true])
+            #expect(foreground.isError == true)
+            #expect(Self.wireText(foreground).contains("Execution policy refused"))
+
+            let unknownSnapshot = try await Self.callClick(
+                session,
+                snapshotID: SnapshotReference.generate().rawValue,
+                extra: ["accept_dispatched": true])
+            #expect(unknownSnapshot.isError == true)
+            #expect(try Self.wireMetadata(unknownSnapshot)["mutation_dispatched"] == false)
+
+            #expect(fixture.automation.mutationCalls == 0)
+            #expect(fixture.automation.uiAutomationOutcomeScript.totalCallCount == 0)
+            #expect(fixture.snapshots.beginCalls.isEmpty)
+        }
+    }
+
+    @Test
+    @MainActor
+    func `click wire opt in cannot launder foreground delivery under background policy`() async throws {
+        try await Self.withUnverifiedClickWire { fixture, session in
+            fixture.automation.uiAutomationOutcomeScript.setDefaultOutcome(.dispatchedUnverified(
+                delivery: .init(mechanism: .globalEvents, mode: .foreground),
+                evidence: .deliveryAccepted,
+                unitCount: .one))
+
+            let result = try await Self.callClick(
+                session,
+                snapshotID: fixture.snapshotID,
+                extra: ["accept_dispatched": true])
+
+            #expect(result.isError == true)
+            #expect(Self.wireText(result).contains("violated background-only authority"))
+            let metadata = try Self.wireMetadata(result)
+            #expect(metadata["state"] == "dispatched_unverified")
+            #expect(metadata["delivery_mode"] == "foreground")
+            #expect(metadata["retry_safe"] == false)
+            #expect(fixture.automation.mutationCalls == 1)
+        }
+    }
+
+    /// Serves one background exact-window snapshot whose click provider reports accepted but unverified delivery.
+    @MainActor
+    private static func withUnverifiedClickWire(
+        _ body: (MCPSnapshotMutationTestFixture, MCPWireSession) async throws -> Void) async throws
+    {
+        let fixture = try await MCPSnapshotMutationTestFixture.make()
+        fixture.automation.uiAutomationOutcomeScript.setDefaultOutcome(.dispatchedUnverified(
+            delivery: .init(mechanism: .windowTargetedEvents, mode: .background),
+            evidence: .deliveryAccepted,
+            unitCount: .one))
+        let session = try await MCPWireSession.connect(context: fixture.context)
+        do {
+            // The server isolates its snapshot owner, so publish the observation into that owner.
+            let owner = await session.server.snapshotOwnerForTesting()
+            await fixture.publishUISnapshot(into: MCPToolUISnapshotStore(owner: owner))
+            try await body(fixture, session)
+        } catch {
+            await session.stop()
+            throw error
+        }
+        await session.stop()
+    }
+
+    private static func callClick(
+        _ session: MCPWireSession,
+        snapshotID: String,
+        extra: [String: Value]) async throws -> CallTool.Result
+    {
+        let arguments: [String: Value] = ["on": "T1", "snapshot": .string(snapshotID), "wait_for": 0]
+        return try await session.callRaw(params: .object([
+            "name": "click",
+            "arguments": .object(arguments.merging(extra) { _, new in new }),
+        ]))
+    }
+
+    private static func wireMetadata(_ result: CallTool.Result) throws -> [String: Value] {
+        let encoded = try JSONDecoder().decode(Value.self, from: JSONEncoder().encode(result))
+        return try #require(encoded.objectValue?["_meta"]?.objectValue)
+    }
+
+    private static func wireText(_ result: CallTool.Result) -> String {
+        result.content.compactMap { content in
+            guard case let .text(text, _, _) = content else { return nil }
+            return text
+        }.joined(separator: "\n")
     }
 }
 
