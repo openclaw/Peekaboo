@@ -7,6 +7,7 @@
 - Reject `--quiet` values too large to express in nanoseconds before capture starts instead of crashing mid-capture. Thanks @SebTardif! #1221.
 - Keep agent-terminal components within their available width while preserving styled labels, setting values, and nested quote text; update TauTUI to the reviewed rendering fixes. Thanks @SebTardif! [TauTUI#30](https://github.com/steipete/TauTUI/pull/30).
 - Prevent crashes when calculating step delays for very long foreground drags and moves. Thanks @SebTardif! #1216.
+- Fresh `see` captures now accept window titles from en-GB Google Chrome with several profiles. Thanks @bojanx100! #1207, fixes #1206.
 
 ## 4.9.11 - 2026-12-05
 

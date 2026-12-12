@@ -305,7 +305,7 @@ enum MenuExtraAXReader {
         }
     }
 
-    private static func copyAttribute(_ element: AXUIElement, _ name: String) -> (CFTypeRef?, AXError) {
+    static func copyAttribute(_ element: AXUIElement, _ name: String) -> (CFTypeRef?, AXError) {
         var value: CFTypeRef?
         let error = AXUIElementCopyAttributeValue(element, name as CFString, &value)
         return (value, error)
