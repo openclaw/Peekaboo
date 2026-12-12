@@ -99,7 +99,8 @@ public struct MCPHTTPConfiguration: Sendable, Equatable {
     /// True when a `Host` value may reach this endpoint. Port is ignored.
     func acceptsHostHeader(_ hostHeader: String) -> Bool {
         let authority = Self.normalizedHostAuthority(hostHeader)
-        guard let hostOnly = Self.hostOnly(authority), !hostOnly.isEmpty else { return false }
+        guard let parsed = Self.parseAuthority(authority), !parsed.host.isEmpty else { return false }
+        let hostOnly = parsed.host
         if self.isLoopback {
             return Self.loopbackAnyPortHosts.contains(hostOnly) || hostOnly == self.host.lowercased()
         }
@@ -108,10 +109,19 @@ public struct MCPHTTPConfiguration: Sendable, Equatable {
             // host on its own must be, so an operator can allow a name without predicting the port.
             return self.allowedHostAuthorities.contains(authority) || self.allowedHostAuthorities.contains(hostOnly)
         }
-        return hostOnly == self.host.lowercased()
+        return Self.comparableHost(hostOnly) == Self.comparableHost(self.host)
     }
 
     // MARK: - Parsing helpers
+
+    /// Comparable form of a single host: lowercase with IPv6 brackets removed. A conforming `Host`
+    /// serializes an IPv6 literal as `[::1]`, while `--host` takes it bare (`::1`), so a pinned IPv6
+    /// bind must compare the two representations as equal. Brackets are dropped only when they wrap a
+    /// valid IPv6 literal, so a foreign bracketed name can never match a pinned one.
+    static func comparableHost(_ value: String) -> String {
+        let host = value.trimmingCharacters(in: .whitespaces).lowercased()
+        return Self.bareIPv6(host) ?? host
+    }
 
     static func normalizedHostAuthority(_ raw: String) -> String {
         var value = raw.trimmingCharacters(in: .whitespaces).lowercased()
@@ -119,23 +129,47 @@ public struct MCPHTTPConfiguration: Sendable, Equatable {
         return value
     }
 
-    /// Strips a `:port` suffix, keeping IPv6 brackets. Returns `nil` for malformed ports.
-    static func hostOnly(_ authority: String) -> String? {
+    /// Splits a `Host` authority into its host (IPv6 still bracketed) and optional port. Returns `nil`
+    /// when brackets do not wrap a valid IPv6 literal, when a port suffix is malformed, or when a bare
+    /// IPv6 literal is ambiguous with a `:port` suffix.
+    static func parseAuthority(_ authority: String) -> (host: String, port: String?)? {
         if authority.hasPrefix("[") {
             guard let closing = authority.firstIndex(of: "]") else { return nil }
-            return String(authority[authority.startIndex...closing])
+            let host = String(authority[authority.startIndex...closing])
+            // Brackets are meaningful only around a validated IPv6 literal.
+            guard Self.bareIPv6(host) != nil else { return nil }
+            let suffix = authority[authority.index(after: closing)...]
+            guard suffix.isEmpty else {
+                guard suffix.hasPrefix(":") else { return nil }
+                let port = suffix.dropFirst()
+                guard Self.isValidPort(port) else { return nil }
+                return (host, String(port))
+            }
+            return (host, nil)
         }
-        guard let colon = authority.lastIndex(of: ":") else { return authority }
-        let port = authority[authority.index(after: colon)...]
-        guard !port.isEmpty, port.allSatisfy(\.isNumber) else { return nil }
-        return String(authority[..<colon])
+        // A bare IPv6 literal has no valid `:port` form, so the whole value must be the address.
+        if authority.contains(":") {
+            if self.isIPv6(authority) { return (authority, nil) }
+            guard let colon = authority.lastIndex(of: ":") else { return nil }
+            let port = authority[authority.index(after: colon)...]
+            let host = String(authority[..<colon])
+            guard !host.isEmpty, !host.contains(":"), Self.isValidPort(port) else { return nil }
+            return (host, String(port))
+        }
+        return (authority, nil)
+    }
+
+    /// A port suffix is ASCII digits only, in the same range the listener accepts for `--port`.
+    static func isValidPort(_ port: some StringProtocol) -> Bool {
+        guard !port.isEmpty, port.utf8.allSatisfy({ $0 >= UInt8(ascii: "0") && $0 <= UInt8(ascii: "9") }),
+              let value = Int(port)
+        else { return false }
+        return (1...65535).contains(value)
     }
 
     static func isValidHostAuthority(_ authority: String) -> Bool {
-        guard let hostOnly = self.hostOnly(authority), !hostOnly.isEmpty else { return false }
-        let bare = hostOnly.hasPrefix("[") && hostOnly.hasSuffix("]")
-            ? String(hostOnly.dropFirst().dropLast())
-            : hostOnly
+        guard let parsed = parseAuthority(authority), !parsed.host.isEmpty else { return false }
+        let bare = Self.bareIPv6(parsed.host) ?? parsed.host
         return self.isValidHost(bare)
     }
 
@@ -157,8 +191,20 @@ public struct MCPHTTPConfiguration: Sendable, Equatable {
     }
 
     static func isIPv6(_ host: String) -> Bool {
-        let bare = host.hasPrefix("[") && host.hasSuffix("]") ? String(host.dropFirst().dropLast()) : host
-        guard bare.contains(":"), bare.unicodeScalars.allSatisfy({ $0.isASCII }) else { return false }
+        if self.bareIPv6(host) != nil { return true }
+        return self.isBareIPv6(host)
+    }
+
+    /// The literal inside `[`…`]`, only when the whole value is a bracketed IPv6 address.
+    static func bareIPv6(_ value: String) -> String? {
+        guard value.hasPrefix("["), value.hasSuffix("]"), value.utf8.count > 2 else { return nil }
+        let bare = String(value.dropFirst().dropLast())
+        guard !bare.contains("["), !bare.contains("]"), Self.isBareIPv6(bare) else { return nil }
+        return bare
+    }
+
+    static func isBareIPv6(_ bare: String) -> Bool {
+        guard bare.contains(":"), bare.unicodeScalars.allSatisfy(\.isASCII) else { return false }
         var address = in6_addr()
         return bare.withCString { inet_pton(AF_INET6, $0, &address) } == 1
     }
