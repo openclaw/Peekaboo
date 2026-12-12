@@ -75,6 +75,9 @@ After a mutation changes the UI, capture again before using IDs for another acti
 
 Background `click` can invoke an element's AX action or focus a writable text field without activating its app. `--input-strategy actionOnly` selects the AX route; coordinate clicks can also use it by hit-testing a pressable AX element. Generic `action AXPress` and `action AXShowMenu` require `--foreground`; only generic `AXIncrement`/`AXDecrement` are background-safe. Prefer dedicated `click` for background activation.
 
+MCP `click` without modifiers reports an accepted but unverified dispatch as an error.
+Pass `accept_dispatched: true` only when you will observe the target yourself: the same unverified receipt then returns as a normal response, which neither confirms an effect nor makes a retry safe.
+
 Background typing/paste accept exact window routes even when the app has several windows. App/PID-only routes require a complete inventory with at most one eligible window. Prefer a fresh exact-window snapshot for `type`; it must identify the focused field in the intended internal key window. If needed, click the field, observe again, then type using the new snapshot. Exact routes revalidate process generation, window bounds, and focus. AX text edits need Accessibility; event fallback needs Event Synthesizing.
 
 ```bash
