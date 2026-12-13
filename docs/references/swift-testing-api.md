@@ -8,9 +8,7 @@ read_when:
 # https://developer.apple.com/documentation/testing llms-full.txt
 
 ## Swift Testing Overview
-[Skip Navigation](https://developer.apple.com/documentation/testing#app-main)
-
-Framework
+[Framework](https://developer.apple.com/documentation/testing)
 
 # Swift Testing
 
@@ -124,15 +122,8 @@ Traits](https://developer.apple.com/documentation/testing/traits)
 
 Annotate test functions and suites, and customize their behavior.
 
-Current page is Swift Testing
 
 ## Adding Tags to Tests
-[Skip Navigation](https://developer.apple.com/documentation/testing/addingtags#app-main)
-
-- [Swift Testing](https://developer.apple.com/documentation/testing)
-- [Traits](https://developer.apple.com/documentation/testing/traits)
-- Adding tags to tests
-
 Article
 
 # Adding tags to tests
@@ -244,14 +235,8 @@ Constructs a bug to track with a test.
 
 Constructs a bug to track with a test.
 
-Current page is Adding tags to tests
 
 ## Swift Test Overview
-[Skip Navigation](https://developer.apple.com/documentation/testing/test#app-main)
-
-- [Swift Testing](https://developer.apple.com/documentation/testing)
-- Test
-
 Structure
 
 # Test
@@ -378,15 +363,8 @@ Declare a test.
 
 Declare a test suite.
 
-Current page is Test
 
 ## Adding Comments to Tests
-[Skip Navigation](https://developer.apple.com/documentation/testing/addingcomments#app-main)
-
-- [Swift Testing](https://developer.apple.com/documentation/testing)
-- [Traits](https://developer.apple.com/documentation/testing/traits)
-- Adding comments to tests
-
 Article
 
 # Adding comments to tests
@@ -482,14 +460,8 @@ Constructs a bug to track with a test.
 
 Constructs a bug to track with a test.
 
-Current page is Adding comments to tests
 
 ## Organizing Test Functions
-[Skip Navigation](https://developer.apple.com/documentation/testing/organizingtests#app-main)
-
-- [Swift Testing](https://developer.apple.com/documentation/testing)
-- Organizing test functions with suite types
-
 Article
 
 # Organizing test functions with suite types
@@ -639,14 +611,8 @@ A type representing a test or suite.
 
 Declare a test suite.
 
-Current page is Organizing test functions with suite types
 
 ## Custom Test Argument Encoding
-[Skip Navigation](https://developer.apple.com/documentation/testing/customtestargumentencodable#app-main)
-
-- [Swift Testing](https://developer.apple.com/documentation/testing)
-- CustomTestArgumentEncodable
-
 Protocol
 
 # CustomTestArgumentEncodable
@@ -715,14 +681,8 @@ Declare a test parameterized over two zipped collections of values.
 
 A single test case from a parameterized [`Test`](https://developer.apple.com/documentation/testing/test).
 
-Current page is CustomTestArgumentEncodable
 
 ## Defining Test Functions
-[Skip Navigation](https://developer.apple.com/documentation/testing/definingtests#app-main)
-
-- [Swift Testing](https://developer.apple.com/documentation/testing)
-- Defining test functions
-
 Article
 
 # Defining test functions
@@ -812,15 +772,8 @@ A type representing a test or suite.
 
 Declare a test suite.
 
-Current page is Defining test functions
 
 ## Interpreting Bug Identifiers
-[Skip Navigation](https://developer.apple.com/documentation/testing/bugidentifiers#app-main)
-
-- [Swift Testing](https://developer.apple.com/documentation/testing)
-- [Traits](https://developer.apple.com/documentation/testing/traits)
-- Interpreting bug identifiers
-
 Article
 
 # Interpreting bug identifiers
@@ -885,15 +838,8 @@ Constructs a bug to track with a test.
 
 Constructs a bug to track with a test.
 
-Current page is Interpreting bug identifiers
 
 ## Limiting Test Execution Time
-[Skip Navigation](https://developer.apple.com/documentation/testing/limitingexecutiontime#app-main)
-
-- [Swift Testing](https://developer.apple.com/documentation/testing)
-- [Traits](https://developer.apple.com/documentation/testing/traits)
-- Limiting the running time of tests
-
 Article
 
 # Limiting the running time of tests
@@ -962,14 +908,8 @@ Constructs a condition trait that disables a test if its value is true.
 
 Construct a time limit trait that causes a test to time out if it runs for too long.
 
-Current page is Limiting the running time of tests
 
 ## Test Scoping Protocol
-[Skip Navigation](https://developer.apple.com/documentation/testing/testscoping#app-main)
-
-- [Swift Testing](https://developer.apple.com/documentation/testing)
-- TestScoping
-
 Protocol
 
 # TestScoping
@@ -1018,14 +958,8 @@ A protocol describing a trait that you can add to a test function.
 
 A protocol describing a trait that you can add to a test suite.
 
-Current page is TestScoping
 
 ## Event Confirmation Type
-[Skip Navigation](https://developer.apple.com/documentation/testing/confirmation#app-main)
-
-- [Swift Testing](https://developer.apple.com/documentation/testing)
-- Confirmation
-
 Structure
 
 # Confirmation
@@ -1078,14 +1012,8 @@ Confirm that some event occurs during the invocation of a function.
 
 Confirm that some event occurs during the invocation of a function.
 
-Current page is Confirmation
 
 ## Tag Type Overview
-[Skip Navigation](https://developer.apple.com/documentation/testing/tag#app-main)
-
-- [Swift Testing](https://developer.apple.com/documentation/testing)
-- Tag
-
 Structure
 
 # Tag
@@ -1179,14 +1107,8 @@ A type representing one or more tags applied to a test.
 
 A type that defines a time limit to apply to a test.
 
-Current page is Tag
 
 ## SuiteTrait Protocol
-[Skip Navigation](https://developer.apple.com/documentation/testing/suitetrait#app-main)
-
-- [Swift Testing](https://developer.apple.com/documentation/testing)
-- SuiteTrait
-
 Protocol
 
 # SuiteTrait
@@ -1245,14 +1167,8 @@ A protocol describing a trait that you can add to a test function.
 
 A protocol that tells the test runner to run custom code before or after it runs a test suite or test function.
 
-Current page is SuiteTrait
 
 ## Trait Protocol
-[Skip Navigation](https://developer.apple.com/documentation/testing/trait#app-main)
-
-- [Swift Testing](https://developer.apple.com/documentation/testing)
-- Trait
-
 Protocol
 
 # Trait
@@ -1399,14 +1315,8 @@ A protocol describing a trait that you can add to a test suite.
 
 A protocol that tells the test runner to run custom code before or after it runs a test suite or test function.
 
-Current page is Trait
 
 ## Expectation Failed Error
-[Skip Navigation](https://developer.apple.com/documentation/testing/expectationfailederror#app-main)
-
-- [Swift Testing](https://developer.apple.com/documentation/testing)
-- ExpectationFailedError
-
 Structure
 
 # ExpectationFailedError
@@ -1450,14 +1360,8 @@ A type describing an expectation that has been evaluated.
 
 A protocol describing types with a custom string representation when presented as part of a test’s output.
 
-Current page is ExpectationFailedError
 
 ## Time Limit Trait
-[Skip Navigation](https://developer.apple.com/documentation/testing/timelimittrait#app-main)
-
-- [Swift Testing](https://developer.apple.com/documentation/testing)
-- TimeLimitTrait
-
 Structure
 
 # TimeLimitTrait
@@ -1540,14 +1444,8 @@ A type representing a tag that can be applied to a test.
 
 A type representing one or more tags applied to a test.
 
-Current page is TimeLimitTrait
 
 ## Swift Expectation Type
-[Skip Navigation](https://developer.apple.com/documentation/testing/expectation#app-main)
-
-- [Swift Testing](https://developer.apple.com/documentation/testing)
-- Expectation
-
 Structure
 
 # Expectation
@@ -1594,14 +1492,8 @@ A type describing an error thrown when an expectation fails during evaluation.
 
 A protocol describing types with a custom string representation when presented as part of a test’s output.
 
-Current page is Expectation
 
 ## Parameterized Testing in Swift
-[Skip Navigation](https://developer.apple.com/documentation/testing/parameterizedtesting#app-main)
-
-- [Swift Testing](https://developer.apple.com/documentation/testing)
-- Implementing parameterized tests
-
 Article
 
 # Implementing parameterized tests
@@ -1755,14 +1647,8 @@ A protocol for customizing how arguments passed to parameterized tests are encod
 
 A single test case from a parameterized [`Test`](https://developer.apple.com/documentation/testing/test).
 
-Current page is Implementing parameterized tests
 
 ## Condition Trait
-[Skip Navigation](https://developer.apple.com/documentation/testing/conditiontrait#app-main)
-
-- [Swift Testing](https://developer.apple.com/documentation/testing)
-- ConditionTrait
-
 Structure
 
 # ConditionTrait
@@ -1864,14 +1750,8 @@ A type representing one or more tags applied to a test.
 
 A type that defines a time limit to apply to a test.
 
-Current page is ConditionTrait
 
 ## SourceLocation in Swift
-[Skip Navigation](https://developer.apple.com/documentation/testing/sourcelocation#app-main)
-
-- [Swift Testing](https://developer.apple.com/documentation/testing)
-- SourceLocation
-
 Structure
 
 # SourceLocation
@@ -1951,14 +1831,8 @@ Hashable Implementations](https://developer.apple.com/documentation/testing/sour
 - [`Hashable`](https://developer.apple.com/documentation/Swift/Hashable)
 - [`Sendable`](https://developer.apple.com/documentation/Swift/Sendable)
 
-Current page is SourceLocation
 
 ## Bug Reporting Structure
-[Skip Navigation](https://developer.apple.com/documentation/testing/bug#app-main)
-
-- [Swift Testing](https://developer.apple.com/documentation/testing)
-- Bug
-
 Structure
 
 # Bug
@@ -2066,16 +1940,8 @@ A type representing one or more tags applied to a test.
 
 A type that defines a time limit to apply to a test.
 
-Current page is Bug
 
 ## Swift Test Traits
-[Skip Navigation](https://developer.apple.com/documentation/testing/traits#app-main)
-
-Collection
-
-- [Swift Testing](https://developer.apple.com/documentation/testing)
-- Traits
-
 API Collection
 
 # Traits
@@ -2214,14 +2080,8 @@ A type representing one or more tags applied to a test.
 
 A type that defines a time limit to apply to a test.
 
-Current page is Traits
 
 ## Custom Test String
-[Skip Navigation](https://developer.apple.com/documentation/testing/customteststringconvertible#app-main)
-
-- [Swift Testing](https://developer.apple.com/documentation/testing)
-- CustomTestStringConvertible
-
 Protocol
 
 # CustomTestStringConvertible
@@ -2315,14 +2175,8 @@ A type describing an expectation that has been evaluated.
 
 A type describing an error thrown when an expectation fails during evaluation.
 
-Current page is CustomTestStringConvertible
 
 ## Swift Testing Issues
-[Skip Navigation](https://developer.apple.com/documentation/testing/issue#app-main)
-
-- [Swift Testing](https://developer.apple.com/documentation/testing)
-- Issue
-
 Structure
 
 # Issue
@@ -2394,14 +2248,8 @@ CustomStringConvertible Implementations](https://developer.apple.com/documentati
 - [`CustomStringConvertible`](https://developer.apple.com/documentation/Swift/CustomStringConvertible)
 - [`Sendable`](https://developer.apple.com/documentation/Swift/Sendable)
 
-Current page is Issue
 
 ## Migrating from XCTest
-[Skip Navigation](https://developer.apple.com/documentation/testing/migratingfromxctest#app-main)
-
-- [Swift Testing](https://developer.apple.com/documentation/testing)
-- Migrating a test from XCTest
-
 Article
 
 # Migrating a test from XCTest
@@ -2996,14 +2844,8 @@ A type representing a test or suite.
 
 Declare a test suite.
 
-Current page is Migrating a test from XCTest
 
 ## TestTrait Protocol
-[Skip Navigation](https://developer.apple.com/documentation/testing/testtrait#app-main)
-
-- [Swift Testing](https://developer.apple.com/documentation/testing)
-- TestTrait
-
 Protocol
 
 # TestTrait
@@ -3052,14 +2894,8 @@ A protocol describing a trait that you can add to a test suite.
 
 A protocol that tells the test runner to run custom code before or after it runs a test suite or test function.
 
-Current page is TestTrait
 
 ## Parallelization Trait
-[Skip Navigation](https://developer.apple.com/documentation/testing/parallelizationtrait#app-main)
-
-- [Swift Testing](https://developer.apple.com/documentation/testing)
-- ParallelizationTrait
-
 Structure
 
 # ParallelizationTrait
@@ -3138,15 +2974,8 @@ A type representing one or more tags applied to a test.
 
 A type that defines a time limit to apply to a test.
 
-Current page is ParallelizationTrait
 
 ## Test Execution Control
-[Skip Navigation](https://developer.apple.com/documentation/testing/parallelization#app-main)
-
-- [Swift Testing](https://developer.apple.com/documentation/testing)
-- [Traits](https://developer.apple.com/documentation/testing/traits)
-- Running tests serially or in parallel
-
 Article
 
 # Running tests serially or in parallel
@@ -3195,15 +3024,8 @@ This trait doesn’t affect the execution of a test relative to its peers or to 
 
 A trait that serializes the test to which it is applied.
 
-Current page is Running tests serially or in parallel
 
 ## Enabling Tests
-[Skip Navigation](https://developer.apple.com/documentation/testing/enablinganddisabling#app-main)
-
-- [Swift Testing](https://developer.apple.com/documentation/testing)
-- [Traits](https://developer.apple.com/documentation/testing/traits)
-- Enabling and disabling tests
-
 Article
 
 # Enabling and disabling tests
@@ -3344,16 +3166,8 @@ Constructs a condition trait that disables a test if its value is true.
 
 Construct a time limit trait that causes a test to time out if it runs for too long.
 
-Current page is Enabling and disabling tests
 
 ## Testing Expectations
-[Skip Navigation](https://developer.apple.com/documentation/testing/expectations#app-main)
-
-Collection
-
-- [Swift Testing](https://developer.apple.com/documentation/testing)
-- Expectations and confirmations
-
 API Collection
 
 # Expectations and confirmations
@@ -3487,14 +3301,8 @@ Known issues](https://developer.apple.com/documentation/testing/known-issues)
 
 Highlight known issues when running tests.
 
-Current page is Expectations and confirmations
 
 ## Known Issue Matcher
-[Skip Navigation](https://developer.apple.com/documentation/testing/knownissuematcher#app-main)
-
-- [Swift Testing](https://developer.apple.com/documentation/testing)
-- KnownIssueMatcher
-
 Type Alias
 
 # KnownIssueMatcher
@@ -3537,15 +3345,8 @@ Invoke a function that has a known issue that is expected to occur during its ex
 
 Invoke a function that has a known issue that is expected to occur during its execution.
 
-Current page is KnownIssueMatcher
 
 ## Associating Bugs with Tests
-[Skip Navigation](https://developer.apple.com/documentation/testing/associatingbugs#app-main)
-
-- [Swift Testing](https://developer.apple.com/documentation/testing)
-- [Traits](https://developer.apple.com/documentation/testing/traits)
-- Associating bugs with tests
-
 Article
 
 # Associating bugs with tests
@@ -3644,14 +3445,8 @@ Constructs a bug to track with a test.
 
 Constructs a bug to track with a test.
 
-Current page is Associating bugs with tests
 
 ## Test Comment Structure
-[Skip Navigation](https://developer.apple.com/documentation/testing/comment#app-main)
-
-- [Swift Testing](https://developer.apple.com/documentation/testing)
-- Comment
-
 Structure
 
 # Comment
@@ -3767,15 +3562,8 @@ A type representing one or more tags applied to a test.
 
 A type that defines a time limit to apply to a test.
 
-Current page is Comment
 
 ## Swift Test Time Limit
-[Skip Navigation](https://developer.apple.com/documentation/testing/test/timelimit#app-main)
-
-- [Swift Testing](https://developer.apple.com/documentation/testing)
-- [Test](https://developer.apple.com/documentation/testing/test)
-- timeLimit
-
 Instance Property
 
 # timeLimit
@@ -3794,15 +3582,8 @@ Associate a time limit with tests by using [`timeLimit(_:)`](https://developer.a
 
 If a test has more than one time limit associated with it, the value of this property is the shortest one. If a test has no time limits associated with it, the value of this property is `nil`.
 
-Current page is timeLimit
 
 ## Swift fileID Property
-[Skip Navigation](https://developer.apple.com/documentation/testing/sourcelocation/fileid#app-main)
-
-- [Swift Testing](https://developer.apple.com/documentation/testing)
-- [SourceLocation](https://developer.apple.com/documentation/testing/sourcelocation)
-- fileID
-
 Instance Property
 
 # fileID
@@ -3829,14 +3610,8 @@ The name of the module containing the source file.
 
 The name of the source file.
 
-Current page is fileID
 
 ## Tag() Macro
-[Skip Navigation](https://developer.apple.com/documentation/testing/tag()#app-main)
-
-- [Swift Testing](https://developer.apple.com/documentation/testing)
-- Tag()
-
 Macro
 
 # Tag()
@@ -3890,15 +3665,8 @@ Constructs a bug to track with a test.
 
 Constructs a bug to track with a test.
 
-Current page is Tag()
 
 ## Swift Testing Error
-[Skip Navigation](https://developer.apple.com/documentation/testing/issue/error#app-main)
-
-- [Swift Testing](https://developer.apple.com/documentation/testing)
-- [Issue](https://developer.apple.com/documentation/testing/issue)
-- error
-
 Instance Property
 
 # error
@@ -3915,15 +3683,8 @@ var error: (any Error)? { get }
 
 The value of this property is non- `nil` when [`kind`](https://developer.apple.com/documentation/testing/issue/kind-swift.property) is [`Issue.Kind.errorCaught(_:)`](https://developer.apple.com/documentation/testing/issue/kind-swift.enum/errorcaught(_:)).
 
-Current page is error
 
 ## Test Description Property
-[Skip Navigation](https://developer.apple.com/documentation/testing/customteststringconvertible/testdescription#app-main)
-
-- [Swift Testing](https://developer.apple.com/documentation/testing)
-- [CustomTestStringConvertible](https://developer.apple.com/documentation/testing/customteststringconvertible)
-- testDescription
-
 Instance Property
 
 # testDescription
@@ -3950,15 +3711,8 @@ Do not use this property directly. To get the test description of a value, use `
 
 A description of this instance to use when presenting it in a test’s output.
 
-Current page is testDescription
 
 ## Source Location Trait
-[Skip Navigation](https://developer.apple.com/documentation/testing/conditiontrait/sourcelocation#app-main)
-
-- [Swift Testing](https://developer.apple.com/documentation/testing)
-- [ConditionTrait](https://developer.apple.com/documentation/testing/conditiontrait)
-- sourceLocation
-
 Instance Property
 
 # sourceLocation
@@ -3971,15 +3725,8 @@ iOSiPadOSMac CatalystmacOStvOSvisionOSwatchOSSwift 6.0+Xcode 16.0+
 var sourceLocation: SourceLocation
 ```
 
-Current page is sourceLocation
 
 ## Swift Testing Name Property
-[Skip Navigation](https://developer.apple.com/documentation/testing/test/name#app-main)
-
-- [Swift Testing](https://developer.apple.com/documentation/testing)
-- [Test](https://developer.apple.com/documentation/testing/test)
-- name
-
 Instance Property
 
 # name
@@ -3996,15 +3743,8 @@ var name: String
 
 The value of this property is equal to the name of the symbol to which the [`Test`](https://developer.apple.com/documentation/testing/test) attribute is applied (that is, the name of the type or function.) To get the customized display name specified as part of the [`Test`](https://developer.apple.com/documentation/testing/test) attribute, use the [`displayName`](https://developer.apple.com/documentation/testing/test/displayname) property.
 
-Current page is name
 
 ## isRecursive Trait
-[Skip Navigation](https://developer.apple.com/documentation/testing/suitetrait/isrecursive#app-main)
-
-- [Swift Testing](https://developer.apple.com/documentation/testing)
-- [SuiteTrait](https://developer.apple.com/documentation/testing/suitetrait)
-- isRecursive
-
 Instance Property
 
 # isRecursive
@@ -4033,15 +3773,8 @@ By default, traits are not recursively applied to children.
 
 Whether this instance should be applied recursively to child test suites and test functions.
 
-Current page is isRecursive
 
 ## Swift fileName Property
-[Skip Navigation](https://developer.apple.com/documentation/testing/sourcelocation/filename#app-main)
-
-- [Swift Testing](https://developer.apple.com/documentation/testing)
-- [SourceLocation](https://developer.apple.com/documentation/testing/sourcelocation)
-- fileName
-
 Instance Property
 
 # fileName
@@ -4072,15 +3805,8 @@ The file ID of the source file.
 
 The name of the module containing the source file.
 
-Current page is fileName
 
 ## Developer Comments Management
-[Skip Navigation](https://developer.apple.com/documentation/testing/issue/comments#app-main)
-
-- [Swift Testing](https://developer.apple.com/documentation/testing)
-- [Issue](https://developer.apple.com/documentation/testing/issue)
-- comments
-
 Instance Property
 
 # comments
@@ -4097,15 +3823,8 @@ var comments: [Comment]
 
 If no comment was supplied when the issue occurred, the value of this property is the empty array.
 
-Current page is comments
 
 ## Source Location in Testing
-[Skip Navigation](https://developer.apple.com/documentation/testing/issue/sourcelocation#app-main)
-
-- [Swift Testing](https://developer.apple.com/documentation/testing)
-- [Issue](https://developer.apple.com/documentation/testing/issue)
-- sourceLocation
-
 Instance Property
 
 # sourceLocation
@@ -4118,15 +3837,8 @@ iOSiPadOSMac CatalystmacOStvOSvisionOSwatchOSSwift 6.0+Xcode 16.0+
 var sourceLocation: SourceLocation? { get set }
 ```
 
-Current page is sourceLocation
 
 ## Test Comments
-[Skip Navigation](https://developer.apple.com/documentation/testing/test/comments#app-main)
-
-- [Swift Testing](https://developer.apple.com/documentation/testing)
-- [Test](https://developer.apple.com/documentation/testing/test)
-- comments
-
 Instance Property
 
 # comments
@@ -4139,15 +3851,8 @@ iOSiPadOSMac CatalystmacOStvOSvisionOSwatchOSSwift 6.0+Xcode 16.0+
 var comments: [Comment] { get }
 ```
 
-Current page is comments
 
 ## Test Duration Type
-[Skip Navigation](https://developer.apple.com/documentation/testing/timelimittrait/duration#app-main)
-
-- [Swift Testing](https://developer.apple.com/documentation/testing)
-- [TimeLimitTrait](https://developer.apple.com/documentation/testing/timelimittrait)
-- TimeLimitTrait.Duration
-
 Structure
 
 # TimeLimitTrait.Duration
@@ -4178,15 +3883,8 @@ Construct a time limit duration given a number of minutes.
 
 - [`Sendable`](https://developer.apple.com/documentation/Swift/Sendable)
 
-Current page is TimeLimitTrait.Duration
 
 ## Test Tags Overview
-[Skip Navigation](https://developer.apple.com/documentation/testing/test/tags#app-main)
-
-- [Swift Testing](https://developer.apple.com/documentation/testing)
-- [Test](https://developer.apple.com/documentation/testing/test)
-- tags
-
 Instance Property
 
 # tags
@@ -4203,15 +3901,8 @@ var tags: Set<Tag> { get }
 
 Tags are associated with tests using the [`tags(_:)`](https://developer.apple.com/documentation/testing/trait/tags(_:)) function.
 
-Current page is tags
 
 ## Customizing Display Names
-[Skip Navigation](https://developer.apple.com/documentation/testing/test/displayname#app-main)
-
-- [Swift Testing](https://developer.apple.com/documentation/testing)
-- [Test](https://developer.apple.com/documentation/testing/test)
-- displayName
-
 Instance Property
 
 # displayName
@@ -4224,15 +3915,8 @@ iOSiPadOSMac CatalystmacOStvOSvisionOSwatchOSSwift 6.0+Xcode 16.0+
 var displayName: String?
 ```
 
-Current page is displayName
 
 ## Serialized Trait
-[Skip Navigation](https://developer.apple.com/documentation/testing/trait/serialized#app-main)
-
-- [Swift Testing](https://developer.apple.com/documentation/testing)
-- [Trait](https://developer.apple.com/documentation/testing/trait)
-- serialized
-
 Type Property
 
 # serialized
@@ -4267,15 +3951,8 @@ A type that defines whether the testing library runs this test serially or in pa
 
 Control whether tests run serially or in parallel.
 
-Current page is serialized
 
 ## Swift Test Source Location
-[Skip Navigation](https://developer.apple.com/documentation/testing/test/sourcelocation#app-main)
-
-- [Swift Testing](https://developer.apple.com/documentation/testing)
-- [Test](https://developer.apple.com/documentation/testing/test)
-- sourceLocation
-
 Instance Property
 
 # sourceLocation
@@ -4288,15 +3965,8 @@ iOSiPadOSMac CatalystmacOStvOSvisionOSwatchOSSwift 6.0+Xcode 16.0+
 var sourceLocation: SourceLocation
 ```
 
-Current page is sourceLocation
 
 ## Test Case Overview
-[Skip Navigation](https://developer.apple.com/documentation/testing/test/case#app-main)
-
-- [Swift Testing](https://developer.apple.com/documentation/testing)
-- [Test](https://developer.apple.com/documentation/testing/test)
-- Test.Case
-
 Structure
 
 # Test.Case
@@ -4357,15 +4027,8 @@ Declare a test parameterized over two zipped collections of values.
 
 A protocol for customizing how arguments passed to parameterized tests are encoded, which is used to match against when running specific arguments.
 
-Current page is Test.Case
 
 ## Tag List Overview
-[Skip Navigation](https://developer.apple.com/documentation/testing/tag/list#app-main)
-
-- [Swift Testing](https://developer.apple.com/documentation/testing)
-- [Tag](https://developer.apple.com/documentation/testing/tag)
-- Tag.List
-
 Structure
 
 # Tag.List
@@ -4448,15 +4111,8 @@ A type representing a tag that can be applied to a test.
 
 A type that defines a time limit to apply to a test.
 
-Current page is Tag.List
 
 ## Test Suite Indicator
-[Skip Navigation](https://developer.apple.com/documentation/testing/test/issuite#app-main)
-
-- [Swift Testing](https://developer.apple.com/documentation/testing)
-- [Test](https://developer.apple.com/documentation/testing/test)
-- isSuite
-
 Instance Property
 
 # isSuite
@@ -4475,15 +4131,8 @@ Instances of [`Test`](https://developer.apple.com/documentation/testing/test) at
 
 A test suite can be declared using the [`Suite(_:_:)`](https://developer.apple.com/documentation/testing/suite(_:_:)) macro.
 
-Current page is isSuite
 
 ## Swift moduleName Property
-[Skip Navigation](https://developer.apple.com/documentation/testing/sourcelocation/modulename#app-main)
-
-- [Swift Testing](https://developer.apple.com/documentation/testing)
-- [SourceLocation](https://developer.apple.com/documentation/testing/sourcelocation)
-- moduleName
-
 Instance Property
 
 # moduleName
@@ -4516,16 +4165,9 @@ The name of the source file.
 
 [#fileID](https://developer.apple.com/documentation/swift/fileID())
 
-Current page is moduleName
 
 ## Swift Testing Comments
-[Skip Navigation](https://developer.apple.com/documentation/testing/comment/comments#app-main)
-
-- [Swift Testing](https://developer.apple.com/documentation/testing)
-- [Comment](https://developer.apple.com/documentation/testing/comment)
-- comments
-
-Instance Property
+[Instance Property](https://developer.apple.com/documentation/testing/comment/comments)
 
 # comments
 
@@ -4541,15 +4183,8 @@ var comments: [Comment] { get }
 
 The default value of this property is an empty array.
 
-Current page is comments
 
 ## Associated Bugs in Testing
-[Skip Navigation](https://developer.apple.com/documentation/testing/test/associatedbugs#app-main)
-
-- [Swift Testing](https://developer.apple.com/documentation/testing)
-- [Test](https://developer.apple.com/documentation/testing/test)
-- associatedBugs
-
 Instance Property
 
 # associatedBugs
@@ -4566,15 +4201,8 @@ var associatedBugs: [Bug] { get }
 
 For information on how to associate a bug with a test, see the documentation for [`Bug`](https://developer.apple.com/documentation/testing/bug).
 
-Current page is associatedBugs
 
 ## Expectation Requirement
-[Skip Navigation](https://developer.apple.com/documentation/testing/expectation/isrequired#app-main)
-
-- [Swift Testing](https://developer.apple.com/documentation/testing)
-- [Expectation](https://developer.apple.com/documentation/testing/expectation)
-- isRequired
-
 Instance Property
 
 # isRequired
@@ -4587,15 +4215,8 @@ iOSiPadOSMac CatalystmacOStvOSvisionOSwatchOSSwift 6.0+Xcode 16.0+
 var isRequired: Bool
 ```
 
-Current page is isRequired
 
 ## Testing Asynchronous Code
-[Skip Navigation](https://developer.apple.com/documentation/testing/testing-asynchronous-code#app-main)
-
-- [Swift Testing](https://developer.apple.com/documentation/testing)
-- [Expectations and confirmations](https://developer.apple.com/documentation/testing/expectations)
-- Testing asynchronous code
-
 Article
 
 # Testing asynchronous code
@@ -4692,16 +4313,8 @@ Confirm that some event occurs during the invocation of a function.
 
 A type that can be used to confirm that an event occurs zero or more times.
 
-Current page is Testing asynchronous code
 
 ## Swift Testing Tags
-[Skip Navigation](https://developer.apple.com/documentation/testing/tag/list/tags#app-main)
-
-- [Swift Testing](https://developer.apple.com/documentation/testing)
-- [Tag](https://developer.apple.com/documentation/testing/tag)
-- [Tag.List](https://developer.apple.com/documentation/testing/tag/list)
-- tags
-
 Instance Property
 
 # tags
@@ -4718,16 +4331,8 @@ var tags: [Tag]
 
 This preserves the list of the tags exactly as they were originally specified, in their original order, including duplicate entries. To access the complete, unique set of tags applied to a [`Test`](https://developer.apple.com/documentation/testing/test), see [`tags`](https://developer.apple.com/documentation/testing/test/tags).
 
-Current page is tags
 
 ## Current Test Case
-[Skip Navigation](https://developer.apple.com/documentation/testing/test/case/current#app-main)
-
-- [Swift Testing](https://developer.apple.com/documentation/testing)
-- [Test](https://developer.apple.com/documentation/testing/test)
-- [Test.Case](https://developer.apple.com/documentation/testing/test/case)
-- current
-
 Type Property
 
 # current
@@ -4746,15 +4351,9 @@ If the current task is running a test, or is a subtask of another task that is r
 
 If the current task is detached from a task that started running a test, or if the current thread was created without using Swift concurrency (e.g. by using [`Thread.detachNewThread(_:)`](https://developer.apple.com/documentation/foundation/thread/2088563-detachnewthread) or [`DispatchQueue.async(execute:)`](https://developer.apple.com/documentation/dispatch/dispatchqueue/2016103-async)), the value of this property may be `nil`.
 
-Current page is current
 
 ## Parallelization Trait
-[Skip Navigation](https://developer.apple.com/documentation/testing/parallelizationtrait?changes=__2#app-main)
-
-- [Swift Testing](https://developer.apple.com/documentation/testing?changes=__2)
-- ParallelizationTrait
-
-Structure
+[Structure](https://developer.apple.com/documentation/testing/parallelizationtrait?changes=__2)
 
 # ParallelizationTrait
 
@@ -4832,15 +4431,9 @@ A type representing one or more tags applied to a test.
 
 A type that defines a time limit to apply to a test.
 
-Current page is ParallelizationTrait
 
 ## Condition Trait Overview
-[Skip Navigation](https://developer.apple.com/documentation/testing/conditiontrait?changes=_1#app-main)
-
-- [Swift Testing](https://developer.apple.com/documentation/testing?changes=_1)
-- ConditionTrait
-
-Structure
+[Structure](https://developer.apple.com/documentation/testing/conditiontrait?changes=_1)
 
 # ConditionTrait
 
@@ -4941,16 +4534,9 @@ A type representing one or more tags applied to a test.
 
 A type that defines a time limit to apply to a test.
 
-Current page is ConditionTrait
 
 ## TestScopeProvider Overview
-[Skip Navigation](https://developer.apple.com/documentation/testing/comment/testscopeprovider#app-main)
-
-- [Swift Testing](https://developer.apple.com/documentation/testing)
-- [Comment](https://developer.apple.com/documentation/testing/comment)
-- Comment.TestScopeProvider
-
-Type Alias
+[Type Alias](https://developer.apple.com/documentation/testing/comment/testscopeprovider)
 
 # Comment.TestScopeProvider
 
@@ -4966,16 +4552,9 @@ typealias TestScopeProvider = Never
 
 The default type is `Never`, which can’t be instantiated. The `scopeProvider(for:testCase:)-cjmg` method for any trait with `Never` as its test scope provider type must return `nil`, meaning that the trait doesn’t provide a custom scope for tests it’s applied to.
 
-Current page is Comment.TestScopeProvider
 
 ## Bug Identifier Overview
-[Skip Navigation](https://developer.apple.com/documentation/testing/bug/id?changes=_6#app-main)
-
-- [Swift Testing](https://developer.apple.com/documentation/testing?changes=_6)
-- [Bug](https://developer.apple.com/documentation/testing/bug?changes=_6)
-- id
-
-Instance Property
+[Instance Property](https://developer.apple.com/documentation/testing/bug/id?changes=_6)
 
 # id
 
@@ -4991,16 +4570,9 @@ var id: String?
 
 For more information on how the testing library interprets bug identifiers, see [Interpreting bug identifiers](https://developer.apple.com/documentation/testing/bugidentifiers?changes=_6).
 
-Current page is id
 
 ## TestScopeProvider Overview
-[Skip Navigation](https://developer.apple.com/documentation/testing/timelimittrait/testscopeprovider?language=objc#app-main)
-
-- [Swift Testing](https://developer.apple.com/documentation/testing?language=objc)
-- [TimeLimitTrait](https://developer.apple.com/documentation/testing/timelimittrait?language=objc)
-- TimeLimitTrait.TestScopeProvider
-
-Type Alias
+[Type Alias](https://developer.apple.com/documentation/testing/timelimittrait/testscopeprovider?language=objc)
 
 # TimeLimitTrait.TestScopeProvider
 
@@ -5016,16 +4588,9 @@ typealias TestScopeProvider = Never
 
 The default type is `Never`, which can’t be instantiated. The `scopeProvider(for:testCase:)-cjmg` method for any trait with `Never` as its test scope provider type must return `nil`, meaning that the trait doesn’t provide a custom scope for tests it’s applied to.
 
-Current page is TimeLimitTrait.TestScopeProvider
 
 ## Test Duration Limit
-[Skip Navigation](https://developer.apple.com/documentation/testing/timelimittrait/timelimit?changes=_3#app-main)
-
-- [Swift Testing](https://developer.apple.com/documentation/testing?changes=_3)
-- [TimeLimitTrait](https://developer.apple.com/documentation/testing/timelimittrait?changes=_3)
-- timeLimit
-
-Instance Property
+[Instance Property](https://developer.apple.com/documentation/testing/timelimittrait/timelimit?changes=_3)
 
 # timeLimit
 
@@ -5037,15 +4602,8 @@ iOS 16.0+iPadOS 16.0+Mac Catalyst 16.0+macOS 13.0+tvOS 16.0+visionOSwatchOS 9.0+
 var timeLimit: Duration
 ```
 
-Current page is timeLimit
 
 ## Swift Issue Kind
-[Skip Navigation](https://developer.apple.com/documentation/testing/issue/kind-swift.property#app-main)
-
-- [Swift Testing](https://developer.apple.com/documentation/testing)
-- [Issue](https://developer.apple.com/documentation/testing/issue)
-- kind
-
 Instance Property
 
 # kind
@@ -5058,15 +4616,8 @@ iOSiPadOSMac CatalystmacOStvOSvisionOSwatchOSSwift 6.0+Xcode 16.0+
 var kind: Issue.Kind
 ```
 
-Current page is kind
 
 ## Time Limit Trait
-[Skip Navigation](https://developer.apple.com/documentation/testing/trait/timelimit(_:)#app-main)
-
-- [Swift Testing](https://developer.apple.com/documentation/testing)
-- [Trait](https://developer.apple.com/documentation/testing/trait)
-- timeLimit(\_:)
-
 Type Method
 
 # timeLimit(\_:)
@@ -5137,15 +4688,8 @@ Constructs a condition trait that disables a test if its value is true.
 
 Constructs a condition trait that disables a test if its value is true.
 
-Current page is timeLimit(\_:)
 
 ## Swift Testing Comment
-[Skip Navigation](https://developer.apple.com/documentation/testing/comment/rawvalue-swift.property#app-main)
-
-- [Swift Testing](https://developer.apple.com/documentation/testing)
-- [Comment](https://developer.apple.com/documentation/testing/comment)
-- rawValue
-
 Instance Property
 
 # rawValue
@@ -5162,16 +4706,9 @@ var rawValue: String
 
 To get the complete set of comments applied to a test, see [`comments`](https://developer.apple.com/documentation/testing/test/comments).
 
-Current page is rawValue
 
 ## isRecursive Property Overview
-[Skip Navigation](https://developer.apple.com/documentation/testing/timelimittrait/isrecursive?language=objc#app-main)
-
-- [Swift Testing](https://developer.apple.com/documentation/testing?language=objc)
-- [TimeLimitTrait](https://developer.apple.com/documentation/testing/timelimittrait?language=objc)
-- isRecursive
-
-Instance Property
+[Instance Property](https://developer.apple.com/documentation/testing/timelimittrait/isrecursive?language=objc)
 
 # isRecursive
 
@@ -5189,15 +4726,8 @@ If the value is `true`, then the testing library applies this trait recursively 
 
 By default, traits are not recursively applied to children.
 
-Current page is isRecursive
 
 ## Test Preparation Method
-[Skip Navigation](https://developer.apple.com/documentation/testing/conditiontrait/prepare(for:)#app-main)
-
-- [Swift Testing](https://developer.apple.com/documentation/testing)
-- [ConditionTrait](https://developer.apple.com/documentation/testing/conditiontrait)
-- prepare(for:)
-
 Instance Method
 
 # prepare(for:)
@@ -5222,15 +4752,8 @@ The testing library calls this method after it discovers all tests and their tra
 
 The default implementation of this method does nothing.
 
-Current page is prepare(for:)
 
 ## Test Preparation Method
-[Skip Navigation](https://developer.apple.com/documentation/testing/trait/prepare(for:)#app-main)
-
-- [Swift Testing](https://developer.apple.com/documentation/testing)
-- [Trait](https://developer.apple.com/documentation/testing/trait)
-- prepare(for:)
-
 Instance Method
 
 # prepare(for:)
@@ -5285,15 +4808,8 @@ The type of the test scope provider for this trait.
 
 **Required**
 
-Current page is prepare(for:)
 
 ## Swift Testing Tags
-[Skip Navigation](https://developer.apple.com/documentation/testing/trait/tags(_:)#app-main)
-
-- [Swift Testing](https://developer.apple.com/documentation/testing)
-- [Trait](https://developer.apple.com/documentation/testing/trait)
-- tags(\_:)
-
 Type Method
 
 # tags(\_:)
@@ -5336,15 +4852,8 @@ The user-provided comments for this trait.
 
 **Required** Default implementation provided.
 
-Current page is tags(\_:)
 
 ## Swift Testing ID
-[Skip Navigation](https://developer.apple.com/documentation/testing/test/id-swift.property#app-main)
-
-- [Swift Testing](https://developer.apple.com/documentation/testing)
-- [Test](https://developer.apple.com/documentation/testing/test)
-- id
-
 Instance Property
 
 # id
@@ -5357,16 +4866,9 @@ iOSiPadOSMac CatalystmacOStvOSvisionOSwatchOSSwift 6.0+Xcode 16.0+
 var id: Test.ID { get }
 ```
 
-Current page is id
 
 ## Swift Test Description
-[Skip Navigation](https://developer.apple.com/documentation/testing/customteststringconvertible/testdescription-3ar66?changes=_1#app-main)
-
-- [Swift Testing](https://developer.apple.com/documentation/testing?changes=_1)
-- [CustomTestStringConvertible](https://developer.apple.com/documentation/testing/customteststringconvertible?changes=_1)
-- testDescription
-
-Instance Property
+[Instance Property](https://developer.apple.com/documentation/testing/customteststringconvertible/testdescription-3ar66?changes=_1)
 
 # testDescription
 
@@ -5384,15 +4886,8 @@ Available when `Self` conforms to `StringProtocol`.
 
 Do not use this property directly. To get the test description of a value, use `Swift/String/init(describingForTest:)`.
 
-Current page is testDescription
 
 ## Bug Tracking Method
-[Skip Navigation](https://developer.apple.com/documentation/testing/trait/bug(_:_:)#app-main)
-
-- [Swift Testing](https://developer.apple.com/documentation/testing)
-- [Trait](https://developer.apple.com/documentation/testing/trait)
-- bug(\_:\_:)
-
 Type Method
 
 # bug(\_:\_:)
@@ -5464,15 +4959,8 @@ Constructs a bug to track with a test.
 
 Constructs a bug to track with a test.
 
-Current page is bug(\_:\_:)
 
 ## Record Test Issues
-[Skip Navigation](https://developer.apple.com/documentation/testing/issue/record(_:sourcelocation:)#app-main)
-
-- [Swift Testing](https://developer.apple.com/documentation/testing)
-- [Issue](https://developer.apple.com/documentation/testing/issue)
-- record(\_:sourceLocation:)
-
 Type Method
 
 # record(\_:sourceLocation:)
@@ -5511,15 +4999,8 @@ The issue that was recorded.
 
 Use this function if, while running a test, an issue occurs that cannot be represented as an expectation (using the [`expect(_:_:sourceLocation:)`](https://developer.apple.com/documentation/testing/expect(_:_:sourcelocation:)) or [`require(_:_:sourceLocation:)`](https://developer.apple.com/documentation/testing/require(_:_:sourcelocation:)-5l63q) macros.)
 
-Current page is record(\_:sourceLocation:)
 
 ## Scope Provider Method
-[Skip Navigation](https://developer.apple.com/documentation/testing/trait/scopeprovider(for:testcase:)#app-main)
-
-- [Swift Testing](https://developer.apple.com/documentation/testing)
-- [Trait](https://developer.apple.com/documentation/testing/trait)
-- scopeProvider(for:testCase:)
-
 Instance Method
 
 # scopeProvider(for:testCase:)
@@ -5602,14 +5083,8 @@ Prepare to run the test that has this trait.
 
 **Required** Default implementation provided.
 
-Current page is scopeProvider(for:testCase:)
 
 ## Swift Testing Expectation
-[Skip Navigation](https://developer.apple.com/documentation/testing/expect(_:_:sourcelocation:)#app-main)
-
-- [Swift Testing](https://developer.apple.com/documentation/testing)
-- expect(\_:\_:sourceLocation:)
-
 Macro
 
 # expect(\_:\_:sourceLocation:)
@@ -5663,17 +5138,9 @@ Check that an expectation has passed after a condition has been evaluated and th
 
 Unwrap an optional value or, if it is `nil`, fail and throw an error.
 
-Current page is expect(\_:\_:sourceLocation:)
 
 ## System Issue Kind
-[Skip Navigation](https://developer.apple.com/documentation/testing/issue/kind-swift.enum/system#app-main)
-
-- [Swift Testing](https://developer.apple.com/documentation/testing)
-- [Issue](https://developer.apple.com/documentation/testing/issue)
-- [Issue.Kind](https://developer.apple.com/documentation/testing/issue/kind-swift.enum)
-- Issue.Kind.system
-
-Case
+[Case](https://developer.apple.com/documentation/testing/issue/kind-swift.enum/system)
 
 # Issue.Kind.system
 
@@ -5685,15 +5152,8 @@ iOSiPadOSMac CatalystmacOStvOSvisionOSwatchOSSwift 6.0+Xcode 16.0+
 case system
 ```
 
-Current page is Issue.Kind.system
 
 ## Disable Test Condition
-[Skip Navigation](https://developer.apple.com/documentation/testing/trait/disabled(_:sourcelocation:)#app-main)
-
-- [Swift Testing](https://developer.apple.com/documentation/testing)
-- [Trait](https://developer.apple.com/documentation/testing/trait)
-- disabled(\_:sourceLocation:)
-
 Type Method
 
 # disabled(\_:sourceLocation:)
@@ -5763,17 +5223,9 @@ Constructs a condition trait that disables a test if its value is true.
 
 Construct a time limit trait that causes a test to time out if it runs for too long.
 
-Current page is disabled(\_:sourceLocation:)
 
 ## Hashing Method
-[Skip Navigation](https://developer.apple.com/documentation/testing/tag/list/hash(into:)#app-main)
-
-- [Swift Testing](https://developer.apple.com/documentation/testing)
-- [Tag](https://developer.apple.com/documentation/testing/tag)
-- [Tag.List](https://developer.apple.com/documentation/testing/tag/list)
-- hash(into:)
-
-Instance Method
+[Instance Method](https://developer.apple.com/documentation/testing/tag/list/hash(into:))
 
 # hash(into:)
 
@@ -5795,16 +5247,9 @@ The hasher to use when combining the components of this instance.
 
 Implement this method to conform to the `Hashable` protocol. The components used for hashing must be the same as the components compared in your type’s `==` operator implementation. Call `hasher.combine(_:)` with each of these components.
 
-Current page is hash(into:)
 
 ## Tag Comparison Operator
-[Skip Navigation](https://developer.apple.com/documentation/testing/tag/_(_:_:)#app-main)
-
-- [Swift Testing](https://developer.apple.com/documentation/testing)
-- [Tag](https://developer.apple.com/documentation/testing/tag)
-- <(\_:\_:)
-
-Operator
+[Operator](https://developer.apple.com/documentation/testing/tag/_(_:_:))
 
 # <(\_:\_:)
 
@@ -5830,16 +5275,9 @@ Another value to compare.
 
 This function is the only requirement of the `Comparable` protocol. The remainder of the relational operator functions are implemented by the standard library for any type that conforms to `Comparable`.
 
-Current page is <(\_:\_:)
 
 ## Test Execution Control
-[Skip Navigation](https://developer.apple.com/documentation/testing/parallelization?changes=_3#app-main)
-
-- [Swift Testing](https://developer.apple.com/documentation/testing?changes=_3)
-- [Traits](https://developer.apple.com/documentation/testing/traits?changes=_3)
-- Running tests serially or in parallel
-
-Article
+[Article](https://developer.apple.com/documentation/testing/parallelization?changes=_3)
 
 # Running tests serially or in parallel
 
@@ -5887,16 +5325,9 @@ This trait doesn’t affect the execution of a test relative to its peers or to 
 
 A trait that serializes the test to which it is applied.
 
-Current page is Running tests serially or in parallel
 
 ## Scope Provider Method
-[Skip Navigation](https://developer.apple.com/documentation/testing/conditiontrait/scopeprovider(for:testcase:)#app-main)
-
-- [Swift Testing](https://developer.apple.com/documentation/testing)
-- [ConditionTrait](https://developer.apple.com/documentation/testing/conditiontrait)
-- scopeProvider(for:testCase:)
-
-Instance Method
+[Instance Method](https://developer.apple.com/documentation/testing/conditiontrait/scopeprovider(for:testcase:))
 
 # scopeProvider(for:testCase:)
 
@@ -5927,15 +5358,9 @@ The test case for which the testing library requests a scope provider, if any. W
 
 The testing library uses this implementation of [`scopeProvider(for:testCase:)`](https://developer.apple.com/documentation/testing/trait/scopeprovider(for:testcase:)) when the trait type’s associated [`TestScopeProvider`](https://developer.apple.com/documentation/testing/trait/testscopeprovider) type is `Never`.
 
-Current page is scopeProvider(for:testCase:)
 
 ## Swift Test Issues
-[Skip Navigation](https://developer.apple.com/documentation/testing/issue?changes=_8#app-main)
-
-- [Swift Testing](https://developer.apple.com/documentation/testing?changes=_8)
-- Issue
-
-Structure
+[Structure](https://developer.apple.com/documentation/testing/issue?changes=_8)
 
 # Issue
 
@@ -6006,15 +5431,9 @@ CustomStringConvertible Implementations](https://developer.apple.com/documentati
 - [`CustomStringConvertible`](https://developer.apple.com/documentation/Swift/CustomStringConvertible?changes=_8)
 - [`Sendable`](https://developer.apple.com/documentation/Swift/Sendable?changes=_8)
 
-Current page is Issue
 
 ## Confirmation Testing
-[Skip Navigation](https://developer.apple.com/documentation/testing/confirmation?language=objc#app-main)
-
-- [Swift Testing](https://developer.apple.com/documentation/testing?language=objc)
-- Confirmation
-
-Structure
+[Structure](https://developer.apple.com/documentation/testing/confirmation?language=objc)
 
 # Confirmation
 
@@ -6066,14 +5485,8 @@ Confirm that some event occurs during the invocation of a function.
 
 Confirm that some event occurs during the invocation of a function.
 
-Current page is Confirmation
 
 ## Parameterized Test Macro
-[Skip Navigation](https://developer.apple.com/documentation/testing/test(_:_:arguments:)-3rzok#app-main)
-
-- [Swift Testing](https://developer.apple.com/documentation/testing)
-- Test(\_:\_:arguments:)
-
 Macro
 
 # Test(\_:\_:arguments:)
@@ -6139,14 +5552,8 @@ A protocol for customizing how arguments passed to parameterized tests are encod
 
 A single test case from a parameterized [`Test`](https://developer.apple.com/documentation/testing/test).
 
-Current page is Test(\_:\_:arguments:)
 
 ## Known Issue Function
-[Skip Navigation](https://developer.apple.com/documentation/testing/withknownissue(_:isintermittent:sourcelocation:_:)#app-main)
-
-- [Swift Testing](https://developer.apple.com/documentation/testing)
-- withKnownIssue(\_:isIntermittent:sourceLocation:\_:)
-
 Function
 
 # withKnownIssue(\_:isIntermittent:sourceLocation:\_:)
@@ -6221,16 +5628,9 @@ Invoke a function that has a known issue that is expected to occur during its ex
 
 A function that is used to match known issues.
 
-Current page is withKnownIssue(\_:isIntermittent:sourceLocation:\_:)
 
 ## Event Confirmation Function
-[Skip Navigation](https://developer.apple.com/documentation/testing/confirmation(_:expectedcount:sourcelocation:_:)#app-main)
-
-- [Swift Testing](https://developer.apple.com/documentation/testing)
-- [Expectations and confirmations](https://developer.apple.com/documentation/testing/expectations)
-- confirmation(\_:expectedCount:sourceLocation:\_:)
-
-Function
+[Function](https://developer.apple.com/documentation/testing/confirmation(_:expectedcount:sourcelocation:_:))
 
 # confirmation(\_:expectedCount:sourceLocation:\_:)
 
@@ -6315,15 +5715,8 @@ Validate whether your code causes expected events to happen.
 
 A type that can be used to confirm that an event occurs zero or more times.
 
-Current page is confirmation(\_:expectedCount:sourceLocation:\_:)
 
 ## Disable Test Trait
-[Skip Navigation](https://developer.apple.com/documentation/testing/trait/disabled(_:sourcelocation:_:)#app-main)
-
-- [Swift Testing](https://developer.apple.com/documentation/testing)
-- [Trait](https://developer.apple.com/documentation/testing/trait)
-- disabled(\_:sourceLocation:\_:)
-
 Type Method
 
 # disabled(\_:sourceLocation:\_:)
@@ -6392,15 +5785,8 @@ Constructs a condition trait that disables a test if its value is true.
 
 Construct a time limit trait that causes a test to time out if it runs for too long.
 
-Current page is disabled(\_:sourceLocation:\_:)
 
 ## Test Disabling Trait
-[Skip Navigation](https://developer.apple.com/documentation/testing/trait/disabled(if:_:sourcelocation:)#app-main)
-
-- [Swift Testing](https://developer.apple.com/documentation/testing)
-- [Trait](https://developer.apple.com/documentation/testing/trait)
-- disabled(if:\_:sourceLocation:)
-
 Type Method
 
 # disabled(if:\_:sourceLocation:)
@@ -6469,15 +5855,8 @@ Constructs a condition trait that disables a test if its value is true.
 
 Construct a time limit trait that causes a test to time out if it runs for too long.
 
-Current page is disabled(if:\_:sourceLocation:)
 
 ## Condition Trait Management
-[Skip Navigation](https://developer.apple.com/documentation/testing/trait/enabled(if:_:sourcelocation:)#app-main)
-
-- [Swift Testing](https://developer.apple.com/documentation/testing)
-- [Trait](https://developer.apple.com/documentation/testing/trait)
-- enabled(if:\_:sourceLocation:)
-
 Type Method
 
 # enabled(if:\_:sourceLocation:)
@@ -6550,14 +5929,8 @@ Constructs a condition trait that disables a test if its value is true.
 
 Construct a time limit trait that causes a test to time out if it runs for too long.
 
-Current page is enabled(if:\_:sourceLocation:)
 
 ## Swift Testing Macro
-[Skip Navigation](https://developer.apple.com/documentation/testing/require(_:_:sourcelocation:)-6w9oo#app-main)
-
-- [Swift Testing](https://developer.apple.com/documentation/testing)
-- require(\_:\_:sourceLocation:)
-
 Macro
 
 # require(\_:\_:sourceLocation:)
@@ -6613,14 +5986,8 @@ Check that an expectation has passed after a condition has been evaluated.
 
 Check that an expectation has passed after a condition has been evaluated and throw an error if it failed.
 
-Current page is require(\_:\_:sourceLocation:)
 
 ## Parameterized Test Declaration
-[Skip Navigation](https://developer.apple.com/documentation/testing/test(_:_:arguments:)-8kn7a#app-main)
-
-- [Swift Testing](https://developer.apple.com/documentation/testing)
-- Test(\_:\_:arguments:)
-
 Macro
 
 # Test(\_:\_:arguments:)
@@ -6686,14 +6053,8 @@ A protocol for customizing how arguments passed to parameterized tests are encod
 
 A single test case from a parameterized [`Test`](https://developer.apple.com/documentation/testing/test).
 
-Current page is Test(\_:\_:arguments:)
 
 ## Swift Testing Macro
-[Skip Navigation](https://developer.apple.com/documentation/testing/require(_:_:sourcelocation:)-5l63q#app-main)
-
-- [Swift Testing](https://developer.apple.com/documentation/testing)
-- require(\_:\_:sourceLocation:)
-
 Macro
 
 # require(\_:\_:sourceLocation:)
@@ -6747,16 +6108,9 @@ Check that an expectation has passed after a condition has been evaluated.
 
 Unwrap an optional value or, if it is `nil`, fail and throw an error.
 
-Current page is require(\_:\_:sourceLocation:)
 
 ## Condition Trait Testing
-[Skip Navigation](https://developer.apple.com/documentation/testing/conditiontrait/enabled(_:sourcelocation:_:)#app-main)
-
-- [Swift Testing](https://developer.apple.com/documentation/testing)
-- [ConditionTrait](https://developer.apple.com/documentation/testing/conditiontrait)
-- enabled(\_:sourceLocation:\_:)
-
-Type Method
+[Type Method](https://developer.apple.com/documentation/testing/conditiontrait/enabled(_:sourcelocation:_:))
 
 # enabled(\_:sourceLocation:\_:)
 
@@ -6792,14 +6146,8 @@ A closure that contains the trait’s custom condition logic. If this closure re
 
 An instance of [`ConditionTrait`](https://developer.apple.com/documentation/testing/conditiontrait) that evaluates the closure you provide.
 
-Current page is enabled(\_:sourceLocation:\_:)
 
 ## Known Issue Invocation
-[Skip Navigation](https://developer.apple.com/documentation/testing/withknownissue(_:isintermittent:sourcelocation:_:when:matching:)#app-main)
-
-- [Swift Testing](https://developer.apple.com/documentation/testing)
-- withKnownIssue(\_:isIntermittent:sourceLocation:\_:when:matching:)
-
 Function
 
 # withKnownIssue(\_:isIntermittent:sourceLocation:\_:when:matching:)
@@ -6888,14 +6236,8 @@ Invoke a function that has a known issue that is expected to occur during its ex
 
 A function that is used to match known issues.
 
-Current page is withKnownIssue(\_:isIntermittent:sourceLocation:\_:when:matching:)
 
 ## Parameterized Testing in Swift
-[Skip Navigation](https://developer.apple.com/documentation/testing/test(_:_:arguments:_:)#app-main)
-
-- [Swift Testing](https://developer.apple.com/documentation/testing)
-- Test(\_:\_:arguments:\_:)
-
 Macro
 
 # Test(\_:\_:arguments:\_:)
@@ -6966,14 +6308,8 @@ A protocol for customizing how arguments passed to parameterized tests are encod
 
 A single test case from a parameterized [`Test`](https://developer.apple.com/documentation/testing/test).
 
-Current page is Test(\_:\_:arguments:\_:)
 
 ## Test Declaration Macro
-[Skip Navigation](https://developer.apple.com/documentation/testing/test(_:_:)#app-main)
-
-- [Swift Testing](https://developer.apple.com/documentation/testing)
-- Test(\_:\_:)
-
 Macro
 
 # Test(\_:\_:)
@@ -7029,5 +6365,3 @@ A type representing a test or suite.
 [`macro Suite(String?, any SuiteTrait...)`](https://developer.apple.com/documentation/testing/suite(_:_:))
 
 Declare a test suite.
-
-Current page is Test(\_:\_:)

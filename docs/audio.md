@@ -1,15 +1,14 @@
 ---
-summary: 'Review Audio Architecture guidance'
+summary: 'Recording, transcription and speech synthesis with TachikomaAudio'
 read_when:
-  - 'planning work related to audio architecture'
-  - 'debugging or extending features described here'
+  - 'Tracing audio requests from Peekaboo to a provider'
 ---
 
 # Audio Architecture
 
 ## Overview
 
-The Peekaboo audio system is built on top of TachikomaAudio, a dedicated audio module that provides comprehensive audio processing capabilities including transcription, speech synthesis, and audio recording. This document describes the architecture and usage of audio functionality in Peekaboo.
+Peekaboo uses TachikomaAudio for transcription, speech synthesis and recording.
 
 ## Architecture
 
@@ -276,12 +275,7 @@ say -o test_audio.wav --data-format=LEI16@22050 "Hello world, this is a test aud
 
 ### From Direct OpenAI API to TachikomaAudio
 
-The audio system was refactored from using direct OpenAI API calls in PeekabooAIService to using the comprehensive TachikomaAudio module. This provides:
-
-1. **Better separation of concerns**: Audio functionality is isolated in its own module
-2. **Multiple provider support**: Easy to switch between OpenAI, Groq, Deepgram, etc.
-3. **Type safety**: Strongly typed models, requests, and responses
-4. **Reusability**: Audio functionality can be used across different projects
+`PeekabooAIService` now uses TachikomaAudio instead of calling OpenAI directly. The module provides typed models, requests and responses that other projects can reuse across providers such as OpenAI, Groq and Deepgram.
 
 ### Breaking Changes
 

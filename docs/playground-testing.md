@@ -1,8 +1,7 @@
 ---
-summary: 'Review Peekaboo Playground Testing Methodology guidance'
+summary: 'Playground checks for background automation and native action logs'
 read_when:
-  - 'planning work related to peekaboo playground testing methodology'
-  - 'debugging or extending features described here'
+  - 'Verifying which Playground window received an action'
 ---
 
 # Peekaboo Playground Testing Methodology
@@ -78,7 +77,6 @@ observation and verify the later state without replay.
 After confirming the minimized state and unchanged identity, use
 `window restore --pid "$PLAYGROUND_PID" --window-id "$WINDOW_ID" --json` and verify again.
 `window focus` deliberately makes an app foreground; reserve it for a separately authorized foreground test.
-The removed v3 command `peekaboo list windows` is not an alias for `peekaboo window list`.
 
 ### Menu selection
 

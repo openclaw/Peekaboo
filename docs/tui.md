@@ -1,13 +1,12 @@
 ---
-summary: 'Review Terminal Output Modes and Progressive Enhancement guidance'
+summary: 'Agent text output modes and terminal capability checks'
 read_when:
-  - 'planning work related to terminal output modes and progressive enhancement'
-  - 'debugging or extending features described here'
+  - 'Choosing compact or minimal output for a terminal or CI'
 ---
 
 # Terminal Output Modes and Progressive Enhancement
 
-Peekaboo's agent command automatically adjusts its output for modern terminals while staying CI-friendly.
+The agent command adjusts text output to the terminal or CI environment.
 
 > **Note**: The TermKit-based TUI was retired in November 2025. The agent now focuses on enhanced, compact, and minimal text output modes.
 
@@ -67,7 +66,7 @@ Task completed in 2m 15s with 5 tools
 
 ## Terminal Detection
 
-Peekaboo performs comprehensive terminal capability detection:
+Peekaboo checks these terminal capabilities:
 
 ```swift
 struct TerminalCapabilities {

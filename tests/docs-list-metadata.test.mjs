@@ -5,6 +5,36 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import test from 'node:test';
 
+const readRepoFile = (file) => readFileSync(new URL(`../${file}`, import.meta.url), 'utf8');
+
+test('manual Homebrew instructions describe the URL-based version in the formula', () => {
+  const formula = readRepoFile('homebrew/peekaboo.rb');
+  const guide = readRepoFile('docs/homebrew-setup.md');
+  assert.match(formula, /^  url ".*\/download\/v[\d.]+\//m);
+  assert.doesNotMatch(formula, /^  version /m);
+  assert.match(guide, /updates .*URL and `sha256`/);
+  assert.match(guide, /version from the .*URL/i);
+});
+
+test('pblog guide links to the profile instructions and lists every default subsystem', () => {
+  const guide = readRepoFile('docs/reports/pblog-guide.md');
+  const links = [...guide.matchAll(/\]\(([^)]*logging-profiles\/README\.md)\)/g)];
+  assert.ok(links.length > 0);
+  for (const [, link] of links) assert.ok(readRepoFile(`docs/reports/${link}`));
+  const predicate = readRepoFile('scripts/pblog.sh').match(/PREDICATE="\(subsystem .+/)[0];
+  const defaults = predicate.match(/boo\.peekaboo[.a-z]*/g);
+  const documented = [...guide.matchAll(/^- `(boo\.peekaboo[.a-z]*)`/gm)].map(([, name]) => name);
+  assert.deepEqual(documented.sort(), defaults.sort());
+});
+
+test('build priority proposal does not point to missing commands or documents', () => {
+  const note = readRepoFile('docs/research/intelligent-build-prioritization.md');
+  const { scripts } = JSON.parse(readRepoFile('package.json'));
+  for (const [, command] of note.matchAll(/(?:p?npm) run ([\w:-]+)/g)) assert.ok(command in scripts, command);
+  for (const [, link] of note.matchAll(/\]\((?!https?:)([^)]+)\)/g)) assert.ok(readRepoFile(`docs/research/${link}`));
+  assert.match(note.split('## ')[0], /not implemented/i);
+});
+
 function runListing(t, files) {
   const root = mkdtempSync(path.join(os.tmpdir(), 'peekaboo-docs-list-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
