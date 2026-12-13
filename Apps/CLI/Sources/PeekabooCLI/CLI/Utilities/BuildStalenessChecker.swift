@@ -1,20 +1,15 @@
 import Foundation
 import PeekabooFoundation
 
-/// Check if the CLI binary is stale compared to the current git state.
 /// Only runs in debug builds when git config 'peekaboo.check-build-staleness' is true.
 func checkBuildStaleness() {
     guard isBuildStalenessCheckEnabled() else { return }
 
-    // Check 1: Git commit comparison
     checkGitCommitStaleness()
 
-    // Check 2: File modification time comparison
     checkFileModificationStaleness()
 }
 
-/// Return true when `peekaboo.check-build-staleness` is enabled.
-///
 /// This runs on every debug CLI start, so avoid spawning `git config` for the common
 /// disabled path. Environment override keeps a cheap opt-in for CI and local debugging.
 func isBuildStalenessCheckEnabled(
@@ -115,7 +110,6 @@ func findGitConfigPath(startingAt directory: URL, fileManager: FileManager = .de
     return nil
 }
 
-/// Check if the embedded git commit differs from the current git commit
 private func checkGitCommitStaleness() {
     // Raw SwiftPM builds intentionally omit exact provenance, so avoid spawning Git for them.
     let embeddedCommit = Version.sourceCommit
@@ -128,7 +122,6 @@ private func checkGitCommitStaleness() {
         let currentCommit = rawCommitString?
             .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
 
-        // Compare commits
         if !currentCommit.isEmpty && currentCommit != embeddedCommit {
             logError("❌ CLI binary is outdated and needs to be rebuilt!")
             logError("   Built with commit: \(embeddedCommit)")
@@ -144,15 +137,12 @@ func shouldCheckGitCommitStaleness(embeddedCommit: String) -> Bool {
     SourceProvenance.exactCommit(embeddedCommit) != nil
 }
 
-/// Check if any tracked files have been modified after the build time
 private func checkFileModificationStaleness() {
-    // Parse build date from Version.buildDate (ISO 8601 format)
     let dateFormatter = ISO8601DateFormatter()
     guard let buildDate = dateFormatter.date(from: Version.buildDate) else {
         return // Could not parse build date, skip check
     }
 
-    // Get git repository root
     guard let gitRoot = getGitRepositoryRoot() else {
         return // Could not determine git root, skip check
     }
@@ -160,10 +150,8 @@ private func checkFileModificationStaleness() {
     if let statusData = runGitStalenessProbe(arguments: ["status", "--porcelain=1"]) {
         let statusOutput = String(data: statusData, encoding: .utf8) ?? ""
 
-        // Parse git status output
         let modifiedFiles = parseGitStatusOutput(statusOutput)
 
-        // Check each modified file's modification time
         for filePath in modifiedFiles where
             isFileNewerThanBuild(filePath: filePath, buildDate: buildDate, gitRoot: gitRoot) {
             logError("❌ CLI binary is outdated and needs to be rebuilt!")
@@ -176,10 +164,7 @@ private func checkFileModificationStaleness() {
     }
 }
 
-/// Parse git status --porcelain=1 output to extract file paths
-/// Format: "XY filename" or "XY orig_path -> new_path" for renames
 private func parseGitStatusOutput(_ output: String) -> [String] {
-    // Parse git status --porcelain=1 output to extract file paths
     let lines = output.components(separatedBy: .newlines)
     var filePaths: [String] = []
 
@@ -194,16 +179,13 @@ private func parseGitStatusOutput(_ output: String) -> [String] {
         let statusCodes = String(trimmed.prefix(2))
         var filePath = String(trimmed.dropFirst(2)) // Skip "XY"
 
-        // Remove leading space if present
         if filePath.hasPrefix(" ") {
             filePath = String(filePath.dropFirst())
         }
 
-        // Include files that are modified (M), added (A), or have other changes
         // Skip deleted files (D) since they can't be newer than build
         if statusCodes.contains("M") || statusCodes.contains("A") || statusCodes.contains("R") || statusCodes
             .contains("C") || statusCodes.contains("U") {
-            // Handle renamed files: "orig_path -> new_path"
             // For renames, we want to check the new path
             if filePath.contains(" -> ") {
                 let components = filePath.components(separatedBy: " -> ")
@@ -212,7 +194,6 @@ private func parseGitStatusOutput(_ output: String) -> [String] {
                 }
             }
 
-            // Handle quoted paths (git quotes paths with special characters)
             let cleanPath = filePath.hasPrefix("\"") && filePath.hasSuffix("\"")
                 ? String(filePath.dropFirst().dropLast())
                 : filePath
@@ -223,7 +204,6 @@ private func parseGitStatusOutput(_ output: String) -> [String] {
     return filePaths
 }
 
-/// Get the git repository root directory
 private func getGitRepositoryRoot() -> String? {
     guard let data = runGitStalenessProbe(arguments: ["rev-parse", "--show-toplevel"]),
           let output = String(data: data, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines),
@@ -234,9 +214,7 @@ private func getGitRepositoryRoot() -> String? {
     return output
 }
 
-/// Check if a file's modification time is newer than the build date
 private func isFileNewerThanBuild(filePath: String, buildDate: Date, gitRoot: String) -> Bool {
-    // Check if a file's modification time is newer than the build date
     let fileManager = FileManager.default
     // Git status paths are relative to repository root, not current directory
     let fullPath = (filePath.hasPrefix("/")) ? filePath : "\(gitRoot)/\(filePath)"
@@ -247,7 +225,6 @@ private func isFileNewerThanBuild(filePath: String, buildDate: Date, gitRoot: St
             return modificationDate > buildDate
         }
     } catch {
-        // File might not exist or be accessible, skip this check
         return false
     }
 

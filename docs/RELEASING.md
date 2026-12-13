@@ -18,7 +18,7 @@ SwiftPM adds absolute toolchain search paths for its back-deployed Swift librari
 CLI builders remove those `LC_RPATH` entries per architecture before signing,
 retaining `/usr/lib/swift` and `@loader_path` for the bundled compatibility libraries.
 The runtime verifier rejects absolute rpaths outside `/usr/lib`, including in slices
-without compatibility imports; hosted app and terminal bundle checks audit every Mach-O too.
+without compatibility imports. Hosted app checks audit every Mach-O in the bundle.
 
 Prepare all version surfaces using the existing release preflight and date the
 root and CLI changelog sections. The hosted workflow extracts release notes
@@ -68,18 +68,5 @@ The `release` environment needs `MACOS_SIGNING_P12`,
 `MACOS_SIGNING_P12_PASSWORD`, `ASC_KEY_ID`, `ASC_ISSUER_ID`,
 `ASC_PRIVATE_KEY_P8` and `SPARKLE_PRIVATE_KEY`. The repository's
 `HOMEBREW_TAP_TOKEN` handles the tap handoff. No security settings are changed by
-this workflow. Local source, native artifact, package-resolution, signature and
-archive verification helpers remain available for development.
-
-## Terminal qualification notarization
-
-`scripts/build-terminal-artifacts.sh` retains a separate fleet/qualification path;
-it does not publish releases. Its `scripts/build-terminal-dmg.sh` uses the shared
-locked `dmgbuild` runner and settings. `scripts/notarize-terminal-artifact.sh`
-notarizes already-signed artifacts with `--notary-transport auto|notarytool|api`.
-With API-key credentials, `auto` retries the retained submission bytes through
-`scripts/notary-api-submit.py` after a notarytool transport failure, including a
-failed history preflight. An Apple `Invalid` or `Rejected` verdict is not retried
-through another transport. Existing keychain profiles use notarytool only;
-`--notary-transport api` requires API-key credentials. This fallback preserves
-the existing acceptance, stapling and final artifact-verification requirements.
+this workflow. Local source, native artifact, package-resolution and signature
+verification helpers remain available for development.

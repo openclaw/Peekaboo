@@ -117,7 +117,7 @@ extension PeekabooServices: PeekabooBridgeBrowserSessionBootstrapProviding {
         let projected = request.isReadOnly ? result : try result.projectingMutationProgress(for: calls)
         return try PeekabooBridgeBrowserExecutionResult(
             response: Self.bridgeToolResponse(from: projected.response),
-            connectionReceipt: Self.bridgeReceipt(from: projected.connectionReceipt),
+            connectionReceipt: projected.connectionReceipt.bridgeReceipt,
             completedCallCount: projected.completedCallCount,
             dispatchedCallCount: projected.dispatchedCallCount,
             actionFailure: projected.actionFailure,

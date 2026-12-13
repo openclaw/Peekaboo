@@ -1,7 +1,6 @@
 import Darwin
 import Foundation
 
-/// Comprehensive terminal capability detection for progressive enhancement
 struct TerminalCapabilities {
     /// Whether stdin is connected to a terminal and can drive an interactive input loop.
     let isInputInteractive: Bool
@@ -14,11 +13,7 @@ struct TerminalCapabilities {
     let isCI: Bool
     let isPiped: Bool
 
-    /// Detect optimal output mode based on terminal capabilities
     var recommendedOutputMode: OutputMode {
-        // Explicit overrides handled elsewhere
-
-        // Environment-based fallbacks
         if !self.isInteractive || self.isCI || self.isPiped {
             return .minimal
         }
@@ -28,14 +23,11 @@ struct TerminalCapabilities {
     }
 }
 
-/// Terminal detection utilities following modern CLI best practices
 enum TerminalDetector {
     @TaskLocal
     static var standardOutputFileDescriptor: Int32?
 
-    /// Detect comprehensive terminal capabilities
     static func detectCapabilities() -> TerminalCapabilities {
-        // Detect comprehensive terminal capabilities
         let isInputInteractive = self.isInteractiveTerminal(STDIN_FILENO)
         let outputFileDescriptor = self.standardOutputFileDescriptor ?? STDOUT_FILENO
         let isInteractive = self.isInteractiveTerminal(outputFileDescriptor)
@@ -59,23 +51,15 @@ enum TerminalDetector {
         )
     }
 
-    // MARK: - Core Detection Methods
-
-    /// Check if stdout is connected to an interactive terminal
     private static func isInteractiveTerminal(_ outputFileDescriptor: Int32) -> Bool {
-        // Check if stdout is connected to an interactive terminal
         isatty(outputFileDescriptor) != 0
     }
 
-    /// Check if output is being piped or redirected
     private static func isPipedOutput(_ outputFileDescriptor: Int32) -> Bool {
-        // Check if output is being piped or redirected
         isatty(outputFileDescriptor) == 0
     }
 
-    /// Detect CI/automation environments
     private static func isCIEnvironment() -> Bool {
-        // Detect CI/automation environments
         let ciVariables = [
             "CI", "CONTINUOUS_INTEGRATION",
             "GITHUB_ACTIONS", "GITHUB_WORKSPACE",
@@ -94,13 +78,10 @@ enum TerminalDetector {
         return ciVariables.contains { env[$0] != nil }
     }
 
-    /// Get terminal dimensions using ioctl
     private static func getTerminalDimensions(_ outputFileDescriptor: Int32) -> (width: Int, height: Int) {
-        // Get terminal dimensions using ioctl
         var windowSize = winsize()
 
         guard ioctl(outputFileDescriptor, TIOCGWINSZ, &windowSize) == 0 else {
-            // Fallback to environment variables
             let width = Int(ProcessInfo.processInfo.environment["COLUMNS"] ?? "80") ?? 80
             let height = Int(ProcessInfo.processInfo.environment["LINES"] ?? "24") ?? 24
             return (width, height)
@@ -112,11 +93,7 @@ enum TerminalDetector {
         )
     }
 
-    // MARK: - Color Support Detection
-
-    /// Detect color support using multiple methods
     private static func detectColorSupport(termType: String?, isInteractive: Bool) -> Bool {
-        // Detect color support using multiple methods
         guard isInteractive else { return false }
 
         // Method 1: Check COLORTERM environment variable (most reliable)
@@ -124,7 +101,6 @@ enum TerminalDetector {
             return !colorTerm.isEmpty
         }
 
-        // Method 2: Check TERM variable patterns
         if let term = termType {
             let colorTermPatterns = [
                 "color", "256color", "truecolor", "24bit",
@@ -135,7 +111,6 @@ enum TerminalDetector {
                 return true
             }
 
-            // Known color-capable terminals
             let colorTerminals = [
                 "xterm", "screen", "tmux", "rxvt", "konsole",
                 "gnome", "mate", "xfce", "terminology", "kitty",
@@ -147,7 +122,6 @@ enum TerminalDetector {
             }
         }
 
-        // Method 3: Platform-specific defaults
         #if os(macOS)
         // macOS Terminal.app and most modern terminals support colors
         return true
@@ -157,17 +131,13 @@ enum TerminalDetector {
         #endif
     }
 
-    /// Detect true color (24-bit) support
     private static func detectTrueColorSupport() -> Bool {
-        // Detect true color (24-bit) support
         let env = ProcessInfo.processInfo.environment
 
-        // Check COLORTERM for explicit true color support
         if let colorTerm = env["COLORTERM"] {
             return colorTerm.contains("truecolor") || colorTerm.contains("24bit")
         }
 
-        // Check for terminals known to support true color
         if let term = env["TERM"] {
             let trueColorTerminals = [
                 "iterm", "kitty", "alacritty", "wezterm",
@@ -184,14 +154,9 @@ enum TerminalDetector {
         #endif
     }
 
-    // MARK: - Utility Methods
-
-    /// Check if we should force a specific output mode based on environment
     static func shouldForceOutputMode() -> OutputMode? {
-        // Check if we should force a specific output mode based on environment
         let env = ProcessInfo.processInfo.environment
 
-        // Check for explicit output mode environment variables
         if let mode = env["PEEKABOO_OUTPUT_MODE"] {
             switch mode.lowercased() {
             case "minimal", "simple": return .minimal
@@ -201,12 +166,10 @@ enum TerminalDetector {
             }
         }
 
-        // Check for NO_COLOR standard
         if env["NO_COLOR"] != nil {
             return .minimal
         }
 
-        // Check for explicit color forcing
         if env["FORCE_COLOR"] != nil || env["CLICOLOR_FORCE"] != nil {
             return .enhanced
         }
@@ -215,10 +178,7 @@ enum TerminalDetector {
     }
 }
 
-// MARK: - Output Mode Extensions
-
 extension OutputMode {
-    /// Get a human-readable description of the output mode
     var description: String {
         switch self {
         case .minimal:
@@ -234,7 +194,6 @@ extension OutputMode {
         }
     }
 
-    /// Check if this mode supports colors
     var supportsColors: Bool {
         switch self {
         case .minimal, .quiet:

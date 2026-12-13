@@ -218,7 +218,8 @@ public class RemoteUIAutomationService: DetectElementsRequestTimeoutAdjusting, T
         targetProcessIdentifier: pid_t) async throws
     {
         guard self.supportsTargetedClicks else {
-            throw Self.targetedClickUnavailableError(
+            throw Self.targetedUnavailableError(
+                action: "clicks",
                 reason: self.targetedClickUnavailableReason,
                 requiresEventSynthesizingPermission: self.targetedClickRequiresEventSynthesizingPermission)
         }
@@ -293,7 +294,8 @@ public class RemoteUIAutomationService: DetectElementsRequestTimeoutAdjusting, T
                 "Remote bridge host does not support exact-window background clicks")
         }
         guard self.supportsTargetedClicks else {
-            throw Self.targetedClickUnavailableError(
+            throw Self.targetedUnavailableError(
+                action: "clicks",
                 reason: self.targetedClickUnavailableReason,
                 requiresEventSynthesizingPermission: self.targetedClickRequiresEventSynthesizingPermission)
         }
@@ -323,7 +325,8 @@ public class RemoteUIAutomationService: DetectElementsRequestTimeoutAdjusting, T
                 "Remote bridge host does not support exact-window background clicks")
         }
         guard self.supportsTargetedClicks else {
-            throw Self.targetedClickUnavailableError(
+            throw Self.targetedUnavailableError(
+                action: "clicks",
                 reason: self.targetedClickUnavailableReason,
                 requiresEventSynthesizingPermission: self.targetedClickRequiresEventSynthesizingPermission)
         }
@@ -406,7 +409,8 @@ public class RemoteUIAutomationService: DetectElementsRequestTimeoutAdjusting, T
         targetProcessIdentifier: pid_t) async throws -> TypeResult
     {
         guard self.supportsTargetedTypeActions else {
-            throw Self.targetedTypeUnavailableError(
+            throw Self.targetedUnavailableError(
+                action: "typing",
                 reason: self.targetedTypeUnavailableReason,
                 requiresEventSynthesizingPermission: self.targetedTypeRequiresEventSynthesizingPermission)
         }
@@ -455,7 +459,8 @@ public class RemoteUIAutomationService: DetectElementsRequestTimeoutAdjusting, T
 
     public func hotkey(keys: String, holdDuration: Int, targetProcessIdentifier: pid_t) async throws {
         guard self.supportsTargetedHotkeys else {
-            throw Self.targetedHotkeyUnavailableError(
+            throw Self.targetedUnavailableError(
+                action: "hotkeys",
                 reason: self.targetedHotkeyUnavailableReason,
                 requiresEventSynthesizingPermission: self.targetedHotkeyRequiresEventSynthesizingPermission)
         }
@@ -466,16 +471,7 @@ public class RemoteUIAutomationService: DetectElementsRequestTimeoutAdjusting, T
                 holdDuration: holdDuration,
                 targetProcessIdentifier: targetProcessIdentifier)
         } catch let envelope as PeekabooBridgeErrorEnvelope {
-            switch envelope.code {
-            case .permissionDenied:
-                throw Self.permissionDeniedError(for: envelope)
-            case .invalidRequest:
-                throw PeekabooError.invalidInput(envelope.message)
-            case .operationNotSupported:
-                throw PeekabooError.serviceUnavailable(envelope.message)
-            default:
-                throw envelope
-            }
+            throw Self.targetedHotkeyError(envelope)
         }
     }
 
@@ -496,16 +492,7 @@ public class RemoteUIAutomationService: DetectElementsRequestTimeoutAdjusting, T
                 holdDuration: holdDuration,
                 expectedProcessIdentity: expectedProcessIdentity)
         } catch let envelope as PeekabooBridgeErrorEnvelope {
-            switch envelope.code {
-            case .permissionDenied:
-                throw Self.permissionDeniedError(for: envelope)
-            case .invalidRequest:
-                throw PeekabooError.invalidInput(envelope.message)
-            case .operationNotSupported:
-                throw PeekabooError.serviceUnavailable(envelope.message)
-            default:
-                throw envelope
-            }
+            throw Self.targetedHotkeyError(envelope)
         }
     }
 
@@ -543,19 +530,21 @@ public class RemoteUIAutomationService: DetectElementsRequestTimeoutAdjusting, T
         }
     }
 
-    private static func targetedHotkeyUnavailableError(
-        reason: String?,
-        requiresEventSynthesizingPermission: Bool) -> PeekabooError
-    {
-        if requiresEventSynthesizingPermission {
-            return .permissionDeniedEventSynthesizing
+    private static func targetedHotkeyError(_ envelope: PeekabooBridgeErrorEnvelope) -> any Error {
+        switch envelope.code {
+        case .permissionDenied:
+            self.permissionDeniedError(for: envelope)
+        case .invalidRequest:
+            PeekabooError.invalidInput(envelope.message)
+        case .operationNotSupported:
+            PeekabooError.serviceUnavailable(envelope.message)
+        default:
+            envelope
         }
-
-        return .serviceUnavailable(
-            reason ?? "Remote bridge host does not support background hotkeys; use --no-remote or update the host")
     }
 
-    private static func targetedTypeUnavailableError(
+    private static func targetedUnavailableError(
+        action: String,
         reason: String?,
         requiresEventSynthesizingPermission: Bool) -> PeekabooError
     {
@@ -564,19 +553,7 @@ public class RemoteUIAutomationService: DetectElementsRequestTimeoutAdjusting, T
         }
 
         return .serviceUnavailable(
-            reason ?? "Remote bridge host does not support background typing; use --no-remote or update the host")
-    }
-
-    private static func targetedClickUnavailableError(
-        reason: String?,
-        requiresEventSynthesizingPermission: Bool) -> PeekabooError
-    {
-        if requiresEventSynthesizingPermission {
-            return .permissionDeniedEventSynthesizing
-        }
-
-        return .serviceUnavailable(
-            reason ?? "Remote bridge host does not support background clicks; use --no-remote or update the host")
+            reason ?? "Remote bridge host does not support background \(action); use --no-remote or update the host")
     }
 
     private static func inspectAccessibilityTreeUnavailableError(reason: String?) -> PeekabooError {

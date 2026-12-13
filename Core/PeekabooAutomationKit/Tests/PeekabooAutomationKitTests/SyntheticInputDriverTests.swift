@@ -299,6 +299,46 @@ struct SyntheticInputDriverTests {
     }
 
     @Test
+    func `zero delay pointer step cancels before the next point`() async throws {
+        let operation = Task {
+            try await GestureService.pauseBetweenSteps(for: .zero)
+        }
+        operation.cancel()
+        await #expect(throws: CancellationError.self) {
+            try await operation.value
+        }
+    }
+
+    @Test
+    func `zero delay scroll cancels after the first synthetic tick`() async throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("scroll-zero-delay-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let point = CGPoint(x: 20, y: 40)
+        let synthetic = RecordingSyntheticInputDriver(currentLocation: point)
+        synthetic.onScroll = {
+            withUnsafeCurrentTask { $0?.cancel() }
+        }
+        let service = ScrollService(
+            snapshotManager: InMemorySnapshotManager(),
+            inputPolicy: UIInputPolicy(defaultStrategy: .synthOnly),
+            syntheticInputDriver: synthetic,
+            desktopOperationExecutor: DesktopOperationExecutor(
+                laneCoordinator: DesktopOperationLaneCoordinator(coordinationRootURL: root)))
+        let operation = Task {
+            try await service.scroll(ScrollRequest(
+                direction: .down, amount: 2, delay: 0, foreground: true))
+        }
+        await #expect(throws: CancellationError.self) {
+            _ = try await operation.value
+        }
+        #expect(synthetic.events == [
+            .currentLocation,
+            .scroll(deltaX: 0, deltaY: -50, at: point),
+        ])
+    }
+
+    @Test
     func `type action security tracks only nonempty text delivered to a secure field`() {
         #expect(TypeService.actionTypesSensitiveText(.text("secret"), focusedElementIsSecure: true))
         #expect(!TypeService.actionTypesSensitiveText(.text(""), focusedElementIsSecure: true))

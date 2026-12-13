@@ -169,9 +169,7 @@ signing-capability registration or bind leaves the runtime stopped and does not 
 
 Native embedding clients that need a split pointer down/up sequence can use
 `ExactWindowHeldPointerLifecycleServiceProtocol`. This API is intentionally absent from the standalone CLI and MCP
-tool catalog. The source-bound `peekaboo-certification-controller --held-pointer-plan` mode exercises this same
-embedding API for physical release qualification; it is not an end-user input command. Create one opaque owner,
-begin with an exact process-generation/window/bounds target and a bounded
+tool catalog. Create one opaque owner, begin with an exact process-generation/window/bounds target and a bounded
 expiry, then release or revoke with the returned opaque hold receipt. Mouse-down retains that exact window's mutation
 lane across calls. A matching release, explicit owner disconnect, caller cancellation, target drift, or watchdog expiry
 wins terminal cleanup exactly once. Mouse-up is sent only while the original process generation remains live; if its
@@ -579,8 +577,7 @@ private certification. The Swift `validateIntegrity()` API proves canonical enco
 operation semantics, but not listener provenance: the bundle carries its own self-signed listener. Certification uses
 `validate(trustAnchor:)` with an exact listener attestation, public key, or digest obtained from an independently
 authenticated live handshake. `peekaboo bridge receipt validate` exposes that anchored verification and reports the
-authenticated host source commit and negotiated protocol separately from the protocol-1.29 receipt floor. The live
-multi-target coordinator validates every exported bundle against the exact connected listener before certification.
+authenticated host source commit and negotiated protocol separately from the protocol-1.29 receipt floor.
 
 Protocol 1.29 result validation is driven by one exhaustive semantic plan shared by server finalization and receipt
 verification. It classifies the response family, allowed delivery/mode alternatives, fixed or operation-dependent unit
@@ -595,7 +592,7 @@ Peekaboo BridgeHost validates callers before processing any request:
 - Reads the peer PID via `getsockopt(..., LOCAL_PEERPID, ...)`.
 - Validates the peer’s **code signature TeamID** via Security.framework (`SecCodeCopyGuestWithAttributes`).
 - Rejects any process not signed by an allowlisted TeamID (default: `FWJYW4S8P8`, plus `Y5PE65HELJ` for transition-era CLI compatibility).
-- Peekaboo.app additionally admits only the exact signing identifiers of its CLI, GUI, and source-bound certification controller (`boo.peekaboo.peekaboo-certification-controller`). The controller retains its own matched-build checks; this admission does not grant CLI-only certification, browser-handoff, or Agent operations to other clients.
+- Peekaboo.app additionally requires an exact CLI, GUI, or certification signing identifier as defined by `PeekabooBridgeConstants`. Admission does not grant CLI-only certification, browser-handoff, or Agent operations to other clients.
 
 Unsigned source builds, including Homebrew core's `peekaboo` formula, normally cannot use trusted Bridge or daemon
 hosts; prefer the [notarized tap or npm CLI installs](install.md#homebrew-recommended).

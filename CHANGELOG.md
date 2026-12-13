@@ -8,6 +8,9 @@
 - Keep agent-terminal components within their available width while preserving styled labels, setting values, and nested quote text; update TauTUI to the reviewed rendering fixes. Thanks @SebTardif! [TauTUI#30](https://github.com/steipete/TauTUI/pull/30).
 - Prevent crashes when calculating step delays for very long foreground drags and moves. Thanks @SebTardif! #1216.
 - Fresh `see` captures now accept window titles from en-GB Google Chrome with several profiles. Thanks @bojanx100! #1207, fixes #1206.
+- Retire the local background computer use qualification and multi-target certification tooling (scripts, `peekaboo-certification-controller`, its docs and tests); releases continue to publish only through the hosted release workflow.
+- Reject empty coordinate components in `peekaboo click --at` instead of clicking at an unintended position.
+- Stop foreground drags, moves, and scrolls on cancellation even with zero delay between events. Thanks @SebTardif! #1217.
 - Test the actual custom provider connection before enabling Add Provider in Mac settings, and show connection failures.
 - Show nested controls at Essential and Moderate detail in Inspector and keep parent links intact when assigning display IDs.
 

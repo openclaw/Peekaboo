@@ -4,37 +4,20 @@ import Foundation
 import PeekabooCore
 import PeekabooFoundation
 
-/// Moves the mouse cursor to specific coordinates or UI elements.
 @available(macOS 14.0, *)
 @MainActor
 struct MoveCommand: ActionOutputFormattable, ErrorHandlingCommand, OutputFormattable, InjectedRuntimeBackedCommand {
-    @Option(
-        help: "x,y — target-relative when --app/--window-* given; global otherwise (use --global for explicit global)"
-    )
     var at: String?
-
-    @Option(help: "Opaque element ID copied from current see output")
     var on: String?
-
     @OptionGroup var target: InteractionTargetOptions
     @OptionGroup var focusOptions: FocusCommandOptions
 
-    @Flag(help: "Treat --at as global screen coordinates even when target options are supplied")
     var global = false
-
-    @Flag(help: "Use natural smooth movement (equivalent to --profile human)")
     var smooth = false
 
-    @Option(help: "Movement duration (bare values are milliseconds; enables natural movement)")
     var duration: CLIDuration?
-
-    @Option(help: "Number of movement samples (automatic for human, default: 20 for linear)")
     var steps: Int?
-
-    @Option(help: "Movement profile: human or linear (default: human for animated moves, otherwise linear)")
     var profile: String?
-
-    @Option(help: "Snapshot ID for element resolution, or 'latest'")
     var snapshot: String?
     @RuntimeStorage var runtime: CommandRuntime?
 
@@ -61,7 +44,6 @@ struct MoveCommand: ActionOutputFormattable, ErrorHandlingCommand, OutputFormatt
             )
         }
 
-        // Validate coordinates format if provided
         if let coordString = self.at {
             let parts = coordString.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }
             guard parts.count == 2,
@@ -107,7 +89,6 @@ struct MoveCommand: ActionOutputFormattable, ErrorHandlingCommand, OutputFormatt
                 distance: distance
             )
 
-            // Perform the movement
             self.resolvedRuntime.beginInteractionMutation()
             let pointerAction = try await AutomationServiceBridge.moveMouse(
                 automation: self.services.automation,

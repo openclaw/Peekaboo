@@ -13,9 +13,7 @@ workflow first; a successful command dispatch is not proof that the intended rec
 ## Prepare a signed, owned test
 
 Use the signed installed CLI for routine tests, or build and sign a source candidate using
-[the building guide](building.md). Pin the exact binary and intended Bridge host. The
-[background computer-use qualification guide](testing/background-computer-use.md) covers signed Playground artifacts,
-source identities, independent observers, and the repository-owned native matrix.
+[the building guide](building.md). Pin the exact binary and intended Bridge host.
 
 ```bash
 PEEKABOO_BIN="${PEEKABOO_BIN:-$(command -v peekaboo)}"
@@ -125,10 +123,9 @@ The log helper is useful for exploration:
 ./Apps/Playground/scripts/playground-log.sh -c Click -n 20
 ```
 
-It filters by subsystem/category, not an exact process. For qualification, scope native logs to the owned PID and the
-run's time range; do not count another instance's events. The background qualification guide defines the current
-pointer/keyboard witness contracts and their limitations. Keep captures local until inspected for unrelated/private
-content, and record exact artifact/source identities alongside commands and results.
+It filters by subsystem/category, not an exact process. Scope native logs to the owned PID and the run's time range;
+do not count another instance's events. Keep captures local until inspected for unrelated/private content, and record
+exact artifact/source identities alongside commands and results.
 
 Document a reproduced issue in `Apps/Playground/PLAYGROUND_TEST.md` with the command, expected and actual behavior,
 receiver/readback evidence, root cause, fix, and retest. Correct misleading help/examples at their owner rather than

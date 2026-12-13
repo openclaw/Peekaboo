@@ -143,8 +143,7 @@ public final class PeekabooBridgeRemoteBrowserSessionTransport: RemoteBrowserMCP
                 providerPageID: $0.providerPageID,
                 providerUIDs: $0.providerUIDs.sorted())
         }
-        let expectedBridgeReceipt = RemoteBrowserMCPClient.bridgeReceipt(
-            from: expectedSessionBinding.connectionReceipt)
+        let expectedBridgeReceipt = expectedSessionBinding.connectionReceipt.bridgeReceipt
         let result = try await self.mappingTerminalFailure {
             try await self.client.browserExecuteResult(PeekabooBridgeBrowserExecuteRequest(
                 calls: bridgeCalls,

@@ -320,16 +320,8 @@ private final class CaptureActionProcessBox: @unchecked Sendable {
         }
     }
 
-    /// Observes the child exit without reaping it so its PID/PGID cannot be reused before
-    /// process-group descendants are drained.
-    ///
-    /// Uses `WNOHANG` so timeout/cancellation can observe progress. The deadline is
-    /// the final abandon time, not the first SIGKILL time.
-    ///
-    /// This blocking waiter owns timeout and cancellation escalation so cooperative
-    /// executor load cannot let a detached SIGKILL overtake SIGTERM. The 500 ms grace
-    /// starts when TERM is actually dispatched and remains capped by the one absolute
-    /// completion deadline. Cancellation also shrinks that deadline to ~1.6 seconds.
+    /// Defer reaping until descendants drain so the PID/PGID cannot be reused.
+    /// The waiter orders TERM before KILL; grace starts at dispatch and ends by the abandon deadline.
     nonisolated func waitUntilExit(
         timeoutDeadlineNs: UInt64,
         abandonDeadlineNs: UInt64
@@ -450,10 +442,7 @@ private final class CaptureActionProcessBox: @unchecked Sendable {
         )
     }
 
-    /// A successful direct child is not a complete action while members of its process group
-    /// remain able to mutate the capture directory. Drain the group before returning so the
-    /// caller's later artifact validation is a real post-action boundary. This deliberately
-    /// owns one process group, not a hostile-process sandbox for children that call `setsid`.
+    /// Drain the group before artifact validation so descendants cannot race it.
     nonisolated func terminateRemainingProcessGroup(abandonDeadlineNs: UInt64) -> Bool {
         guard let pid = self.currentProcessIdentifier() else { return false }
         if let remaining = self.processGroupMembersExcludingLeader(pid: pid), remaining.isEmpty {
@@ -782,7 +771,7 @@ private final class CaptureActionProcessBox: @unchecked Sendable {
                     return
                 }
                 do {
-                    try await Task.sleep(nanoseconds: 1_000_000_000)
+                    try await Task.sleep(for: .seconds(1), clock: .suspending)
                 } catch {
                     return
                 }

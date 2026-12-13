@@ -14,8 +14,7 @@ extension WindowCommand.CloseSubcommand: CommanderSignatureProviding {
             flags: [
                 .commandFlag(
                     "foreground",
-                    help: "Allow focused/global fallback if AX close does not dismiss the window",
-                    long: "foreground"
+                    help: "Allow focused/global fallback if AX close does not dismiss the window"
                 ),
             ],
             optionGroups: [WindowCommandSignatures.windowOptions]
@@ -88,8 +87,7 @@ extension WindowCommand.FocusSubcommand: CommanderSignatureProviding {
             flags: [
                 .commandFlag(
                     "verify",
-                    help: "Verify the window is focused after the action",
-                    long: "verify"
+                    help: "Verify the window is focused after the action"
                 ),
             ],
             optionGroups: [WindowCommandSignatures.windowOptions, WindowCommandSignatures.windowFocusOptions]
@@ -107,8 +105,7 @@ extension WindowCommand.WindowListSubcommand: CommanderSignatureProviding {
             flags: [
                 .commandFlag(
                     "groupBySpace",
-                    help: "Group windows by Space (virtual desktop)",
-                    long: "group-by-space"
+                    help: "Group windows by Space (virtual desktop)"
                 ),
             ]
         )

@@ -1,14 +1,8 @@
-//
-//  AgentOutputDelegate.swift
-//  Peekaboo
-//
-
 import Foundation
 import PeekabooCore
 import Spinner
 import Tachikoma
 
-/// Handles agent output formatting and display for different output modes
 @available(macOS 14.0, *)
 final class AgentOutputDelegate: PeekabooCore.AgentEventDelegate {
     // MARK: - Properties
@@ -17,14 +11,12 @@ final class AgentOutputDelegate: PeekabooCore.AgentEventDelegate {
     private let jsonOutput: Bool
     private let task: String?
 
-    // Tool tracking
     private var currentTool: String?
     var toolStartTimes: [String: Date] = [:]
     var lastToolArguments: [String: [String: Any]] = [:]
     private var toolCallCount = 0
     private var totalTokens = 0
 
-    // Animation and UI
     private var spinner: Spinner?
     private var hasReceivedContent = false
     private var isThinking = false
@@ -90,7 +82,6 @@ extension AgentOutputDelegate {
         if self.outputMode == .verbose {
             print("\n🚀 Starting agent task: \(task)")
         } else if self.outputMode == .enhanced || self.outputMode == .compact {
-            // Start spinner animation (fallback color)
             self.spinner = Spinner(.dots, "Thinking...", color: .default)
             self.spinner?.start()
         } else if self.outputMode == .minimal {
@@ -142,11 +133,12 @@ extension AgentOutputDelegate {
         guard !self.shouldSkipCommunicationOutput(for: ToolType(rawValue: name)) else { return }
 
         let args = parseArguments(arguments)
-        if let previous = self.lastToolArguments[name], self.dictionariesEqual(previous, args) {
-            return // no change; avoid spamming the log
+        let previous = self.lastToolArguments[name]
+        if let previous, toolArgumentsEqual(previous, args) {
+            return
         }
-        let diffSummary = self.diffSummary(for: name, newArgs: args)
-        let (formatter, _ /* toolType */ ) = self.toolFormatter(for: name)
+        let diffSummary = toolArgumentChanges(from: previous, to: args, render: self.renderValue)
+        let (formatter, _) = self.toolFormatter(for: name)
 
         switch self.outputMode {
         case .minimal:
@@ -223,7 +215,6 @@ extension AgentOutputDelegate {
         if self.outputMode == .verbose {
             print("\n\(AgentDisplayTokens.Status.dialog) \(content)")
         } else if self.outputMode != .quiet {
-            // Stop animations when content arrives
             if self.spinner != nil {
                 self.spinner?.stop()
                 self.spinner = nil
@@ -258,7 +249,6 @@ extension AgentOutputDelegate {
             print("\n\(TerminalColor.gray)", terminator: "")
         }
 
-        // Render thinking in italic gray so it stands apart from streamed assistant text.
         print("\(TerminalColor.gray)\(TerminalColor.italic)\(content)\(TerminalColor.reset)")
         fflush(stdout)
     }
@@ -278,7 +268,6 @@ extension AgentOutputDelegate {
         self.spinner?.stop()
         self.spinner = nil
 
-        // Update token count if available
         if let usage {
             self.totalTokens = usage.inputTokens + usage.outputTokens
         }

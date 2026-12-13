@@ -62,68 +62,54 @@ extension ClickCommand: CommanderSignatureProviding {
                 .commandOption(
                     "snapshot",
                     help: "Snapshot ID; element/query clicks may use latest when omitted, but background " +
-                        "coordinates require an explicit fresh exact-window snapshot",
-                    long: "snapshot"
+                        "coordinates require an explicit fresh exact-window snapshot"
                 ),
                 .commandOption(
                     "on",
-                    help: "Opaque element ID copied from current see output",
-                    long: "on"
+                    help: "Opaque element ID copied from current see output"
                 ),
                 .commandOption(
                     "at",
                     help: "x,y — background: relative to the snapshot window; foreground: target-relative " +
-                        "with target flags, global without them. --global overrides either mode",
-                    long: "at"
+                        "with target flags, global without them. --global overrides either mode"
                 ),
                 .commandOption(
                     "waitFor",
-                    help: "Maximum wait; bare values are milliseconds, or use ms/s suffixes",
-                    long: "wait-for"
+                    help: "Maximum wait; bare values are milliseconds, or use ms/s suffixes"
                 ),
                 .commandOption(
                     "modifiers",
-                    help: "Foreground modifier keys: cmd,shift,option",
-                    long: "modifiers"
+                    help: "Foreground modifier keys: cmd,shift,option"
                 ),
             ],
             flags: [
                 .commandFlag(
                     "double",
-                    help: "Double-click instead of single click",
-                    long: "double"
+                    help: "Double-click instead of single click"
                 ),
                 .commandFlag(
                     "right",
-                    help: "Right-click (secondary click)",
-                    long: "right"
+                    help: "Right-click (secondary click)"
                 ),
                 .commandFlag(
                     "middle",
-                    help: "Middle-click with the center mouse button",
-                    long: "middle"
+                    help: "Middle-click with the center mouse button"
                 ),
                 .commandFlag(
                     "triple",
-                    help: "Triple-click instead of single click",
-                    long: "triple"
+                    help: "Triple-click instead of single click"
                 ),
                 .commandFlag(
                     "longPress",
-                    help: "Press and hold for 1.2 seconds at a stationary point (requires --foreground)",
-                    long: "long-press"
+                    help: "Press and hold for 1.2 seconds at a stationary point (requires --foreground)"
                 ),
                 .commandFlag(
                     "global",
                     help: "Treat --at as global screen coordinates instead of snapshot-window or " +
-                        "target-relative coordinates",
-                    long: "global"
+                        "target-relative coordinates"
                 ),
             ],
-            optionGroups: [
-                InteractionTargetOptions.commanderSignature(),
-                FocusCommandOptions.commanderSignature(includeBackgroundDelivery: true),
-            ]
+            optionGroups: InteractionTargetOptions.withFocus(includeBackgroundDelivery: true)
         )
     }
 }

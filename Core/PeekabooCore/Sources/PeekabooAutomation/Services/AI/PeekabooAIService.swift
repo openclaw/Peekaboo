@@ -170,7 +170,6 @@ private final class PeekabooCustomProviderModel: PeekabooCustomProviderIdentityP
     }
 }
 
-/// AI service for handling model interactions and AI-powered features
 @MainActor
 public final class PeekabooAIService {
     private let configuration: ConfigurationManager
@@ -178,12 +177,10 @@ public final class PeekabooAIService {
     private let defaultModel: LanguageModel
     private let defaultVisionModel: LanguageModel?
 
-    /// Exposed for tests (internal)
     var resolvedDefaultModel: LanguageModel {
         self.defaultModel
     }
 
-    /// Exposed for tests (internal)
     var resolvedDefaultVisionModel: LanguageModel? {
         self.defaultVisionModel
     }
@@ -249,7 +246,6 @@ public final class PeekabooAIService {
     {
         let selectedModel = try self.resolveVisionModel(model)
 
-        // Create a message with the image using Tachikoma's API
         let imageContent = ModelMessage.ContentPart.ImageContent(
             data: imageData.base64EncodedString(),
             mimeType: Self.imageMIMEType(imageData: imageData, path: path))
@@ -315,7 +311,6 @@ public final class PeekabooAIService {
 
     /// Generate text from a prompt
     public func generateText(prompt: String, model: LanguageModel? = nil) async throws -> String {
-        // Generate text from a prompt
         let selectedModel = model ?? self.defaultModel
 
         let messages = [
@@ -594,36 +589,9 @@ public final class PeekabooAIService {
         else {
             return false
         }
-        return !self.isGeneratedProviderList(
+        return !ConfigurationManager.isGeneratedAIProviderList(
             providers,
             configuredDefault: configuration.configuration?.agent?.defaultModel)
-    }
-
-    private static func isGeneratedProviderList(_ providers: String, configuredDefault: String?) -> Bool {
-        let entries = providers
-            .split(separator: ",")
-            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
-
-        if entries == ["openai/gpt-5.6", "anthropic/claude-opus-5"] ||
-            entries == ["openai/gpt-5.5", "anthropic/claude-opus-4-7"] ||
-            entries == ["openai/gpt-5.5", "anthropic/claude-opus-4-8"]
-        {
-            return true
-        }
-
-        let entriesWithoutVisionFallback = entries.filter { entry in
-            entry != "ollama/llava" && entry != "ollama/llava:latest"
-        }
-
-        guard entriesWithoutVisionFallback.count == 1,
-              entriesWithoutVisionFallback.count < entries.count,
-              let entry = entriesWithoutVisionFallback.first,
-              let configuredDefault = configuredDefault?.lowercased(),
-              let model = entry.split(separator: "/", maxSplits: 1).last.map(String.init)
-        else {
-            return false
-        }
-        return model == configuredDefault || entry == configuredDefault
     }
 
     private static func hasCredentialsOrLocalRuntime(

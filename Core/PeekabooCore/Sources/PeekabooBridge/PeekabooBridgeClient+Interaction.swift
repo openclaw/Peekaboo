@@ -259,13 +259,9 @@ extension PeekabooBridgeClient {
     public func dragWithOutcome(
         _ request: PeekabooBridgeDragRequest) async throws -> UIAutomationActionResult<Void>
     {
-        try await self.actionResult(
+        try await self.voidActionResult(
             for: .drag(request),
             expectedResponse: "drag")
-        { response in
-            guard case .ok = response else { return nil }
-            return ()
-        }
     }
 
     public func moveMouse(
@@ -288,13 +284,9 @@ extension PeekabooBridgeClient {
         profile: MouseMovementProfile) async throws -> UIAutomationActionResult<Void>
     {
         let payload = PeekabooBridgeMoveMouseRequest(to: point, duration: duration, steps: steps, profile: profile)
-        return try await self.actionResult(
+        return try await self.voidActionResult(
             for: .moveMouse(payload),
             expectedResponse: "cursor move")
-        { response in
-            guard case .ok = response else { return nil }
-            return ()
-        }
     }
 
     public func waitForElement(target: ClickTarget, timeout: TimeInterval, snapshotId: String?) async throws

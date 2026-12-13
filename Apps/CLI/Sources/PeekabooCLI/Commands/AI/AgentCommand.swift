@@ -9,13 +9,10 @@ import PeekabooFoundation
 import Tachikoma
 import TauTUI
 
-/// Simple debug logging check
 private var isDebugLoggingEnabled: Bool {
-    // Check if verbose mode is enabled via log level
     if let logLevel = ProcessInfo.processInfo.environment["PEEKABOO_LOG_LEVEL"]?.lowercased() {
         return logLevel == "debug" || logLevel == "trace"
     }
-    // Check if agent is in verbose mode
     if ProcessInfo.processInfo.arguments.contains("-v") ||
         ProcessInfo.processInfo.arguments.contains("--verbose") {
         return true
@@ -28,7 +25,6 @@ private func aiDebugPrint(_ message: String, verbose: Bool, jsonOutput: Bool) {
     fputs("\(message)\n", stderr)
 }
 
-/// Output modes for agent execution with progressive enhancement
 enum OutputMode {
     case minimal // CI/pipes - no colors, simple text
     case compact // Basic colors and icons (legacy default)
@@ -37,7 +33,6 @@ enum OutputMode {
     case verbose // Full JSON debug information
 }
 
-/// AI Agent command that uses new Chat Completions API architecture
 @available(macOS 14.0, *)
 struct AgentCommand: RuntimeBackedCommand {
     private static let loggingBootstrapState = OSAllocatedUnfairLock(initialState: false)
@@ -66,77 +61,30 @@ struct AgentCommand: RuntimeBackedCommand {
         ]
     )
 
-    @Argument(help: "Natural language description of the task to perform (optional when using --resume)")
     var task: String?
-
-    @Flag(name: .customLong("debug-terminal"), help: "Show detailed terminal detection info")
     var debugTerminal = false
-
-    @Flag(names: [.short("q"), .long], help: "Quiet mode - only show final result")
     var quiet = false
-
-    @Flag(name: .long, help: "Validate and echo the task without calling a model or tools")
     var dryRun = false
-
-    @Option(name: .long, help: "Maximum model turns before failing (1-100, default 100)")
     var maxSteps: Int?
-
-    @Option(name: .long, help: "Queue mode for queued prompts: one-at-a-time (default) or all")
     var queueMode: String?
-
-    @Option(
-        name: .long,
-        help: """
-        AI model to use (for example: gpt-5.6, claude-opus-5, claude-fable-5, claude-sonnet-5, \
-        gemini-3.5-flash, grok-4.3, minimax-m2.7, minimax-cn/m2.7, \
-        ollama/<model>, lmstudio/<model>, or <custom-provider>/<model>)
-        """
-    )
     var model: String?
     var resume = false
-
     var resumeSession: String?
-
     var listSessions = false
 
-    @Flag(name: .long, help: "Run without saving a resumable session")
     var noCache = false
-
-    @Flag(
-        name: .customLong("no-desktop-context"),
-        help: "Disable new automatic desktop-context collection; saved history and tool access are unchanged"
-    )
     var noDesktopContext = false
-
-    @Flag(
-        name: .customLong("allow-foreground"),
-        help: "Authorize foreground/global UI for this run (new sessions persist it as an immutable maximum)"
-    )
     var allowForeground = false
-
-    @Flag(
-        name: .customLong("allow-temporary-clipboard"),
-        help: "Allow bounded temporary clipboard paste to exact snapshots; UI remains background-only"
-    )
     var allowTemporaryClipboard = false
 
-    @Flag(name: .long, help: "Enable audio input mode (record from microphone)")
     var audio = false
-
-    @Option(name: .long, help: "Audio input file path (instead of microphone)")
     var audioFile: String?
-
-    @Flag(name: .long, help: "Force simple output mode (no colors or rich formatting)")
     var simple = false
-
-    @Flag(name: .long, help: "Disable colors in output")
     var noColor = false
 
     var chat = false
 
-    /// Computed property for output mode with smart detection and progressive enhancement
     var outputMode: OutputMode {
-        // Explicit user overrides first
         if self.quiet {
             return .quiet
         }
@@ -150,12 +98,10 @@ struct AgentCommand: RuntimeBackedCommand {
             return .minimal
         }
 
-        // Check for environment-based forced modes
         if let forcedMode = TerminalDetector.shouldForceOutputMode() {
             return forcedMode
         }
 
-        // Smart detection based on terminal capabilities
         let capabilities = TerminalDetector.detectCapabilities()
         return capabilities.recommendedOutputMode
     }

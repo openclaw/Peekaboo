@@ -44,10 +44,6 @@ extension ConfigurationManager: CredentialFileAccess {
         try self.saveCredentials([key: value])
     }
 
-    public func removeCredential(key: String) throws {
-        _ = try self.updateCredentials { $0.removeValue(forKey: key) }
-    }
-
     func validOAuthAccessToken(prefix: String) -> String? {
         self.withStateLock {
             self.loadCredentials()

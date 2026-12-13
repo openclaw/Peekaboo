@@ -1,12 +1,5 @@
-//
-//  TypedValue.swift
-//  PeekabooCore
-//
-
 import Foundation
 
-/// A type-safe enum for representing heterogeneous values in a strongly-typed manner.
-/// This replaces AnyCodable and other type-erased patterns throughout the codebase.
 @available(macOS 14.0, iOS 17.0, watchOS 10.0, tvOS 17.0, visionOS 1.0, *)
 public enum TypedValue: Codable, Sendable, Equatable, Hashable {
     case null
@@ -17,9 +10,6 @@ public enum TypedValue: Codable, Sendable, Equatable, Hashable {
     case array([TypedValue])
     case object([String: TypedValue])
 
-    // MARK: - Type Information
-
-    /// The type category of this value
     public enum ValueType: String, Codable, Sendable {
         case null
         case boolean
@@ -30,7 +20,6 @@ public enum TypedValue: Codable, Sendable, Equatable, Hashable {
         case object
     }
 
-    /// Returns the type of this value
     public var valueType: ValueType {
         switch self {
         case .null: .null
@@ -43,9 +32,6 @@ public enum TypedValue: Codable, Sendable, Equatable, Hashable {
         }
     }
 
-    // MARK: - Convenience Accessors
-
-    /// Returns the value as a Bool if it is one
     public var boolValue: Bool? {
         if case let .bool(value) = self {
             return value
@@ -53,7 +39,6 @@ public enum TypedValue: Codable, Sendable, Equatable, Hashable {
         return nil
     }
 
-    /// Returns the value as an Int if it is one
     public var intValue: Int? {
         if case let .int(value) = self {
             return value
@@ -70,7 +55,6 @@ public enum TypedValue: Codable, Sendable, Equatable, Hashable {
         }
     }
 
-    /// Returns the value as a String if it is one
     public var stringValue: String? {
         if case let .string(value) = self {
             return value
@@ -78,7 +62,6 @@ public enum TypedValue: Codable, Sendable, Equatable, Hashable {
         return nil
     }
 
-    /// Returns the value as an array if it is one
     public var arrayValue: [TypedValue]? {
         if case let .array(value) = self {
             return value
@@ -86,7 +69,6 @@ public enum TypedValue: Codable, Sendable, Equatable, Hashable {
         return nil
     }
 
-    /// Returns the value as an object/dictionary if it is one
     public var objectValue: [String: TypedValue]? {
         if case let .object(value) = self {
             return value
@@ -94,7 +76,6 @@ public enum TypedValue: Codable, Sendable, Equatable, Hashable {
         return nil
     }
 
-    /// Returns true if this is a null value
     public var isNull: Bool {
         if case .null = self {
             return true
@@ -102,11 +83,8 @@ public enum TypedValue: Codable, Sendable, Equatable, Hashable {
         return false
     }
 
-    // MARK: - JSON Conversion
-
     /// Convert to a JSON-compatible Any type
     public func toJSON() -> Any {
-        // Convert to a JSON-compatible Any type
         switch self {
         case .null:
             NSNull()
@@ -127,7 +105,6 @@ public enum TypedValue: Codable, Sendable, Equatable, Hashable {
 
     /// Create from a JSON-compatible Any type
     public static func fromJSON(_ json: Any) throws -> TypedValue {
-        // Create from a JSON-compatible Any type
         switch json {
         case is NSNull:
             return .null
@@ -136,14 +113,7 @@ public enum TypedValue: Codable, Sendable, Equatable, Hashable {
         case let int as Int:
             return .int(int)
         case let double as Double:
-            // Check if it's actually an integer value
-            if double.truncatingRemainder(dividingBy: 1) == 0,
-               double >= Double(Int.min),
-               double <= Double(Int.max)
-            {
-                return .int(Int(double))
-            }
-            return .double(double)
+            return Self.number(double)
         case let string as String:
             return .string(string)
         case let array as [Any]:
@@ -157,7 +127,9 @@ public enum TypedValue: Codable, Sendable, Equatable, Hashable {
         }
     }
 
-    // MARK: - Codable Implementation
+    private static func number(_ double: Double) -> Self {
+        Int(exactly: double).map(int) ?? .double(double)
+    }
 
     public init(from decoder: any Decoder) throws {
         let container = try decoder.singleValueContainer()
@@ -169,15 +141,7 @@ public enum TypedValue: Codable, Sendable, Equatable, Hashable {
         } else if let int = try? container.decode(Int.self) {
             self = .int(int)
         } else if let double = try? container.decode(Double.self) {
-            // Check if it's actually an integer
-            if double.truncatingRemainder(dividingBy: 1) == 0,
-               double >= Double(Int.min),
-               double <= Double(Int.max)
-            {
-                self = .int(Int(double))
-            } else {
-                self = .double(double)
-            }
+            self = Self.number(double)
         } else if let string = try? container.decode(String.self) {
             self = .string(string)
         } else if let array = try? container.decode([TypedValue].self) {
@@ -213,8 +177,6 @@ public enum TypedValue: Codable, Sendable, Equatable, Hashable {
     }
 }
 
-// MARK: - Error Types
-
 public enum TypedValueError: LocalizedError {
     case unsupportedType(type: String)
     case conversionFailed(from: String, to: String)
@@ -229,47 +191,20 @@ public enum TypedValueError: LocalizedError {
     }
 }
 
-// MARK: - Convenience Initializers
-
-extension TypedValue {
-    /// Create from any Encodable value
-    public init(from value: some Encodable) throws {
-        let encoder = JSONEncoder()
-        let data = try encoder.encode(value)
-        let json = try JSONSerialization.jsonObject(with: data)
-        self = try TypedValue.fromJSON(json)
-    }
-
-    /// Decode into a specific Decodable type
-    public func decode<T: Decodable>(as type: T.Type) throws -> T {
-        // Decode into a specific Decodable type
-        let json = self.toJSON()
-        let data = try JSONSerialization.data(withJSONObject: json)
-        let decoder = JSONDecoder()
-        return try decoder.decode(type, from: data)
-    }
-}
-
-// MARK: - Collection Helpers
-
 extension TypedValue {
     /// Create from a dictionary with string keys
     public static func fromDictionary(_ dict: [String: Any]) throws -> TypedValue {
-        // Create from a dictionary with string keys
         try self.fromJSON(dict)
     }
 
     /// Convert to dictionary if this is an object type
     public func toDictionary() throws -> [String: Any] {
-        // Convert to dictionary if this is an object type
         guard case let .object(dict) = self else {
             throw TypedValueError.conversionFailed(from: "\(self.valueType)", to: "dictionary")
         }
         return dict.mapValues { $0.toJSON() }
     }
 }
-
-// MARK: - ExpressibleBy Conformances
 
 extension TypedValue: ExpressibleByNilLiteral {
     public init(nilLiteral: ()) {

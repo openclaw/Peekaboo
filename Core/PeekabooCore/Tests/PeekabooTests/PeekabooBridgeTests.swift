@@ -1506,7 +1506,7 @@ extension PeekabooBridgeTests {
             if started {
                 break
             }
-            try await Task.sleep(nanoseconds: 2_000_000)
+            try await Task.sleep(for: .milliseconds(2))
         }
         let clickTask = Task {
             try await clickClient.click(
@@ -2768,7 +2768,7 @@ class StubAutomationService: TargetedHotkeyServiceProtocol, TargetedTypeServiceP
         }
         self.exactKeyboardEvents.append("type-start")
         if self.exactKeyboardDelayNanoseconds > 0 {
-            try await Task.sleep(nanoseconds: self.exactKeyboardDelayNanoseconds)
+            try await Task.sleep(for: .nanoseconds(self.exactKeyboardDelayNanoseconds))
         }
         self.exactKeyboardEvents.append("type-end")
         return BridgeTestFixtures.typeResult(for: actions)

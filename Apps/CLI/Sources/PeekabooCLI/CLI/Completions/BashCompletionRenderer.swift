@@ -1,8 +1,6 @@
 import Foundation
 
-/// Renders a self-contained bash completion script that queries shared
-/// completion tables emitted from Swift metadata.
-struct BashCompletionRenderer: ShellCompletionRendering {
+struct BashCompletionRenderer {
     func render(document: CompletionScriptDocument) -> String {
         let lines = self.commonHeader(
             shell: "bash",

@@ -6,14 +6,11 @@ let packageDirectory = URL(fileURLWithPath: #filePath).deletingLastPathComponent
 let infoPlistPath = ProcessInfo.processInfo.environment["PEEKABOO_CLI_INFO_PLIST_PATH"] ??
     packageDirectory.appendingPathComponent("Sources/Resources/Info.plist").path
 
-let concurrencyBaseSettings: [SwiftSetting] = [
+let cliConcurrencySettings: [SwiftSetting] = [
     .enableExperimentalFeature("StrictConcurrency"),
     .enableUpcomingFeature("ExistentialAny"),
     .enableUpcomingFeature("NonisolatedNonsendingByDefault"),
     .enableExperimentalFeature("RetroactiveConformances"),
-]
-
-let cliConcurrencySettings = concurrencyBaseSettings + [
     .defaultIsolation(MainActor.self),
 ]
 
@@ -57,25 +54,6 @@ var targets: [Target] = [
                 "-Xlinker", "-random_uuid",
             ]),
         ]),
-    .executableTarget(
-        name: "PeekabooCertificationController",
-        dependencies: [
-            .product(name: "PeekabooBridge", package: "PeekabooCore"),
-            .product(name: "PeekabooAutomationKit", package: "PeekabooAutomationKit"),
-            .product(name: "PeekabooFoundation", package: "PeekabooFoundation"),
-        ],
-        path: "Sources/PeekabooCertificationController",
-        swiftSettings: concurrencyBaseSettings,
-        linkerSettings: [
-            .linkedFramework("Security"),
-            .unsafeFlags([
-                "-Xlinker", "-sectcreate",
-                "-Xlinker", "__TEXT",
-                "-Xlinker", "__info_plist",
-                "-Xlinker", infoPlistPath,
-                "-Xlinker", "-random_uuid",
-            ]),
-        ]),
     .testTarget(
         name: "CoreCLITests",
         dependencies: [
@@ -106,15 +84,6 @@ var targets: [Target] = [
         ],
         path: "Tests/CLIRuntimeTests",
         swiftSettings: swiftTestingSettings),
-    .testTarget(
-        name: "CertificationControllerTests",
-        dependencies: [
-            "PeekabooCertificationController",
-            .product(name: "PeekabooAutomationKit", package: "PeekabooAutomationKit"),
-            .product(name: "PeekabooFoundation", package: "PeekabooFoundation"),
-        ],
-        path: "Tests/CertificationControllerTests",
-        swiftSettings: swiftTestingSettings),
 ]
 
 if includeAutomationTests {
@@ -140,8 +109,6 @@ if includeAutomationTests {
     )
 }
 
-
-
 // Xcode derives intermediate paths from the package and executable product names.
 // Keep this project distinct from Peekaboo.xcodeproj even on case-insensitive volumes.
 let package = Package(
@@ -153,9 +120,6 @@ let package = Package(
         .executable(
             name: "peekaboo",
             targets: ["PeekabooExec"]),
-        .executable(
-            name: "peekaboo-certification-controller",
-            targets: ["PeekabooCertificationController"]),
     ],
     dependencies: [
         .package(path: "../../Commander"),

@@ -1,8 +1,3 @@
-//
-//  AgentChatUI.swift
-//  PeekabooCLI
-//
-
 import Foundation
 import PeekabooAgentRuntime
 import TauTUI
@@ -22,7 +17,6 @@ final class AgentChatUI {
     private let queueContainer = Container()
     private let queuePreview = Text(text: "", paddingX: 1, paddingY: 0)
 
-    // Palette for consistent styling (ANSI colors)
     private let accentBlue = AnsiStyling.color(39)
     private let successGreen = AnsiStyling.color(82)
     private let failureRed = AnsiStyling.color(203)
@@ -105,7 +99,7 @@ final class AgentChatUI {
     func beginRun(prompt: String) {
         self.setRunning(true)
         self.removeLoader()
-        self.loader = AgentChatLoader(tui: self.tui, message: "Running…")
+        self.loader = AgentChatLoader(message: "Running…")
         if let loader {
             self.messages.addChild(loader)
         }

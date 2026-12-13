@@ -423,7 +423,7 @@ extension PeekabooBridgeServer {
             }
             let results = try Self.requireMenuActionResults(self.services.menu)
             let result = try await results.clickMenuExtraActionResult(title: payload.name)
-            return try Self.menuMutationResponse(.ok, result: result, operation: "click menu extra")
+            return try Self.handlerResolvedMutationResponse(.ok, result: result, operation: "click menu extra")
         case let .menuExtraOpenMenuFrame(payload):
             let frame = try await self.services.menu.menuExtraOpenMenuFrame(
                 title: payload.title,
@@ -456,7 +456,7 @@ extension PeekabooBridgeServer {
                 named: payload.name,
                 expectedLeafEvidence: expectedLeafEvidence,
                 applicationScope: payload.applicationScope))
-            return try Self.menuMutationResponse(
+            return try Self.handlerResolvedMutationResponse(
                 .clickResult(result.payload),
                 result: result,
                 operation: "click named menu bar item")
@@ -475,7 +475,7 @@ extension PeekabooBridgeServer {
             let result = try await results.clickMenuBarItemActionResult(request: MenuBarItemActionRequest(
                 index: payload.index,
                 expectedLeafEvidence: expectedLeafEvidence))
-            return try Self.menuMutationResponse(
+            return try Self.handlerResolvedMutationResponse(
                 .clickResult(result.payload),
                 result: result,
                 operation: "click indexed menu bar item")
@@ -517,7 +517,7 @@ extension PeekabooBridgeServer {
             }
             let results = try Self.requireDockActionResults(self.services.dock)
             let result = try await results.launchFromDockActionResult(appName: payload.appName)
-            return try Self.dockMutationResponse(.ok, result: result, operation: "launch Dock item")
+            return try Self.handlerResolvedMutationResponse(.ok, result: result, operation: "launch Dock item")
         case let .rightClickDockItem(payload):
             guard PeekabooBridgeRequestContext.usesAttestedOperationResultSemantics else {
                 try await self.services.dock.rightClickDockItem(
@@ -529,7 +529,7 @@ extension PeekabooBridgeServer {
             let result = try await results.rightClickDockItemActionResult(
                 appName: payload.appName,
                 menuItem: payload.menuItem)
-            return try Self.dockMutationResponse(.ok, result: result, operation: "right-click Dock item")
+            return try Self.handlerResolvedMutationResponse(.ok, result: result, operation: "right-click Dock item")
         case .hideDock:
             guard PeekabooBridgeRequestContext.usesAttestedOperationResultSemantics else {
                 try await self.services.dock.hideDock()
@@ -679,7 +679,7 @@ extension PeekabooBridgeServer {
         return results
     }
 
-    private static func menuMutationResponse(
+    private static func handlerResolvedMutationResponse(
         _ response: PeekabooBridgeResponse,
         result: UIAutomationActionResult<some Sendable>,
         operation: String) throws -> PeekabooBridgeHandledResponse
@@ -724,22 +724,6 @@ extension PeekabooBridgeServer {
         return .init(
             response: response,
             mutation: .init(outcome: outcome, target: .requestPinned))
-    }
-
-    private static func dockMutationResponse(
-        _ response: PeekabooBridgeResponse,
-        result: UIAutomationActionResult<some Sendable>,
-        operation: String) throws -> PeekabooBridgeHandledResponse
-    {
-        let outcome = try self.requireCanonicalMutationOutcome(result.outcome, operation: operation)
-        let target = try self.requireActionTarget(
-            result.targetIdentity,
-            outcome: outcome,
-            operation: operation)
-        return .init(
-            response: response,
-            mutation: .init(outcome: outcome, target: .handlerResolved(target)),
-            selectedLeafEvidence: result.selectedLeafEvidence)
     }
 
     private static func requireCanonicalMutationOutcome(
