@@ -1,28 +1,30 @@
 # Changelog
 
-## Unreleased
+## 4.9.12 - 2026-12-13
 
-- Update Tachikoma to preserve multi-round tool execution, streaming cancellation and completed action results, reject malformed stream endings before tool dispatch, and honor realtime transcription configuration. Thanks @SebTardif (openclaw/Tachikoma#144, openclaw/Tachikoma#145).
+**Highlights:** On macOS 27, `dialog list`, `dialog click` and `dialog dismiss` work with TextEdit's Open and Save panels again, and `verify` no longer reports every check as `unknown` because an unrelated system process hides its start time; a missing app now fails with `APP_NOT_FOUND` instead of an internal error; GPT-6.3 Astra and GPT-6.2 Astra can be selected in the CLI and Mac app (Tachikoma 0.7.0); browser automation moves to the audited Chrome DevTools MCP 1.16.0; out-of-range timing values no longer crash the daemon, capture or long drags; and a broad cleanup retires the local qualification tooling and removes about 72,000 lines.
+
+- Fix `dialog list`, `dialog click` and `dialog dismiss` on macOS 27: TextEdit's Open and Save panels now list in well under a second instead of timing out after 5 s, and Cancel or dismiss works by app or by exact window ID. A standard window only counts as a dialog with native file-panel evidence, so ordinary windows are still refused before dispatch. #1238.
+- Keep `peekaboo verify` and MCP `verify_state` from returning `unknown` for every check when macOS withholds the process start time of an unrelated app or daemon (for example AppSSODaemon). The result is still `unknown` when the unreadable process could be the target. #1240.
+- Report `APP_NOT_FOUND` in CLI and MCP errors when no running application matches an exact mutation target, instead of `INTERNAL_SWIFT_ERROR`. #1237.
+- Select GPT-6.3 Astra and GPT-6.2 Astra in the CLI (plain or `openai/`-prefixed IDs) and in the Mac app with Tachikoma 0.7.0, without changing the default agent model. #1231.
+- Update the audited Chrome DevTools MCP browser provider to 1.16.0 (Puppeteer 26.0.0, MCP SDK 2.4.0). The same 31 raw tools remain available. Peekaboo keeps DevTools comments off and rejects the new `selector` argument on raw `take_snapshot` calls. #1234.
+- Fresh `see` captures now accept window titles from en-GB Google Chrome with several profiles. Thanks @bojanx100! #1207, fixes #1206.
+- Reject empty coordinate components in `peekaboo click --at` instead of clicking at an unintended position. #1226.
+- Stop foreground drags, moves, and scrolls on cancellation even with zero delay between events. Thanks @SebTardif! #1217.
+- Prevent crashes when calculating step delays for very long foreground drags and moves. Thanks @SebTardif! #1216.
 - Keep `peekaboo daemon run` from crashing when `--poll-interval` or `--idle-timeout` is too large to express in nanoseconds. Thanks @SebTardif! #1222.
 - Reject `--quiet` values too large to express in nanoseconds before capture starts instead of crashing mid-capture. Thanks @SebTardif! #1221.
+- Test the actual custom provider connection before enabling Add Provider in Mac settings, and show connection failures. #1230.
+- Show nested controls at Essential and Moderate detail in Inspector and keep parent links intact when assigning display IDs. #1230.
+- Annotation labels no longer avoid empty, nearly uniform regions of screenshots. #1227.
+- Snapshot element searches now return a stable order, left to right within each row and top to bottom across rows. #1227.
+- Clean up obsolete process and window lock files in `~/.peekaboo` as desktop operations complete, and keep test runs from writing lock files there. #1241.
+- Update Tachikoma to preserve multi-round tool execution, streaming cancellation and completed action results, reject malformed stream endings before tool dispatch, and honor realtime transcription configuration. Thanks @SebTardif (openclaw/Tachikoma#144, openclaw/Tachikoma#145).
 - Keep agent-terminal components within their available width while preserving styled labels, setting values, and nested quote text; update TauTUI to the reviewed rendering fixes. Thanks @SebTardif! [TauTUI#30](https://github.com/steipete/TauTUI/pull/30).
-- Prevent crashes when calculating step delays for very long foreground drags and moves. Thanks @SebTardif! #1216.
-- Fresh `see` captures now accept window titles from en-GB Google Chrome with several profiles. Thanks @bojanx100! #1207, fixes #1206.
-- Retire the local background computer use qualification and multi-target certification tooling (scripts, `peekaboo-certification-controller`, its docs and tests); releases continue to publish only through the hosted release workflow.
-- Reject empty coordinate components in `peekaboo click --at` instead of clicking at an unintended position.
-- Stop foreground drags, moves, and scrolls on cancellation even with zero delay between events. Thanks @SebTardif! #1217.
-- Test the actual custom provider connection before enabling Add Provider in Mac settings, and show connection failures.
-- Show nested controls at Essential and Moderate detail in Inspector and keep parent links intact when assigning display IDs.
-- Annotation labels no longer avoid empty, nearly uniform regions of screenshots.
-- Snapshot element searches now return a stable order, left to right within each row and top to bottom across rows.
-- Update the audited Chrome DevTools MCP browser provider to 1.16.0 (Puppeteer 26.0.0, MCP SDK 2.4.0). The same 31 raw tools remain available. Peekaboo keeps DevTools comments off and rejects the new `selector` argument on raw `take_snapshot` calls.
-- Update AXorcist to 0.2.5 to preserve menu shortcut modifiers and restore the default path depth. Thanks @SebTardif!
-- Refresh pnpm, SwiftNIO, Subprocess, Configuration, System and CI Node versions, and update Swiftdansi to preserve terminal styles across wrapped lines.
-- Select GPT-6.3 Astra and GPT-6.2 Astra in the CLI and Mac app with Tachikoma 0.7.0, without changing the default agent model.
-- Report `APP_NOT_FOUND` in CLI and MCP errors when no running application matches an exact mutation target.
-- Fix `dialog list`, `dialog click`, and `dialog dismiss` on macOS 27 so TextEdit’s Open and Save panels respond promptly by app or exact window ID.
-- Keep `peekaboo verify` and MCP `verify_state` from returning `unknown` when macOS withholds the process start time of an unrelated app or daemon.
-- Clean up obsolete process and window lock files in `~/.peekaboo` as desktop operations complete.
+- Update AXorcist to 0.2.5 to preserve menu shortcut modifiers and restore the default path depth. Thanks @SebTardif! #1231.
+- Refresh pnpm (11.29.1), SwiftNIO (2.106.0), Subprocess (1.0.3), Configuration (1.6.0), System (1.9.1) and CI Node (26.15.0), and update Swiftdansi to preserve terminal styles across wrapped lines. Swift Collections, Async Algorithms and Sparkle stay pinned for runtime and signing compatibility. #1231.
+- Retire the local background computer use qualification and multi-target certification tooling (scripts, `peekaboo-certification-controller`, its docs and tests); releases continue to publish only through the hosted release workflow. #1225.
 
 ## 4.9.11 - 2026-12-05
 

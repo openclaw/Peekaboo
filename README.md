@@ -51,9 +51,9 @@ peekaboo see --app Finder --json
 
 That is the core loop: observe the current screen, choose an element from the result, and act on it.
 
-## What's new in 4.9.11
+## What's new in 4.9.12
 
-Peekaboo 4.9.11 is a fix release. `window close --foreground` on a minimized window now closes it through the window's own close button after restoring it, instead of sending Cmd-W, which could reach a different or hidden window of the same app. `app switch --verify` confirms the exact process it activated, `peekaboo mcp` shuts down cleanly on SIGTERM and SIGINT, `capture --highlight-changes` boxes land on the right region of saved frames again, `dialog file` no longer mistakes an untouched existing file for a completed save, and `dialog file --path` waits for macOS 27's slower Go to Folder sheet. Browser automation moves to the audited Chrome DevTools MCP 1.15.0 with no new tools enabled, the app updater moves to Sparkle 2.10.1, and AXorcist, the Swift package locks, Node 26.14.0 and pnpm 11.29.0 are refreshed.
+Peekaboo 4.9.12 is a fix and cleanup release. On macOS 27, `dialog list`, `dialog click` and `dialog dismiss` handle TextEdit's Open and Save panels again (by app or exact window ID), and `verify` no longer reports every check as `unknown` just because an unrelated system process hides its start time. A missing app now fails with `APP_NOT_FOUND`. You can pick GPT-6.3 Astra and GPT-6.2 Astra in the CLI and Mac app, browser automation moves to the audited Chrome DevTools MCP 1.16.0, out-of-range timing values no longer crash the daemon, capture or long drags, and stale lock files in `~/.peekaboo` are cleaned up. Under the hood, the local qualification tooling is retired and about 72,000 lines are gone. See the [changelog](CHANGELOG.md) for the full list.
 
 ## Automate an app
 
