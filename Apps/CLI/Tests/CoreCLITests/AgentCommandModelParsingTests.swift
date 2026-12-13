@@ -94,6 +94,10 @@ struct AgentCommandTests {
         #expect(command.parseModelString("gpt-6.1") == .openai(.gpt61Sol))
         #expect(command.parseModelString("openai/gpt-6.1-sol") == .openai(.gpt61Sol))
         #expect(command.parseModelString("gpt61sol") == .openai(.gpt61Sol))
+        #expect(command.parseModelString("gpt-6.3-astra") == .openai(.gpt63Astra))
+        #expect(command.parseModelString("openai/gpt-6.3-astra") == .openai(.gpt63Astra))
+        #expect(command.parseModelString("gpt-6.2-astra") == .openai(.gpt62Astra))
+        #expect(command.parseModelString("openai/gpt-6.2-astra") == .openai(.gpt62Astra))
         #expect(command.parseModelString("gpt-6.10-sol") == nil)
         #expect(command.parseModelString("gpt-6-terra") == nil)
     }
@@ -146,9 +150,7 @@ struct AgentCommandTests {
     @Test
     @MainActor
     func `Tool-incapable models explain the tool requirement instead of claiming unsupported`() throws {
-        // A real, installed vision model. The agent rejects it for lacking tool
-        // support, so the message must say that rather than list an allowlist and
-        // imply the name is wrong.
+        // Missing tool support is distinct from an unrecognized model name.
         var command = try AgentCommand.parse([])
         command.model = "ollama/qwen2.5vl:3b"
         do {
@@ -161,7 +163,6 @@ struct AgentCommandTests {
             #expect(!message.contains("Allowed values"))
         }
 
-        // An unknown name keeps the allowlist hint.
         var unknown = try AgentCommand.parse([])
         unknown.model = "definitely-not-a-model-xyz"
         do {
@@ -692,7 +693,6 @@ struct AgentCommandTests {
     }
 }
 
-/// Tests for model selection integration
 @Suite(.tags(.safe))
 @MainActor
 struct ModelSelectionIntegrationTests {
@@ -758,6 +758,9 @@ struct ModelSelectionIntegrationTests {
         let cases: [(input: String, expected: LanguageModel)] = [
             ("claude-opus-5", .anthropic(.opus5)),
             ("gpt-5.6", .openai(.gpt56Sol)),
+            ("gpt-6.3-astra", .openai(.gpt63Astra)),
+            ("openai/gpt-6.3-astra", .openai(.gpt63Astra)),
+            ("gpt-6.2-astra", .openai(.gpt62Astra)),
             ("opus", .anthropic(.opus5)),
         ]
 

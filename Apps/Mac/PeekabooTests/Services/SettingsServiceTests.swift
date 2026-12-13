@@ -935,6 +935,10 @@ struct PeekabooSettingsConfigHydrationTests {
 
     @Test
     func `Built-in model picker includes current frontier models in tier order`() throws {
+        #expect(AgentSettingsView.builtinName(forModelId: "gpt-6.3-astra") == "GPT-6.3 Astra")
+        #expect(AgentSettingsView.builtinName(forModelId: "gpt-6.2-astra") == "GPT-6.2 Astra")
+        #expect(formatModelName("gpt-6.3-astra") == "GPT-6.3 Astra")
+        #expect(formatModelName("gpt-6.2-astra") == "GPT-6.2 Astra")
         #expect(AgentSettingsView.builtinName(forModelId: "gpt-5.6-sol") == "GPT-5.6 Sol")
         #expect(AgentSettingsView.builtinName(forModelId: "gpt-5.6-terra") == "GPT-5.6 Terra")
         #expect(AgentSettingsView.builtinName(forModelId: "gpt-5.6-luna") == "GPT-5.6 Luna")

@@ -89,6 +89,8 @@ extension PeekabooAgentServiceTests {
 
                 for model in [
                     LanguageModel.openai(.gpt56Sol),
+                    .openai(.gpt63Astra),
+                    .openai(.gpt62Astra),
                     .openai(.gpt6Astra),
                     .openai(.gpt6Sol),
                     .openai(.gpt61Sol),
@@ -112,7 +114,8 @@ extension PeekabooAgentServiceTests {
             {"agent": {"maxTokens": 128000, "temperature": 0.2}}
             """) {
                 let agentService = try PeekabooAgentService(services: self.makeServices())
-                for id in ["gpt-6-astra", "gpt-6-sol", "gpt-6-luna", "gpt-6.1-sol"] {
+                let ids = ["gpt-6-astra", "gpt-6-sol", "gpt-6-luna", "gpt-6.1-sol", "gpt-6.2-astra", "gpt-6.3-astra"]
+                for id in ids {
                     for routedID in [id, "openai/\(id)", "openai/\(id):nitro"] {
                         for model in [
                             LanguageModel.openRouter(modelId: routedID),

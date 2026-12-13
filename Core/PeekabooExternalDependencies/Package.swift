@@ -20,9 +20,7 @@ let package = Package(
             targets: ["PeekabooExternalDependencies"]),
     ],
     dependencies: [
-        // External dependencies centralized here
         .package(path: "../../AXorcist"),
-        // 1.1.x is Swift 6.2-ready (we're on Xcode 26.1.1).
         .package(url: "https://github.com/apple/swift-async-algorithms", from: "1.1.0"),
         .package(url: "https://github.com/apple/swift-algorithms", from: "1.2.1"),
         .package(path: "../../Commander"),
