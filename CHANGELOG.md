@@ -15,6 +15,7 @@
 - Show nested controls at Essential and Moderate detail in Inspector and keep parent links intact when assigning display IDs.
 - Annotation labels no longer avoid empty, nearly uniform regions of screenshots.
 - Snapshot element searches now return a stable order, left to right within each row and top to bottom across rows.
+- Update the audited Chrome DevTools MCP browser provider to 1.16.0 (Puppeteer 26.0.0, MCP SDK 2.4.0). The same 31 raw tools remain available. Peekaboo keeps DevTools comments off and rejects the new `selector` argument on raw `take_snapshot` calls.
 
 ## 4.9.11 - 2026-12-05
 

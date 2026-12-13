@@ -43,7 +43,7 @@ enum BrowserMCPPageRoutingContract {
 
     typealias ActionSemantics = BrowserToolActionSemantics
 
-    static let dependencyVersion = "1.15.0"
+    static let dependencyVersion = "1.16.0"
 
     // CSS responses introduce nested element references that do not yet have an opaque-reference projection.
     // chrome-devtools-mcp-contract:unsupported-response-begin
@@ -178,7 +178,7 @@ enum BrowserMCPPageRoutingContract {
     ]
     // chrome-devtools-mcp-contract:page-scoped-end
 
-    // These upstream tools are not marked `pageScoped`, but their v1.15.0 schemas still require `pageId`.
+    // These upstream tools are not marked `pageScoped`, but their schemas still require `pageId`.
     // chrome-devtools-mcp-contract:explicit-page-target-begin
     static let explicitPageTargetToolNames: Set<String> = [
         "close_page",
@@ -256,13 +256,21 @@ enum BrowserMCPPageRoutingContract {
         }
     }
 
+    static func unsupportedArgument(for toolName: String, arguments: [String: Any]) -> String? {
+        switch toolName {
+        case "evaluate_script" where arguments["sourcePath"] != nil: "sourcePath"
+        case "take_snapshot" where arguments["selector"] != nil: "selector"
+        default: nil
+        }
+    }
+
     static func capabilityContract(
         for toolName: String,
         arguments: [String: Any] = [:]) -> BrowserMCPToolCapabilityContract?
     {
         guard self.routing(for: toolName) != nil,
               !self.unsupportedToolNames.contains(toolName),
-              toolName != "evaluate_script" || arguments["sourcePath"] == nil else { return nil }
+              self.unsupportedArgument(for: toolName, arguments: arguments) == nil else { return nil }
         let elementInputs: [BrowserMCPToolCapabilityContract.ElementInput] = switch toolName {
         case "click", "fill", "hover", "take_screenshot", "upload_file":
             [.direct("uid")]

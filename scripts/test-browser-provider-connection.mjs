@@ -5,13 +5,12 @@ import { createInterface } from 'node:readline';
 import { devtoolsFixture } from '../tests/fixtures/devtools-websocket.mjs';
 import { bootstrap, BrowserManager, McpServer, ServerConfig } from '../tests/browser-provider-fixture.mjs';
 
-// Exercise the real bundled Puppeteer against an approval-mode-shaped listener.
 const fixture = await devtoolsFixture();
 let server;
 let browserManager;
 async function createServer(endpoint) {
   const config = ServerConfig.create({
-    cliArgs: { usageStatistics: false, wsEndpoint: endpoint }, fileArgs: {}, env: {},
+    cliArgs: { usageStatistics: false, devtoolsComments: false, wsEndpoint: endpoint }, fileArgs: {}, env: {},
   });
   browserManager = new BrowserManager(config);
   return McpServer.from(config, { browserManager });
@@ -75,11 +74,11 @@ try {
   await redirect.close();
   await destination.close();
 }
-// Cross the actual stdio boundary too: the provider now bundles MCP SDK 2.
 const stdioFixture = await devtoolsFixture();
 const child = spawn(process.execPath, ['--input-type=module', '--eval', bootstrap, '--',
   '--wsEndpoint', stdioFixture.endpoint, '--no-usage-statistics', '--pageIdRouting',
-  '--experimentalStructuredContent', '--no-performance-crux'], { stdio: ['pipe', 'pipe', 'pipe'] });
+  '--experimentalStructuredContent', '--no-devtools-comments', '--no-performance-crux',
+], { stdio: ['pipe', 'pipe', 'pipe'] });
 const lines = createInterface({ input: child.stdout });
 const pending = new Map();
 let nextId = 0;
@@ -109,9 +108,13 @@ try {
   const initialized = await request('initialize', {
     protocolVersion: '2025-03-26', capabilities: {}, clientInfo: { name: 'peekaboo-contract', version: '1.0.0' },
   });
-  assert.equal(initialized.serverInfo.version, '1.15.0');
+  assert.equal(initialized.serverInfo.version, '1.16.0');
   child.stdin.write(JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' }) + '\n');
   const catalog = await request('tools/list', {});
+  assert.equal(catalog.tools.length, 34, '33 configured tools plus the private connection verifier');
+  for (const name of ['open_devtools', 'get_devtools_comments', 'resolve_devtools_comment', 'reveal_in_devtools']) {
+    assert.ok(!catalog.tools.some(tool => tool.name === name), `${name} must remain disabled`);
+  }
   assert.ok(catalog.tools.some(tool => tool.name === 'peekaboo_browser_connect'));
   assert.ok(catalog.tools.some(tool => tool.name === 'take_snapshot' && tool.inputSchema.required.includes('pageId')));
   const result = await request('tools/call', { name: 'peekaboo_browser_connect', arguments: {} });
@@ -134,5 +137,4 @@ try {
 }
 console.log('test-browser-provider-connection: ok (single socket, no HTTP discovery, no reconnect or redirects, refusal retained, MCP stdio)');
 
-// Keep provider lifecycle regressions in the existing safe-suite and macOS CI entrypoint.
 await import('../tests/browser-provider-lifecycle.test.mjs');

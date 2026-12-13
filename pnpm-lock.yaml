@@ -9,13 +9,13 @@ importers:
   .:
     devDependencies:
       chrome-devtools-mcp:
-        specifier: 1.15.0
-        version: 1.15.0
+        specifier: 1.16.0
+        version: 1.16.0
 
 packages:
 
-  chrome-devtools-mcp@1.15.0:
-    resolution: {integrity: sha512-aTzn91oqq4e/uHE8NJvXF21yGS4svisILdBisKJ1jx1BZEuxRbuZTokCAYe2cD7KimB3MY/PTJH4gkIPMu67Pw==}
+  chrome-devtools-mcp@1.16.0:
+    resolution: {integrity: sha512-0t1cGc7vJ/msIvAqCklLOA7APphfSSkwdzQiO7wYbLXoJD1aswPfiBpR3K271i/5/6Den7seXCnkeXGVO0G1aw==}
     engines: {node: ^20.19.0 || ^22.12.0 || >=23}
     hasBin: true
     peerDependencies:
@@ -29,4 +29,4 @@ packages:
 
 snapshots:
 
-  chrome-devtools-mcp@1.15.0: {}
+  chrome-devtools-mcp@1.16.0: {}

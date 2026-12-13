@@ -9,7 +9,7 @@ const { BrowserManager: UnpatchedBrowserManager } = await import(
 
 async function provider(endpoint) {
   const config = ServerConfig.create({
-    cliArgs: { usageStatistics: false, wsEndpoint: endpoint }, fileArgs: {}, env: {},
+    cliArgs: { usageStatistics: false, devtoolsComments: false, wsEndpoint: endpoint }, fileArgs: {}, env: {},
   });
   const manager = new BrowserManager(config);
   const server = await McpServer.from(config, {browserManager: manager});
@@ -22,12 +22,12 @@ test('transient upgrade failures never retry inside one provider owner', {timeou
   let negativeControl;
   try {
     const config = ServerConfig.create({
-      cliArgs: {usageStatistics: false, wsEndpoint: fixture.endpoint}, fileArgs: {}, env: {},
+      cliArgs: { usageStatistics: false, devtoolsComments: false, wsEndpoint: fixture.endpoint }, fileArgs: {}, env: {},
     });
     assert.equal(config.resolved.idleTimeout, undefined, 'idle reconnects must remain disabled');
     negativeControl = new UnpatchedBrowserManager(config);
     await assert.rejects(negativeControl.ensureBrowser());
-    assert.equal(fixture.attaches, 3, 'the unpatched 1.15.0 manager must reproduce the transient retries');
+    assert.equal(fixture.attaches, 3, 'the unpatched manager must reproduce the transient retries');
     await negativeControl.close();
 
     const owner = await provider(fixture.endpoint);
