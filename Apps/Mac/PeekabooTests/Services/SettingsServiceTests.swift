@@ -776,21 +776,31 @@ struct PeekabooSettingsConfigHydrationTests {
         #expect(EditCustomProviderView.editedModels(modelIdentifiers: [], originalProvider: original) == nil)
     }
 
-    @Test
-    func `Custom provider settings hydrate qualified agent default`() throws {
+    @Test(arguments: [
+        (
+            ("local-proxy/mini,ollama/llava:latest", "local-proxy/mini", "Local Proxy", "gpt-5.4-mini"),
+            ("local-proxy", "local-proxy/mini", "local-proxy/mini,ollama/llava:latest")),
+        (
+            ("OpenRouter/mini", "openrouter/mini", "Custom OpenRouter", "Proxy Mini"),
+            ("OpenRouter", "OpenRouter/mini", "OpenRouter/mini,ollama/llava:latest")),
+    ])
+    func `Custom provider settings hydrate qualified agent default`(
+        input: (providers: String, model: String, name: String, displayName: String),
+        expected: (provider: String, model: String, providers: String)) throws
+    {
         try withIsolatedSettingsEnvironment { configDir, credentialCoordinator in
             let configPath = configDir.appendingPathComponent("config.json")
             let configJSON = """
             {
               "aiProviders": {
-                "providers": "local-proxy/mini,ollama/llava:latest"
+                "providers": "\(input.providers)"
               },
               "agent": {
-                "defaultModel": "local-proxy/mini"
+                "defaultModel": "\(input.model)"
               },
               "customProviders": {
-                "local-proxy": {
-                  "name": "Local Proxy",
+                "\(expected.provider)": {
+                  "name": "\(input.name)",
                   "type": "openai",
                   "enabled": true,
                   "options": {
@@ -799,7 +809,7 @@ struct PeekabooSettingsConfigHydrationTests {
                   },
                   "models": {
                     "mini": {
-                      "name": "gpt-5.4-mini",
+                      "name": "\(input.displayName)",
                       "supportsTools": true
                     }
                   }
@@ -814,7 +824,7 @@ struct PeekabooSettingsConfigHydrationTests {
 
             let settings = PeekabooSettings(credentialCoordinator: credentialCoordinator)
 
-            #expect(settings.selectedProvider == "local-proxy")
+            #expect(settings.selectedProvider == expected.provider)
             #expect(settings.selectedModel == "mini")
 
             settings.temperature = 0.5
@@ -823,8 +833,8 @@ struct PeekabooSettingsConfigHydrationTests {
             let persistedJSON = try #require(JSONSerialization.jsonObject(with: persistedData) as? [String: Any])
             let agent = try #require(persistedJSON["agent"] as? [String: Any])
             let aiProviders = try #require(persistedJSON["aiProviders"] as? [String: Any])
-            #expect(agent["defaultModel"] as? String == "local-proxy/mini")
-            #expect(aiProviders["providers"] as? String == "local-proxy/mini,ollama/llava:latest")
+            #expect(agent["defaultModel"] as? String == expected.model)
+            #expect(aiProviders["providers"] as? String == expected.providers)
         }
     }
 
@@ -881,66 +891,21 @@ struct PeekabooSettingsConfigHydrationTests {
         }
     }
 
-    @Test
-    func `Qualified custom defaults resolve case-insensitively`() throws {
+    @Test(arguments: [
+        (
+            "openrouter/anthropic/claude-sonnet-4.6,ollama/llava:latest",
+            "openrouter/anthropic/claude-sonnet-4.6,ollama/llava:latest"),
+        (
+            "openai/gpt-5.5,openrouter/anthropic/claude-sonnet-4.6",
+            "openrouter/anthropic/claude-sonnet-4.6,openai/gpt-5.5"),
+    ])
+    func `OpenRouter nested model IDs retain OpenRouter routing`(providers: String, expectedOrder: String) throws {
         try withIsolatedSettingsEnvironment { configDir, credentialCoordinator in
             let configPath = configDir.appendingPathComponent("config.json")
             let configJSON = """
             {
               "aiProviders": {
-                "providers": "OpenRouter/mini"
-              },
-              "agent": {
-                "defaultModel": "openrouter/mini"
-              },
-              "customProviders": {
-                "OpenRouter": {
-                  "name": "Custom OpenRouter",
-                  "type": "openai",
-                  "enabled": true,
-                  "options": {
-                    "baseURL": "http://localhost:8317/v1",
-                    "apiKey": "test-key"
-                  },
-                  "models": {
-                    "mini": {
-                      "name": "Proxy Mini",
-                      "supportsTools": true
-                    }
-                  }
-                }
-              }
-            }
-            """
-            try configJSON.write(to: configPath, atomically: true, encoding: .utf8)
-
-            ConfigurationManager.shared.resetForTesting()
-            _ = ConfigurationManager.shared.loadConfiguration()
-
-            let settings = PeekabooSettings(credentialCoordinator: credentialCoordinator)
-
-            #expect(settings.selectedProvider == "OpenRouter")
-            #expect(settings.selectedModel == "mini")
-
-            settings.temperature = 0.5
-
-            let persistedData = try Data(contentsOf: configPath)
-            let persistedJSON = try #require(JSONSerialization.jsonObject(with: persistedData) as? [String: Any])
-            let agent = try #require(persistedJSON["agent"] as? [String: Any])
-            let aiProviders = try #require(persistedJSON["aiProviders"] as? [String: Any])
-            #expect(agent["defaultModel"] as? String == "OpenRouter/mini")
-            #expect(aiProviders["providers"] as? String == "OpenRouter/mini,ollama/llava:latest")
-        }
-    }
-
-    @Test
-    func `OpenRouter nested model IDs retain OpenRouter routing`() throws {
-        try withIsolatedSettingsEnvironment { configDir, credentialCoordinator in
-            let configPath = configDir.appendingPathComponent("config.json")
-            let configJSON = """
-            {
-              "aiProviders": {
-                "providers": "openrouter/anthropic/claude-sonnet-4.6,ollama/llava:latest"
+                "providers": "\(providers)"
               },
               "agent": {
                 "defaultModel": "openrouter/anthropic/claude-sonnet-4.6"
@@ -964,14 +929,16 @@ struct PeekabooSettingsConfigHydrationTests {
             let agent = try #require(persistedJSON["agent"] as? [String: Any])
             let aiProviders = try #require(persistedJSON["aiProviders"] as? [String: Any])
             #expect(agent["defaultModel"] as? String == "openrouter/anthropic/claude-sonnet-4.6")
-            #expect(
-                aiProviders["providers"] as? String ==
-                    "openrouter/anthropic/claude-sonnet-4.6,ollama/llava:latest")
+            #expect(aiProviders["providers"] as? String == expectedOrder)
         }
     }
 
     @Test
     func `Built-in model picker includes current frontier models in tier order`() throws {
+        #expect(AgentSettingsView.builtinName(forModelId: "gpt-6.3-astra") == "GPT-6.3 Astra")
+        #expect(AgentSettingsView.builtinName(forModelId: "gpt-6.2-astra") == "GPT-6.2 Astra")
+        #expect(formatModelName("gpt-6.3-astra") == "GPT-6.3 Astra")
+        #expect(formatModelName("gpt-6.2-astra") == "GPT-6.2 Astra")
         #expect(AgentSettingsView.builtinName(forModelId: "gpt-5.6-sol") == "GPT-5.6 Sol")
         #expect(AgentSettingsView.builtinName(forModelId: "gpt-5.6-terra") == "GPT-5.6 Terra")
         #expect(AgentSettingsView.builtinName(forModelId: "gpt-5.6-luna") == "GPT-5.6 Luna")
@@ -1005,43 +972,6 @@ struct PeekabooSettingsConfigHydrationTests {
             group.provider == "openrouter" &&
                 group.models.contains { $0.id == "anthropic/claude-sonnet-4.6" }
         })
-    }
-
-    @Test
-    func `Qualified default selects a later configured provider`() throws {
-        try withIsolatedSettingsEnvironment { configDir, credentialCoordinator in
-            let configPath = configDir.appendingPathComponent("config.json")
-            let configJSON = """
-            {
-              "aiProviders": {
-                "providers": "openai/gpt-5.5,openrouter/anthropic/claude-sonnet-4.6"
-              },
-              "agent": {
-                "defaultModel": "openrouter/anthropic/claude-sonnet-4.6"
-              }
-            }
-            """
-            try configJSON.write(to: configPath, atomically: true, encoding: .utf8)
-
-            ConfigurationManager.shared.resetForTesting()
-            _ = ConfigurationManager.shared.loadConfiguration()
-
-            let settings = PeekabooSettings(credentialCoordinator: credentialCoordinator)
-
-            #expect(settings.selectedProvider == "openrouter")
-            #expect(settings.selectedModel == "anthropic/claude-sonnet-4.6")
-
-            settings.temperature = 0.5
-
-            let persistedData = try Data(contentsOf: configPath)
-            let persistedJSON = try #require(JSONSerialization.jsonObject(with: persistedData) as? [String: Any])
-            let agent = try #require(persistedJSON["agent"] as? [String: Any])
-            let aiProviders = try #require(persistedJSON["aiProviders"] as? [String: Any])
-            #expect(agent["defaultModel"] as? String == "openrouter/anthropic/claude-sonnet-4.6")
-            #expect(
-                aiProviders["providers"] as? String ==
-                    "openrouter/anthropic/claude-sonnet-4.6,openai/gpt-5.5")
-        }
     }
 
     @Test
@@ -1441,14 +1371,13 @@ extension PeekabooSettingsConfigHydrationTests {
         }
     }
 
-    @Test
-    func `a v4_9_5 config keeps its other settings when the Ollama URL changes`() throws {
+    private func withV495Settings(_ body: (URL, PeekabooSettings) throws -> Void) throws {
         try withIsolatedSettingsEnvironment { configDir, credentialCoordinator in
             let configPath = configDir.appendingPathComponent("config.json")
             let template = """
             {
               "aiProviders": {
-              "providers": "openai/gpt-5.6,anthropic/claude-opus-5"
+                "providers": "openai/gpt-5.6,anthropic/claude-opus-5"
               },
               "defaults": {
                 "savePath": "~/Desktop/Screenshots",
@@ -1467,6 +1396,13 @@ extension PeekabooSettingsConfigHydrationTests {
             _ = ConfigurationManager.shared.loadConfiguration()
 
             let settings = PeekabooSettings(credentialCoordinator: credentialCoordinator)
+            try body(configPath, settings)
+        }
+    }
+
+    @Test
+    func `a v4_9_5 config keeps its other settings when the Ollama URL changes`() throws {
+        try self.withV495Settings { configPath, settings in
             settings.ollamaBaseURL = "http://127.0.0.1:11435"
             let custom = try Self.object(in: configPath)
             let customProviders = try #require(custom["aiProviders"] as? [String: Any])
@@ -1492,30 +1428,7 @@ extension PeekabooSettingsConfigHydrationTests {
 
     @Test
     func `Custom vision model writes only agent visionModel`() throws {
-        try withIsolatedSettingsEnvironment { configDir, credentialCoordinator in
-            let configPath = configDir.appendingPathComponent("config.json")
-            let template = """
-            {
-              "aiProviders": {
-                "providers": "openai/gpt-5.6,anthropic/claude-opus-5"
-              },
-              "defaults": {
-                "savePath": "~/Desktop/Screenshots",
-                "imageFormat": "png",
-                "captureMode": "window",
-                "captureFocus": "background"
-              },
-              "logging": {
-                "level": "info",
-                "path": "~/.peekaboo/logs/peekaboo.log"
-              }
-            }
-            """
-            try template.write(to: configPath, atomically: true, encoding: .utf8)
-            ConfigurationManager.shared.resetForTesting()
-            _ = ConfigurationManager.shared.loadConfiguration()
-
-            let settings = PeekabooSettings(credentialCoordinator: credentialCoordinator)
+        try self.withV495Settings { configPath, settings in
             settings.useCustomVisionModel = true
             settings.customVisionProvider = "anthropic"
             settings.customVisionModel = "claude-opus-5"

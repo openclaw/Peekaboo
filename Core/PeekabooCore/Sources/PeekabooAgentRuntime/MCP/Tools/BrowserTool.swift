@@ -128,7 +128,7 @@ public struct BrowserTool: MCPTool {
             "insight_name": SchemaBuilder.string(description: "Insight name from trace summary."),
             "mcp_tool": SchemaBuilder.string(
                 description: foregroundCapable
-                    ? "Advanced: audited Chrome DevTools MCP v1.15.0 tool name for call. " +
+                    ? "Advanced: audited Chrome DevTools MCP v1.16.0 tool name for call. " +
                     "Routes that enter page evaluation use foreground browser authority."
                     : "Audited raw tool whose complete path cannot grant browser user activation.",
                 enum: BrowserMCPUserActivationPolicy.catalogToolNames(foregroundCapable: foregroundCapable)),
@@ -1099,8 +1099,8 @@ public enum BrowserMCPCallMapper {
             throw BrowserToolError.globalPageReferenceUnsupported(toolName)
         }
         var rawArguments = try self.parseJSONObject(arguments.getString("mcp_args_json") ?? "{}")
-        if toolName == "evaluate_script", rawArguments["sourcePath"] != nil {
-            throw BrowserToolError.unsupportedRawTool("evaluate_script with sourcePath")
+        if let argument = BrowserMCPPageRoutingContract.unsupportedArgument(for: toolName, arguments: rawArguments) {
+            throw BrowserToolError.unsupportedRawTool("\(toolName) with \(argument)")
         }
         if routing == .pageTargeted {
             rawArguments["pageId"] = try self.requiredPageID(arguments)

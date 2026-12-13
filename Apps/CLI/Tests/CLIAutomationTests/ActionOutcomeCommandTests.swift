@@ -330,9 +330,8 @@ struct ActionOutcomeCommandTests {
         #expect(!humanResult.combinedOutput.contains("--force"))
     }
 
-    @Test
-    func `quit batch preserves compatible pre-dispatch refusals`() async throws {
-        let applications = [
+    private func applicationPair() -> [ServiceApplicationInfo] {
+        [
             AutomationTestFixtures.application(
                 processIdentifier: 42,
                 processStartIdentity: 7,
@@ -350,6 +349,11 @@ struct ActionOutcomeCommandTests {
                 activationPolicy: .regular
             ),
         ]
+    }
+
+    @Test
+    func `quit batch preserves compatible pre-dispatch refusals`() async throws {
+        let applications = self.applicationPair()
         let refusal = DesktopActionFailure.preDispatchRefusal(
             route: .bridge,
             reason: .targetUnavailable,
@@ -523,24 +527,7 @@ struct ActionOutcomeCommandTests {
 
     @Test
     func `quit batch keeps response loss unsafe when another attempt has no receipt`() async throws {
-        let applications = [
-            AutomationTestFixtures.application(
-                processIdentifier: 42,
-                processStartIdentity: 7,
-                bundleIdentifier: "com.example.first",
-                name: "First Fixture",
-                isHiddenKnown: true,
-                activationPolicy: .regular
-            ),
-            AutomationTestFixtures.application(
-                processIdentifier: 43,
-                processStartIdentity: 8,
-                bundleIdentifier: "com.example.second",
-                name: "Second Fixture",
-                isHiddenKnown: true,
-                activationPolicy: .regular
-            ),
-        ]
+        let applications = self.applicationPair()
         let service = ReceiptlessBatchQuitApplicationService(
             applications: applications,
             errors: [
@@ -587,24 +574,7 @@ struct ActionOutcomeCommandTests {
 
     @Test
     func `legacy quit batch keeps receiptless failure effect and payload`() async throws {
-        let applications = [
-            AutomationTestFixtures.application(
-                processIdentifier: 42,
-                processStartIdentity: 7,
-                bundleIdentifier: "com.example.first",
-                name: "First Fixture",
-                isHiddenKnown: true,
-                activationPolicy: .regular
-            ),
-            AutomationTestFixtures.application(
-                processIdentifier: 43,
-                processStartIdentity: 8,
-                bundleIdentifier: "com.example.second",
-                name: "Second Fixture",
-                isHiddenKnown: true,
-                activationPolicy: .regular
-            ),
-        ]
+        let applications = self.applicationPair()
         let service = ReceiptlessBatchQuitApplicationService(
             applications: applications,
             errors: [
@@ -637,24 +607,7 @@ struct ActionOutcomeCommandTests {
 
     @Test
     func `quit batch preserves possible dispatch when its first legacy attempt cancels`() async throws {
-        let applications = [
-            AutomationTestFixtures.application(
-                processIdentifier: 42,
-                processStartIdentity: 7,
-                bundleIdentifier: "com.example.first",
-                name: "First Fixture",
-                isHiddenKnown: true,
-                activationPolicy: .regular
-            ),
-            AutomationTestFixtures.application(
-                processIdentifier: 43,
-                processStartIdentity: 8,
-                bundleIdentifier: "com.example.second",
-                name: "Second Fixture",
-                isHiddenKnown: true,
-                activationPolicy: .regular
-            ),
-        ]
+        let applications = self.applicationPair()
         let service = ReceiptlessBatchQuitApplicationService(
             applications: applications,
             errors: [CancellationError(), PeekabooError.commandFailed("must not run")]
@@ -686,24 +639,7 @@ struct ActionOutcomeCommandTests {
 
     @Test
     func `quit batch fails closed when a receiptless prefix precedes cancellation`() async throws {
-        let applications = [
-            AutomationTestFixtures.application(
-                processIdentifier: 42,
-                processStartIdentity: 7,
-                bundleIdentifier: "com.example.first",
-                name: "First Fixture",
-                isHiddenKnown: true,
-                activationPolicy: .regular
-            ),
-            AutomationTestFixtures.application(
-                processIdentifier: 43,
-                processStartIdentity: 8,
-                bundleIdentifier: "com.example.second",
-                name: "Second Fixture",
-                isHiddenKnown: true,
-                activationPolicy: .regular
-            ),
-        ]
+        let applications = self.applicationPair()
         let service = ReceiptlessBatchQuitApplicationService(
             applications: applications,
             errors: [CancellationError()],
@@ -740,24 +676,7 @@ struct ActionOutcomeCommandTests {
     func `quit batch cancellation preserves canonical prefix uncertainty`(
         evidence: DesktopActionOutcome.IndeterminateEvidence?
     ) async throws {
-        let applications = [
-            AutomationTestFixtures.application(
-                processIdentifier: 42,
-                processStartIdentity: 7,
-                bundleIdentifier: "com.example.first",
-                name: "First Fixture",
-                isHiddenKnown: true,
-                activationPolicy: .regular
-            ),
-            AutomationTestFixtures.application(
-                processIdentifier: 43,
-                processStartIdentity: 8,
-                bundleIdentifier: "com.example.second",
-                name: "Second Fixture",
-                isHiddenKnown: true,
-                activationPolicy: .regular
-            ),
-        ]
+        let applications = self.applicationPair()
         let service = OutcomeStubApplicationService(applications: applications)
         let prefix: OutcomeStubApplicationService.QuitActionStep = if let evidence {
             .failure(DesktopActionFailure.indeterminate(
@@ -827,24 +746,7 @@ struct ActionOutcomeCommandTests {
 
     @Test
     func `quit batch cancellation between targets preserves a pre-dispatch refusal`() async throws {
-        let applications = [
-            AutomationTestFixtures.application(
-                processIdentifier: 42,
-                processStartIdentity: 7,
-                bundleIdentifier: "com.example.first",
-                name: "First Fixture",
-                isHiddenKnown: true,
-                activationPolicy: .regular
-            ),
-            AutomationTestFixtures.application(
-                processIdentifier: 43,
-                processStartIdentity: 8,
-                bundleIdentifier: "com.example.second",
-                name: "Second Fixture",
-                isHiddenKnown: true,
-                activationPolicy: .regular
-            ),
-        ]
+        let applications = self.applicationPair()
         let refusal = DesktopActionFailure.preDispatchRefusal(
             route: .bridge,
             reason: .targetUnavailable,
@@ -881,24 +783,7 @@ struct ActionOutcomeCommandTests {
 
     @Test
     func `quit batch cancellation between targets keeps a suspected no-op`() async throws {
-        let applications = [
-            AutomationTestFixtures.application(
-                processIdentifier: 42,
-                processStartIdentity: 7,
-                bundleIdentifier: "com.example.first",
-                name: "First Fixture",
-                isHiddenKnown: true,
-                activationPolicy: .regular
-            ),
-            AutomationTestFixtures.application(
-                processIdentifier: 43,
-                processStartIdentity: 8,
-                bundleIdentifier: "com.example.second",
-                name: "Second Fixture",
-                isHiddenKnown: true,
-                activationPolicy: .regular
-            ),
-        ]
+        let applications = self.applicationPair()
         let service = OutcomeStubApplicationService(applications: applications)
         service.quitActionSteps = [
             .resultAndCancel(

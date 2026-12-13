@@ -276,7 +276,7 @@ struct AgentEnhancementIntegrationTests {
         let invocations = ToolInvocationCounter()
         let screenCapture = VerificationFailingScreenCaptureService()
         let service = try PeekabooAgentService(
-            services: CaptureOverrideServices(screenCapture: screenCapture),
+            services: AgentTestServices(executionHost: .local, base: PeekabooServices(), screenCapture: screenCapture),
             defaultModel: .openai(.gpt55))
         let tool = AgentTool(
             name: "click",
@@ -312,7 +312,7 @@ struct AgentEnhancementIntegrationTests {
     func `encoded tool errors skip verification capture`() async throws {
         let screenCapture = RecordingRegionScreenCaptureService()
         let service = try PeekabooAgentService(
-            services: CaptureOverrideServices(screenCapture: screenCapture),
+            services: AgentTestServices(executionHost: .local, base: PeekabooServices(), screenCapture: screenCapture),
             defaultModel: .openai(.gpt55))
         let tool = AgentTool(
             name: "click",
@@ -337,7 +337,10 @@ struct AgentEnhancementIntegrationTests {
     @MainActor
     func `verification capture rethrows cancellation`() async throws {
         let service = try PeekabooAgentService(
-            services: CaptureOverrideServices(screenCapture: CancellationScreenCaptureService()),
+            services: AgentTestServices(
+                executionHost: .local,
+                base: PeekabooServices(),
+                screenCapture: CancellationScreenCaptureService()),
             defaultModel: .openai(.gpt55))
         let tool = AgentTool(
             name: "click",
@@ -368,7 +371,7 @@ struct AgentEnhancementIntegrationTests {
     func `verification capture preserves task cancellation over non cancellation failure`() async throws {
         let screenCapture = VerificationFailingScreenCaptureService(cancelCurrentTaskBeforeFailure: true)
         let service = try PeekabooAgentService(
-            services: CaptureOverrideServices(screenCapture: screenCapture),
+            services: AgentTestServices(executionHost: .local, base: PeekabooServices(), screenCapture: screenCapture),
             defaultModel: .openai(.gpt55))
         let tool = AgentTool(
             name: "click",
@@ -392,7 +395,6 @@ struct AgentEnhancementIntegrationTests {
             _ = try await executionTask.value
             Issue.record("Expected cancellation to take precedence over capture failure")
         } catch is CancellationError {
-            // Expected.
         } catch {
             Issue.record("Expected cancellation error, got \(error)")
         }
@@ -403,7 +405,7 @@ struct AgentEnhancementIntegrationTests {
     func `region focused verification parses pointer coordinates`() async throws {
         let screenCapture = RecordingRegionScreenCaptureService()
         let service = try PeekabooAgentService(
-            services: CaptureOverrideServices(screenCapture: screenCapture),
+            services: AgentTestServices(executionHost: .local, base: PeekabooServices(), screenCapture: screenCapture),
             defaultModel: .openai(.gpt55))
         let tool = AgentTool(
             name: "click",
@@ -473,11 +475,18 @@ struct AgentEnhancementIntegrationTests {
 }
 
 @MainActor
-private final class CaptureOverrideServices: PeekabooServiceProviding {
-    private let base = PeekabooServices()
-    private let screenCaptureOverride: any ScreenCaptureServiceProtocol
+final class AgentTestServices: PeekabooServiceProviding {
+    let executionHost: PeekabooServiceExecutionHost
+    private let base: PeekabooServices
+    private let screenCaptureOverride: (any ScreenCaptureServiceProtocol)?
 
-    init(screenCapture: any ScreenCaptureServiceProtocol) {
+    init(
+        executionHost: PeekabooServiceExecutionHost,
+        base: PeekabooServices,
+        screenCapture: (any ScreenCaptureServiceProtocol)? = nil)
+    {
+        self.executionHost = executionHost
+        self.base = base
         self.screenCaptureOverride = screenCapture
     }
 
@@ -490,7 +499,7 @@ private final class CaptureOverrideServices: PeekabooServiceProviding {
     }
 
     var screenCapture: any ScreenCaptureServiceProtocol {
-        self.screenCaptureOverride
+        self.screenCaptureOverride ?? self.base.screenCapture
     }
 
     var applications: any ApplicationServiceProtocol {

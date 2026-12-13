@@ -65,11 +65,10 @@ const expectedElementReferencePaths = namesInContractSection("element-reference-
 const expectedPageResponseNames = namesInContractSection("page-response");
 const expectedSnapshotResponseNames = namesInContractSection("snapshot-response");
 
-assert.equal(declaredVersion, "1.15.0", "keep the audited browser routing contract pinned exactly");
+assert.equal(declaredVersion, "1.16.0", "keep the audited browser routing contract pinned exactly");
 assert.equal(dependencyPackage.version, declaredVersion, "installed Chrome DevTools MCP must match the pin");
 assert.equal(swiftVersion, declaredVersion, "Swift browser routing contract must match the dependency pin");
 
-// Exercise the exact embedded runtime loader, stopping before the stdio server entrypoint.
 const bootstrapSwift = readFileSync(new URL(
   "../Core/PeekabooCore/Sources/PeekabooAgentRuntime/Browser/BrowserMCPProviderBootstrap.swift", import.meta.url,
 ), "utf8");
@@ -98,6 +97,7 @@ const serverArgs = {
   usageStatistics: false,
   pageIdRouting: true,
   experimentalStructuredContent: true,
+  devtoolsComments: false,
   slim: false,
   viaCli: false,
 };
@@ -115,6 +115,10 @@ assert.equal(dependencyPackage.engines.node, "^20.19.0 || ^22.12.0 || >=23");
 assert.equal(serverArgs.backgroundNewPages, false, "new-page focus remains request-controlled");
 assert.equal(serverArgs.idleTimeout, undefined, "idle disconnection and automatic reconnect must stay disabled");
 assert.notEqual(serverArgs.categoryExtensions, true);
+const snapshotSchema = handlers.get("take_snapshot").registeredInputSchema;
+assert.ok(snapshotSchema.safeParse({ pageId: 1 }).success);
+assert.ok(snapshotSchema.safeParse({ pageId: 1, selector: "button" }).success);
+assert.equal(snapshotSchema.safeParse({ selector: "button" }).success, false);
 for (const name of ["get_console_message", "list_console_messages", "get_network_request", "list_network_requests"]) {
   assert.equal(handlers.get(name).registeredInputSchema.shape.serviceWorkerId, undefined,
     `${name} must not gain a service-worker route outside the page capability`);
@@ -135,7 +139,6 @@ for (const [name, fields] of [
 assert.ok(handlers.get("get_heapsnapshot_duplicate_strings").registeredInputSchema.shape.maxNodeIds);
 assert.equal(handlers.get("get_heapsnapshot_duplicate_strings").disabled, true);
 
-// Exercise the actual screenshot handler: v1.13.0 added a geometry probe to full-page shots.
 assert.equal(serverArgs.screenshotMaxWidth, undefined);
 assert.equal(serverArgs.screenshotMaxHeight, undefined);
 const screenshotTool = tools.find((tool) => tool.name === "take_screenshot");
@@ -193,7 +196,7 @@ const fixtureContext = {
 const unpatchedFixture = await new UnpatchedToolHandler(
   structuredFixtureTool, { resolved: serverArgs }, async () => fixtureContext, () => {},
 ).handle({});
-assert.equal(unpatchedFixture.isError, true, "the unfixed 1.15.0 handler must reproduce the telemetry probe");
+assert.equal(unpatchedFixture.isError, true, "the unpatched handler must reproduce the telemetry probe");
 assert.equal(disabledTelemetryMetadataReads, 1, "the negative control must reach DevTools metadata");
 disabledTelemetryMetadataReads = 0;
 const structuredHandler = new ToolHandler(
@@ -306,7 +309,7 @@ try {
     writeFileSync(path, original);
   }
 
-  writeFileSync(join(fakePackage, "package.json"), JSON.stringify({ ...dependencyPackage, version: "1.15.1" }));
+  writeFileSync(join(fakePackage, "package.json"), JSON.stringify({ ...dependencyPackage, version: "1.16.1" }));
   const wrongVersion = spawnSync(process.execPath, ["--input-type=module", "--eval", connectionBootstrap], {
     encoding: "utf8", timeout: 10_000, env: { ...process.env, PATH: fakeBin + delimiter + originalPath },
   });
@@ -321,12 +324,14 @@ try {
   }));
   const configProbe = spawnSync(process.execPath, ["--input-type=module", "--eval", connectionBootstrap + `
     const {ConfigParser} = await import(pathToFileURL(join(modules, 'config/ConfigParser.js')).href);
-    const config = new ConfigParser('fixture', ['node', 'fixture', '--no-usage-statistics', '--page-id-routing']).parseConfig();
+    const config = new ConfigParser('fixture', ['node', 'fixture', '--no-usage-statistics', '--page-id-routing',
+      '--no-devtools-comments']).parseConfig();
     const {default: assert} = await import('node:assert/strict');
     assert.equal(config.configPath, undefined);
     assert.notEqual(config.resolved.allowUnrestrictedPaths, true);
     assert.notEqual(config.resolved.categoryExtensions, true);
     assert.equal(config.resolved.pageIdRouting, true);
+    assert.equal(config.resolved.devtoolsComments, false);
     assert.equal(config.resolved.idleTimeout, undefined);
     assert.equal(config.resolved.backgroundNewPages, false);
   `], {
@@ -480,12 +485,28 @@ let syntheticNode = { role: "button", backendNodeId: 17, loaderId: "loader-a" };
 const snapshotPage = {
   uniqueBackendNodeIdToMcpId: new Map(),
   extraHandles: [],
-  pptrPage: { accessibility: { async snapshot() { return structuredClone(syntheticNode); } } },
+  pptrPage: {
+    accessibility: { async snapshot() { return structuredClone(syntheticNode); } },
+    async $(selector) {
+      const match = syntheticNode.children.find(node => node.role === selector);
+      return match ? { async backendNodeId() { return match.backendNodeId; }, [Symbol.dispose]() {} } : null;
+    },
+  },
 };
 const firstUID = (await TextSnapshot.create(snapshotPage, { devtoolsData: {} })).root.id;
 assert.equal((await TextSnapshot.create(snapshotPage, { devtoolsData: {} })).root.id, firstUID,
   "one page must preserve the UID of the same document/node pair");
-syntheticNode = { ...syntheticNode, loaderId: "loader-b" };
+syntheticNode = {
+  role: "RootWebArea", loaderId: "loader-a", backendNodeId: 1,
+  children: [syntheticNode, { ...syntheticNode, backendNodeId: 18 }],
+};
+await assert.rejects(TextSnapshot.create(snapshotPage, { devtoolsData: {}, selector: "missing" }), /No element matches/);
+const scoped = await TextSnapshot.create(snapshotPage, { devtoolsData: {}, selector: "button" });
+assert.equal(scoped.root.id, firstUID, "the first matching element must retain its full snapshot UID");
+const full = await TextSnapshot.create(snapshotPage, { devtoolsData: {} });
+assert.equal(full.root.children[0].id, firstUID);
+assert.notEqual(full.root.children[1].id, firstUID);
+syntheticNode = { ...syntheticNode.children[0], loaderId: "loader-b" };
 assert.notEqual((await TextSnapshot.create(snapshotPage, { devtoolsData: {} })).root.id, firstUID,
   "a new document must not inherit the old UID even if Chrome reuses the backend node ID");
 const otherPage = { ...snapshotPage, uniqueBackendNodeIdToMcpId: new Map() };
@@ -639,7 +660,10 @@ const auditedNames = [
 ].sort();
 
 assert.equal(pageScopedTools.length, 44, "the pinned dependency page-scoped contract changed");
-assert.equal(registeredNames.length, 33, "the pinned provider's default registered catalog changed");
+assert.equal(auditedNames.length, 71);
+assert.equal(registeredNames.length, 33, "the pinned provider's configured catalog changed");
+assert.equal(expectedAlwaysForegroundNames.length + expectedConditionalUserActivationNames.length +
+  expectedSourceProvenBackgroundNames.length, 31, "the advertised raw catalog changed");
 assert.deepEqual(
   [
     ...expectedAlwaysForegroundNames,
@@ -649,7 +673,7 @@ assert.deepEqual(
     ...expectedUnavailableNames.filter((name) => registeredNames.includes(name)),
   ].sort(),
   registeredNames,
-  "user-activation policy and response refusals must partition every default registered provider tool",
+  "user-activation policy and response refusals must partition every configured provider tool",
 );
 assert.equal(
   new Set([

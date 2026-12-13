@@ -300,6 +300,8 @@ struct AgentSettingsView: View {
             ("gpt-5.6-terra", "GPT-5.6 Terra"),
             ("gpt-5.6-luna", "GPT-5.6 Luna"),
             ("gpt-5.5", "GPT-5.5"),
+            ("gpt-6.3-astra", "GPT-6.3 Astra"),
+            ("gpt-6.2-astra", "GPT-6.2 Astra"),
             ("gpt-5.4", "GPT-5.4"),
             ("gpt-5.4-mini", "GPT-5.4 mini"),
             ("gpt-5.4-nano", "GPT-5.4 nano"),
@@ -405,6 +407,8 @@ struct AgentSettingsView: View {
 
     private var modelDescriptions: [String: String] {
         [
+            "gpt-6.3-astra": "GPT-6.3 Astra with 1.05M context and up to 128K output.",
+            "gpt-6.2-astra": "GPT-6.2 Astra with 1.05M context and up to 128K output.",
             "gpt-5.6-sol": "GPT-5.6 Sol with 372K context and up to 128K output.",
             "gpt-5.6-terra": "GPT-5.6 Terra with 372K context and up to 128K output.",
             "gpt-5.6-luna": "GPT-5.6 Luna with 372K context and up to 128K output.",
@@ -547,7 +551,7 @@ struct AgentSettingsView: View {
 
             Section("Model") {
                 LabeledContent("Model") {
-                    // A Picker inside a macOS Menu replaces the custom label with the raw selection tag.
+                    // macOS promotes a nested Picker to a pop-up that shows the raw tag instead of our label.
                     Menu {
                         ForEach(self.allModels, id: \.provider) { provider, models in
                             Section(provider.capitalized) {
@@ -756,5 +760,3 @@ struct VisualizerSettingsTabView: View {
             .environment(self.visualizerCoordinator)
     }
 }
-
-// MARK: - Shortcuts Settings (Wrapper)

@@ -2,50 +2,6 @@ import CoreGraphics
 import Foundation
 import PeekabooFoundation
 
-// MARK: - Core Types
-
-/// Represents an element that can be visualized
-public struct VisualizableElement: Sendable {
-    /// Unique identifier for the element
-    public let id: String
-
-    /// Category of the element for styling
-    public let category: ElementCategory
-
-    /// Bounds of the element in screen coordinates
-    public let bounds: CGRect
-
-    /// Optional label or text content
-    public let label: String?
-
-    /// Whether the element is enabled/interactive
-    public let isEnabled: Bool
-
-    /// Whether the element is currently selected
-    public let isSelected: Bool
-
-    /// Additional metadata for custom visualization
-    public let metadata: [String: String]
-
-    public init(
-        id: String,
-        category: ElementCategory,
-        bounds: CGRect,
-        label: String? = nil,
-        isEnabled: Bool = true,
-        isSelected: Bool = false,
-        metadata: [String: String] = [:])
-    {
-        self.id = id
-        self.category = category
-        self.bounds = bounds
-        self.label = label
-        self.isEnabled = isEnabled
-        self.isSelected = isSelected
-        self.metadata = metadata
-    }
-}
-
 /// Categories of UI elements for consistent styling
 public enum ElementCategory: Sendable, Equatable, Hashable {
     case button
@@ -202,21 +158,4 @@ public enum ElementVisualizationState: Sendable {
     case hovered
     case selected
     case disabled
-}
-
-// MARK: - Coordinate Spaces
-
-/// Coordinate space for element bounds
-public enum CoordinateSpace: Sendable {
-    /// Screen coordinates with origin at top-left
-    case screen
-
-    /// Window coordinates relative to window origin
-    case window(CGRect)
-
-    /// View coordinates relative to container
-    case view(CGSize)
-
-    /// Normalized coordinates (0.0 - 1.0)
-    case normalized
 }

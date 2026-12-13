@@ -115,7 +115,6 @@ struct MCPSpecificToolTests {
             return
         }
 
-        // Verify see tool properties
         #expect(props["annotate"] != nil)
         #expect(props["snapshot"] != nil)
         #expect(props["app_target"] != nil)
@@ -124,7 +123,6 @@ struct MCPSpecificToolTests {
         #expect(props["web_focus"] != nil)
         #expect(props["roi"] != nil)
 
-        // Check annotate default value
         if let annotateSchema = props["annotate"],
            case let .object(annotateDict) = annotateSchema,
            let defaultValue = annotateDict["default"],
@@ -271,7 +269,6 @@ struct MCPSpecificToolTests {
         #expect(props["bring_to_current_space"] == nil)
         #expect(props["space_switch"] == nil)
 
-        // Required fields
         if let required = schema["required"],
            case let .array(requiredArray) = required
         {
@@ -301,13 +298,11 @@ struct MCPSpecificToolTests {
         #expect(props["height"] != nil)
         #expect(props["foreground"] == nil)
 
-        // Check action types include all window operations
         if let actionSchema = props["action"],
            case let .object(actionDict) = actionSchema,
            let enumValue = actionDict["enum"],
            case let .array(actions) = enumValue
         {
-            // Check that common actions are present
             #expect(actions.contains(.string("close")))
             #expect(actions.contains(.string("minimize")))
             #expect(actions.contains(.string("maximize")))
@@ -391,7 +386,6 @@ struct MCPSpecificToolTests {
             #expect(requiredArray.contains(.string("foreground")))
         }
 
-        // Check description mentions coordinates
         if let toSchema = props["to"],
            case let .object(toDict) = toSchema,
            let description = toDict["description"],
@@ -463,7 +457,6 @@ struct MCPSpecificToolTests {
         #expect(props["question"] != nil)
         #expect(props["provider_config"] != nil)
 
-        // Verify required fields - only question is required
         if let required = schema["required"],
            case let .array(requiredArray) = required
         {
@@ -816,7 +809,7 @@ struct MCPSpecificToolTests {
         #expect(result.isError == true)
 
         // Allow reaping after SIGKILL.
-        try await Task.sleep(nanoseconds: 300_000_000)
+        try await Task.sleep(for: .milliseconds(300))
 
         let pidText = try String(contentsOf: pidFile, encoding: .utf8)
             .trimmingCharacters(in: .whitespacesAndNewlines)
@@ -825,7 +818,6 @@ struct MCPSpecificToolTests {
             return
         }
 
-        // kill(pid, 0) succeeds only if a process with that pid still exists.
         let stillAlive = kill(childPid, 0) == 0
         #expect(stillAlive == false)
     }
@@ -839,7 +831,7 @@ struct MCPSpecificToolTests {
                 stop: { stopped.set() },
                 drainSeconds: 5)
         }
-        try? await Task.sleep(nanoseconds: 20_000_000)
+        try? await Task.sleep(for: .milliseconds(20))
         let cancelledAt = ContinuousClock.now
         task.cancel()
         await task.value
@@ -863,7 +855,7 @@ struct MCPSpecificToolTests {
                 processIdentifier: child.processIdentifier,
                 maxDuration: 30)
         }
-        try await Task.sleep(nanoseconds: 20_000_000)
+        try await Task.sleep(for: .milliseconds(20))
         let cancelledAt = ContinuousClock.now
         task.cancel()
         await task.value
@@ -993,13 +985,10 @@ struct MCPToolDescriptionTests {
         for tool in tools {
             let description = tool.description
 
-            // All tools should have non-empty descriptions
             #expect(!description.isEmpty)
 
-            // Descriptions should be reasonably detailed
             #expect(description.count > 50)
 
-            // Check for common patterns in descriptions
             #expect(
                 description.contains("Peekaboo") ||
                     description.lowercased().contains("capture") ||
@@ -1036,14 +1025,11 @@ struct MCPToolDescriptionTests {
         ]
 
         for tool in tools {
-            // Tool names should be lowercase
             #expect(tool.name == tool.name.lowercased())
 
-            // Tool names should be single words or underscored
             #expect(!tool.name.contains(" "))
             #expect(!tool.name.contains("-"))
 
-            // Tool names should be reasonable length
             #expect(tool.name.count > 2)
             #expect(tool.name.count < 20)
         }

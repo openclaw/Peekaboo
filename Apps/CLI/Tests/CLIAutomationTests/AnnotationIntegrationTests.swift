@@ -11,7 +11,6 @@ import Testing
         && ProcessInfo.processInfo.environment["RUN_ANNOTATION_INTEGRATION_TESTS"] == "true")
 )
 struct AnnotationIntegrationTests {
-    // These tests require actual window capture capabilities
     // Opt-in with: RUN_ANNOTATION_INTEGRATION_TESTS=true RUN_LOCAL_TESTS=true swift test
 
     @Test(
@@ -101,20 +100,6 @@ struct AnnotationIntegrationTests {
         window.contentView?.addSubview(button)
 
         return window
-    }
-
-    private func createTestImage(size: NSSize) -> NSImage {
-        let image = NSImage(size: size)
-        image.lockFocus()
-
-        NSColor.white.setFill()
-        NSRect(origin: .zero, size: size).fill()
-
-        NSColor.lightGray.setFill()
-        NSRect(x: 0, y: size.height - 50, width: size.width, height: 50).fill()
-
-        image.unlockFocus()
-        return image
     }
 }
 

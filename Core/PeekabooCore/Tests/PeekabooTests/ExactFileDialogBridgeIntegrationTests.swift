@@ -71,7 +71,7 @@ struct ExactFileDialogBridgeIntegrationTests {
     func `server requires attestation claimed capability and version before the file provider`() throws {
         let dialogs = ExactFileDialogBridgeStub()
         let server = PeekabooBridgeServer(
-            services: ExactFileDialogBridgeServices(dialogs: dialogs),
+            services: DialogOverrideServices(base: StubServices(), dialogs: dialogs),
             allowlistedTeams: [],
             allowlistedBundles: [],
             allowedOperations: [.dialogHandleFile])
@@ -114,7 +114,7 @@ struct ExactFileDialogBridgeIntegrationTests {
     func `typed file requires PostEvent even when Accessibility is granted`() throws {
         let dialogs = ExactFileDialogBridgeStub()
         let server = PeekabooBridgeServer(
-            services: ExactFileDialogBridgeServices(dialogs: dialogs),
+            services: DialogOverrideServices(base: StubServices(), dialogs: dialogs),
             allowlistedTeams: [],
             allowlistedBundles: [],
             allowedOperations: [.dialogHandleFile])
@@ -206,7 +206,7 @@ struct ExactFileDialogBridgeIntegrationTests {
         -> (host: PeekabooBridgeHost, client: PeekabooBridgeClient)
     {
         try await BridgeInputCapabilityFixture.startHost(
-            services: ExactFileDialogBridgeServices(dialogs: dialogs),
+            services: DialogOverrideServices(base: StubServices(), dialogs: dialogs),
             supportedVersions: version...version,
             allowedOperations: allowedOperations)
     }
@@ -279,51 +279,5 @@ private final class ExactFileDialogBridgeStub: DialogServiceProtocol {
 
     func listDialogElements(windowTitle _: String?, appName _: String?) async throws -> DialogElements {
         throw PeekabooError.notImplemented("stub")
-    }
-}
-
-@MainActor
-private final class ExactFileDialogBridgeServices: PeekabooBridgeServiceProviding {
-    private let base = StubServices()
-    let dialogs: any DialogServiceProtocol
-
-    init(dialogs: any DialogServiceProtocol) {
-        self.dialogs = dialogs
-    }
-
-    var permissions: PermissionsService {
-        self.base.permissions
-    }
-
-    var screenCapture: any ScreenCaptureServiceProtocol {
-        self.base.screenCapture
-    }
-
-    var automation: any UIAutomationServiceProtocol {
-        self.base.automation
-    }
-
-    var windows: any WindowManagementServiceProtocol {
-        self.base.windows
-    }
-
-    var applications: any ApplicationServiceProtocol {
-        self.base.applications
-    }
-
-    var menu: any MenuServiceProtocol {
-        self.base.menu
-    }
-
-    var dock: any DockServiceProtocol {
-        self.base.dock
-    }
-
-    var snapshots: any SnapshotManagerProtocol {
-        self.base.snapshots
-    }
-
-    var desktopObservation: any DesktopObservationServiceProtocol {
-        self.base.desktopObservation
     }
 }

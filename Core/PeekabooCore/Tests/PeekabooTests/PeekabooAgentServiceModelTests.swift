@@ -10,7 +10,6 @@ import Testing
 // Shared provider fakes keep these serialized agent-environment tests in one compilation unit.
 // swiftlint:disable file_length
 
-/// Tests for PeekabooAgentService model selection functionality
 @Suite(.serialized)
 struct PeekabooAgentServiceTests {
     @MainActor
@@ -90,6 +89,8 @@ extension PeekabooAgentServiceTests {
 
                 for model in [
                     LanguageModel.openai(.gpt56Sol),
+                    .openai(.gpt63Astra),
+                    .openai(.gpt62Astra),
                     .openai(.gpt6Astra),
                     .openai(.gpt6Sol),
                     .openai(.gpt61Sol),
@@ -113,7 +114,8 @@ extension PeekabooAgentServiceTests {
             {"agent": {"maxTokens": 128000, "temperature": 0.2}}
             """) {
                 let agentService = try PeekabooAgentService(services: self.makeServices())
-                for id in ["gpt-6-astra", "gpt-6-sol", "gpt-6-luna", "gpt-6.1-sol"] {
+                let ids = ["gpt-6-astra", "gpt-6-sol", "gpt-6-luna", "gpt-6.1-sol", "gpt-6.2-astra", "gpt-6.3-astra"]
+                for id in ids {
                     for routedID in [id, "openai/\(id)", "openai/\(id):nitro"] {
                         for model in [
                             LanguageModel.openRouter(modelId: routedID),
@@ -1316,19 +1318,22 @@ extension PeekabooAgentServiceTests {
             }
     }
 
-    @Test
+    @Test(arguments: [
+        (#""agent": { "defaultModel": "local-proxy/mini" }"#, "OPENAI_API_KEY", "test-openai-key"),
+        (
+            #""aiProviders": { "providers": "local-proxy/mini,anthropic/claude-opus-4-8" }"#,
+            "ANTHROPIC_API_KEY",
+            "test-anthropic-key"),
+    ])
     @MainActor
-    func `Configured custom default wins over built-in credentials`() throws {
+    func `Configured custom model wins over built-in credentials`(
+        selection: String, credential: String, value: String) throws
+    {
         try self.withIsolatedAgentEnvironment(
-            [
-                "OPENAI_API_KEY": "test-openai-key",
-                "PEEKABOO_CUSTOM_PROVIDER_KEY": "resolved-secret",
-            ],
+            [credential: value, "PEEKABOO_CUSTOM_PROVIDER_KEY": "resolved-secret"],
             configurationJSON: """
             {
-              "agent": {
-                "defaultModel": "local-proxy/mini"
-              },
+              \(selection),
               "customProviders": {
                 "local-proxy": {
                   "name": "Local Proxy",
@@ -1601,46 +1606,6 @@ extension PeekabooAgentServiceTests {
                     "mini": {
                       "name": "gpt-5.5-mini",
                       "supportsVision": true
-                    }
-                  }
-                }
-              }
-            }
-            """) {
-                let services = self.makeServices()
-                let agentService = try #require(services.agent as? PeekabooAgentService)
-
-                #expect(agentService.defaultModel == "Custom/local-proxy/mini")
-            }
-    }
-
-    @Test
-    @MainActor
-    func `Explicit custom provider list preserves custom order before built-in`() throws {
-        try self.withIsolatedAgentEnvironment(
-            [
-                "ANTHROPIC_API_KEY": "test-anthropic-key",
-                "PEEKABOO_CUSTOM_PROVIDER_KEY": "resolved-secret",
-            ],
-            configurationJSON: """
-            {
-              "aiProviders": {
-                "providers": "local-proxy/mini,anthropic/claude-opus-4-8"
-              },
-              "customProviders": {
-                "local-proxy": {
-                  "name": "Local Proxy",
-                  "type": "openai",
-                  "enabled": true,
-                  "options": {
-                    "baseURL": "http://localhost:8317/v1",
-                    "apiKey": "${PEEKABOO_CUSTOM_PROVIDER_KEY}"
-                  },
-                  "models": {
-                    "mini": {
-                      "name": "gpt-5.5-mini",
-                      "supportsVision": true,
-                      "supportsTools": true
                     }
                   }
                 }
@@ -2360,14 +2325,10 @@ extension PeekabooAgentServiceTests {
             services: mockServices,
             defaultModel: defaultModel)
 
-        // Mock event delegate that captures model usage
         let eventDelegate = MockEventDelegate()
 
-        // Test with custom model parameter
         let customModel = LanguageModel.openai(.gpt55)
 
-        // This would normally make an API call, but we're testing the model selection logic
-        // In a real test, we'd mock the network layer
         do {
             let result = try await agentService.executeTask(
                 "test task",
@@ -2376,11 +2337,8 @@ extension PeekabooAgentServiceTests {
                 model: customModel,
                 eventDelegate: eventDelegate)
 
-            // Verify the result metadata shows the custom model was used
             #expect(result.metadata.modelName == customModel.description)
         } catch {
-            // Expected to fail due to missing API keys in test environment
-            // The important part is that the model selection logic works
             #expect(!error.localizedDescription.isEmpty)
         }
     }
@@ -2396,7 +2354,6 @@ extension PeekabooAgentServiceTests {
 
         let eventDelegate = MockEventDelegate()
 
-        // Test with nil model parameter - should use default
         do {
             let result = try await agentService.executeTask(
                 "test task",
@@ -2405,11 +2362,8 @@ extension PeekabooAgentServiceTests {
                 model: nil, // Should fall back to default
                 eventDelegate: eventDelegate)
 
-            // Verify the result metadata shows the default model was used
             #expect(result.metadata.modelName == defaultModel.description)
         } catch {
-            // Expected to fail due to missing API keys in test environment
-            // Accept any error as we're testing the model selection logic, not API calls
             #expect(!error.localizedDescription.isEmpty)
         }
     }
@@ -2423,19 +2377,16 @@ extension PeekabooAgentServiceTests {
         let customModel = LanguageModel.openai(.gpt55)
         _ = MockEventDelegate()
 
-        // Test streaming execution with custom model
         do {
             let result = try await agentService.executeTaskStreaming(
                 "test task",
                 sessionId: nil,
                 model: customModel)
             { _ in
-                // Stream handler
             }
 
             #expect(result.metadata.modelName == customModel.description)
         } catch {
-            // Expected to fail due to missing API keys
             #expect(!error.localizedDescription.isEmpty)
         }
     }
@@ -2448,7 +2399,6 @@ extension PeekabooAgentServiceTests {
 
         let customModel = LanguageModel.anthropic(.opus47)
 
-        // Test resume session with custom model
         do {
             let result = try await agentService.resumeSession(
                 sessionId: "test-session-id",
@@ -2457,7 +2407,6 @@ extension PeekabooAgentServiceTests {
 
             #expect(result.metadata.modelName == customModel.description)
         } catch {
-            // Expected to fail due to non-existent session or missing API keys
             #expect(!error.localizedDescription.isEmpty)
         }
     }
@@ -2517,9 +2466,12 @@ extension PeekabooAgentServiceTests {
 }
 
 extension PeekabooAgentServiceTests {
-    @Test
+    @Test(arguments: [
+        #""agent": { "defaultModel": "openai/gpt-5.5" }"#,
+        #""aiProviders": { "providers": "openai/gpt-5.5" }"#,
+    ])
     @MainActor
-    func `Generated default with unknown shadowing custom model does not use hosted fallback`() throws {
+    func `Unknown model on shadowing custom provider does not use hosted fallback`(selection: String) throws {
         try self.withIsolatedAgentEnvironment(
             [
                 "OPENAI_API_KEY": "hosted-openai-key",
@@ -2527,47 +2479,7 @@ extension PeekabooAgentServiceTests {
             ],
             configurationJSON: """
             {
-              "agent": {
-                "defaultModel": "openai/gpt-5.5"
-              },
-              "customProviders": {
-                "openai": {
-                  "name": "Custom OpenAI Proxy",
-                  "type": "openai",
-                  "enabled": true,
-                  "options": {
-                    "baseURL": "http://localhost:8317/v1",
-                    "apiKey": "${PEEKABOO_CUSTOM_PROVIDER_KEY}"
-                  },
-                  "models": {
-                    "mini": {
-                      "name": "Proxy Mini",
-                      "supportsTools": true
-                    }
-                  }
-                }
-              }
-            }
-            """) {
-                let services = self.makeServices()
-
-                #expect(services.agent == nil)
-            }
-    }
-
-    @Test
-    @MainActor
-    func `Unknown model on shadowing custom provider does not use hosted fallback`() throws {
-        try self.withIsolatedAgentEnvironment(
-            [
-                "OPENAI_API_KEY": "hosted-openai-key",
-                "PEEKABOO_CUSTOM_PROVIDER_KEY": "custom-secret",
-            ],
-            configurationJSON: """
-            {
-              "aiProviders": {
-                "providers": "openai/gpt-5.5"
-              },
+              \(selection),
               "customProviders": {
                 "openai": {
                   "name": "Custom OpenAI Proxy",
@@ -3223,7 +3135,6 @@ extension [AgentEvent] {
     }
 }
 
-/// Mock event delegate for testing
 @MainActor
 private class MockEventDelegate: AgentEventDelegate {
     var events: [AgentEvent] = []
@@ -3233,7 +3144,6 @@ private class MockEventDelegate: AgentEventDelegate {
     }
 }
 
-/// Tests for model selection in different execution paths
 struct ModelSelectionExecutionPathTests {
     @MainActor
     private func makeServices() -> PeekabooServices {
@@ -3246,9 +3156,6 @@ struct ModelSelectionExecutionPathTests {
         let mockServices = self.makeServices()
         let agentService = try PeekabooAgentService(services: mockServices)
 
-        // Test that the internal executeWithStreaming method would use the provided model
-        // This is tested indirectly through the public API since executeWithStreaming is private
-
         let customModel = LanguageModel.openai(.gpt55)
         let eventDelegate = MockEventDelegate()
 
@@ -3260,10 +3167,8 @@ struct ModelSelectionExecutionPathTests {
                 model: customModel,
                 eventDelegate: eventDelegate)
 
-            // The streaming path should be taken when eventDelegate is provided
             #expect(result.metadata.modelName == customModel.description)
         } catch {
-            // Expected to fail due to API constraints in test environment
             #expect(!error.localizedDescription.isEmpty)
         }
     }
@@ -3277,7 +3182,6 @@ struct ModelSelectionExecutionPathTests {
         let customModel = LanguageModel.anthropic(.opus47)
 
         do {
-            // No event delegate means non-streaming path
             let result = try await agentService.executeTask(
                 "test non-streaming execution",
                 maxSteps: 1,
@@ -3287,7 +3191,6 @@ struct ModelSelectionExecutionPathTests {
 
             #expect(result.metadata.modelName == customModel.description)
         } catch {
-            // Expected to fail due to API constraints in test environment
             #expect(!error.localizedDescription.isEmpty)
         }
     }
@@ -3314,14 +3217,12 @@ struct ModelSelectionExecutionPathTests {
 
                 #expect(result.metadata.modelName == model.description)
             } catch {
-                // Expected to fail, but should fail consistently for each model
                 #expect(!error.localizedDescription.isEmpty)
             }
         }
     }
 }
 
-/// Tests for edge cases and error handling
 struct ModelSelectionEdgeCasesTests {
     @Test
     @MainActor
@@ -3332,14 +3233,12 @@ struct ModelSelectionEdgeCasesTests {
             services: mockServices,
             defaultModel: defaultModel)
 
-        // Dry run should not make API calls but should still record the model
         let result = try await agentService.executeTask(
             "dry run test",
             maxSteps: 1,
             dryRun: true,
             eventDelegate: nil)
 
-        // Dry run uses the service default model
         #expect(result.metadata.modelName == defaultModel.description)
         #expect(result.content.contains("Dry run completed"))
     }
@@ -3357,7 +3256,6 @@ struct ModelSelectionEdgeCasesTests {
             duration: 5.0,
             transcript: "test audio transcript")
 
-        // Audio execution should use default model (no model parameter in this method)
         let result = try await agentService.executeTaskWithAudio(
             audioContent: audioContent,
             maxSteps: 1,

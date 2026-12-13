@@ -15,6 +15,10 @@
 - Show nested controls at Essential and Moderate detail in Inspector and keep parent links intact when assigning display IDs.
 - Annotation labels no longer avoid empty, nearly uniform regions of screenshots.
 - Snapshot element searches now return a stable order, left to right within each row and top to bottom across rows.
+- Update the audited Chrome DevTools MCP browser provider to 1.16.0 (Puppeteer 26.0.0, MCP SDK 2.4.0). The same 31 raw tools remain available. Peekaboo keeps DevTools comments off and rejects the new `selector` argument on raw `take_snapshot` calls.
+- Update AXorcist to 0.2.5 to preserve menu shortcut modifiers and restore the default path depth. Thanks @SebTardif!
+- Refresh pnpm, SwiftNIO, Subprocess, Configuration, System and CI Node versions, and update Swiftdansi to preserve terminal styles across wrapped lines.
+- Select GPT-6.3 Astra and GPT-6.2 Astra in the CLI and Mac app with Tachikoma 0.7.0, without changing the default agent model.
 - Report `APP_NOT_FOUND` in CLI and MCP errors when no running application matches an exact mutation target.
 
 ## 4.9.11 - 2026-12-05

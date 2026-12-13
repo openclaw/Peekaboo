@@ -1,8 +1,3 @@
-//
-//  PeekabooAgentService+Execution.swift
-//  PeekabooCore
-//
-
 import Foundation
 import PeekabooAutomation
 import PeekabooFoundation
@@ -22,17 +17,14 @@ extension PeekabooAgentService {
         let temperature = self.shouldOmitTemperature(for: model) ? nil : self.configuredTemperature(for: model)
 
         return switch model {
-        case .openai(.gpt61Sol), .openai(.gpt6Astra), .openai(.gpt6Sol), .openai(.gpt6Luna),
+        case .openai(.gpt63Astra), .openai(.gpt62Astra), .openai(.gpt61Sol),
+             .openai(.gpt6Astra), .openai(.gpt6Sol), .openai(.gpt6Luna),
              .openai(.gpt56Sol), .openai(.gpt56Terra), .openai(.gpt56Luna),
              .openai(.gpt55), .openai(.gpt54), .openai(.gpt54Mini), .openai(.gpt54Nano), .openai(.gpt5):
             GenerationSettings(
                 maxTokens: maxTokens,
                 temperature: temperature,
                 providerOptions: .init(openai: .init(verbosity: .medium)))
-        case .anthropic:
-            GenerationSettings(maxTokens: maxTokens, temperature: temperature)
-        case .google:
-            GenerationSettings(maxTokens: maxTokens, temperature: temperature)
         default:
             GenerationSettings(maxTokens: maxTokens, temperature: temperature)
         }
@@ -123,7 +115,8 @@ extension PeekabooAgentService {
         let parts = component.split(separator: ":", maxSplits: 1, omittingEmptySubsequences: false)
         guard let name = parts.first, parts.count == 1 || !parts[1].isEmpty else { return false }
         return switch LanguageModel.parse(from: String(name)) {
-        case .openai(.gpt61Sol), .openai(.gpt6Astra), .openai(.gpt6Sol), .openai(.gpt6Luna): true
+        case .openai(.gpt63Astra), .openai(.gpt62Astra), .openai(.gpt61Sol),
+             .openai(.gpt6Astra), .openai(.gpt6Sol), .openai(.gpt6Luna): true
         default: false
         }
     }
@@ -147,6 +140,8 @@ extension PeekabooAgentService {
         case let .openai(openAIModel):
             switch openAIModel {
             case .chatLatest,
+                 .gpt63Astra,
+                 .gpt62Astra,
                  .gpt61Sol,
                  .gpt6Astra,
                  .gpt6Sol,
@@ -406,7 +401,6 @@ extension PeekabooAgentService {
         return result
     }
 
-    /// Execute task using direct generateText calls without streaming
     func executeWithoutStreaming(
         context: SessionContext,
         model: LanguageModel,

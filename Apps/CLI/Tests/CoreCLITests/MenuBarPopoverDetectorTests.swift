@@ -4,8 +4,13 @@ import Testing
 @testable import PeekabooCLI
 
 struct MenuBarPopoverDetectorTests {
-    @Test
-    func `accepts top-left coordinate popover near menu bar`() {
+    @Test(arguments: [
+        ("top-left", 42, pid_t(1234), "Trimmy", CGRect(x: 100, y: 0, width: 220, height: 260)),
+        ("bottom-left", 7, pid_t(999), "Control Center", CGRect(x: 1200, y: 900, width: 400, height: 200)),
+    ])
+    func `accepts popover near menu bar`(
+        coordinateSystem _: String, windowID: Int, ownerPID: pid_t, ownerName: String, bounds: CGRect
+    ) {
         let screens = [MenuBarPopoverDetector.ScreenBounds(
             frame: CGRect(x: 0, y: 0, width: 1920, height: 1080),
             visibleFrame: CGRect(x: 0, y: 50, width: 1920, height: 1030)
@@ -13,10 +18,10 @@ struct MenuBarPopoverDetectorTests {
 
         let windowList: [[String: Any]] = [
             makeWindowInfo(
-                windowId: 42,
-                ownerPID: 1234,
-                ownerName: "Trimmy",
-                bounds: CGRect(x: 100, y: 0, width: 220, height: 260),
+                windowId: windowID,
+                ownerPID: ownerPID,
+                ownerName: ownerName,
+                bounds: bounds,
                 layer: 100
             ),
         ]
@@ -24,38 +29,11 @@ struct MenuBarPopoverDetectorTests {
         let candidates = MenuBarPopoverDetector.candidates(
             windowList: windowList,
             screens: screens,
-            ownerPID: 1234
+            ownerPID: ownerPID
         )
 
         #expect(candidates.count == 1)
-        #expect(candidates.first?.windowId == 42)
-    }
-
-    @Test
-    func `accepts bottom-left coordinate popover near menu bar`() {
-        let screens = [MenuBarPopoverDetector.ScreenBounds(
-            frame: CGRect(x: 0, y: 0, width: 1920, height: 1080),
-            visibleFrame: CGRect(x: 0, y: 50, width: 1920, height: 1030)
-        )]
-
-        let windowList: [[String: Any]] = [
-            makeWindowInfo(
-                windowId: 7,
-                ownerPID: 999,
-                ownerName: "Control Center",
-                bounds: CGRect(x: 1200, y: 900, width: 400, height: 200),
-                layer: 100
-            ),
-        ]
-
-        let candidates = MenuBarPopoverDetector.candidates(
-            windowList: windowList,
-            screens: screens,
-            ownerPID: 999
-        )
-
-        #expect(candidates.count == 1)
-        #expect(candidates.first?.windowId == 7)
+        #expect(candidates.first?.windowId == windowID)
     }
 
     @Test

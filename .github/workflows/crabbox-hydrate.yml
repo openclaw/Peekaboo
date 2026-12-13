@@ -30,7 +30,7 @@ permissions:
   contents: read
 
 env:
-  NODE_VERSION: "26.14.0"
+  NODE_VERSION: "26.15.0"
 
 jobs:
   hydrate:
@@ -44,7 +44,7 @@ jobs:
 
       - uses: pnpm/action-setup@v6.1.1
         with:
-          version: '11.29.0'
+          version: '11.29.1'
 
       - uses: actions/setup-node@v7
         with:
