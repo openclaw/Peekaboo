@@ -43,6 +43,8 @@ case invalidInput = "INVALID_INPUT"
 
 `PeekabooError.code` returns one of these values. It also supplies `userMessage`, string-valued `context`, and a recovery suggestion for the cases where the repository defines one.
 
+An exact application lookup that finds no running match reports `APP_NOT_FOUND` in CLI JSON and MCP tool metadata. Ambiguous targets, incomplete inventories, and foreground consent refusals keep their own diagnostics.
+
 ### Error Categories
 
 `PeekabooError.category` groups errors into `permissions`, `automation`, `session`, `io`, `validation`, `ai`, `configuration`, `network`, or `unknown`.

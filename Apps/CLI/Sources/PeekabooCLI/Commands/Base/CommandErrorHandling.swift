@@ -124,6 +124,8 @@ extension ErrorHandlingCommand {
             self.mapErrorToCode(cleanupError.primaryError)
         case is CaptureNoValidFramesError:
             .CAPTURE_NO_VALID_FRAMES
+        case DesktopTargetPlanningError.applicationNotFound:
+            .APP_NOT_FOUND
         case let focusError as FocusError:
             self.mapFocusErrorToCode(focusError)
         case let peekabooError as PeekabooError:

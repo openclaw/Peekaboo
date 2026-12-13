@@ -6,6 +6,15 @@ import Testing
 
 struct DesktopTargetPlanningTests {
     @Test
+    func `only a missing application is classified as app not found`() {
+        let missing = DesktopTargetPlanningError.applicationNotFound(identifier: "Absent", candidatePIDs: [])
+        let ambiguous = DesktopTargetPlanningError.ambiguousApplication(identifier: "Editor", candidatePIDs: [1, 2])
+        #expect(missing.desktopActionFailure.standardErrorCode == .applicationNotFound)
+        #expect(missing.desktopActionFailure.outcome == .refused(reason: .targetUnavailable))
+        #expect(ambiguous.desktopActionFailure.standardErrorCode == nil)
+    }
+
+    @Test
     func `process and exact-window evidence coalesce into the more specific stable target`() throws {
         let process = AutomationTestFixtures.processIdentity()
         let window = AutomationTestFixtures.windowIdentity(processIdentity: process)

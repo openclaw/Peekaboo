@@ -118,7 +118,15 @@ public enum DesktopTargetPlanningError: LocalizedError, Equatable, Sendable {
         .preDispatchRefusal(
             reason: self.refusalReason,
             message: self.localizedDescription,
-            hint: self.hint)
+            hint: self.hint,
+            standardErrorCode: self.standardErrorCode)
+    }
+
+    private var standardErrorCode: StandardErrorCode? {
+        if case .applicationNotFound = self {
+            return .applicationNotFound
+        }
+        return nil
     }
 
     private static func selectorMessage(_ error: InteractionTargetSelector.ValidationError) -> String {

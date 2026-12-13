@@ -7,6 +7,35 @@ import Testing
 @MainActor
 @Suite(.serialized, .tags(.safe))
 struct AppHideExactTargetTests {
+    @Test(arguments: [
+        ["window", "focus"],
+        ["app", "hide"],
+        ["menu", "click", "--item", "Open"],
+    ])
+    func `missing exact application reports APP_NOT_FOUND`(_ command: [String]) async throws {
+        let service = ExactHideApplicationService(applications: [])
+        let menu = OutcomeStubMenuService(menusByApp: [:])
+        let windows = OutcomeStubWindowService(windowsByApp: [:])
+        let services = TestServicesFactory.makePeekabooServices(
+            applications: service,
+            windows: windows,
+            menu: menu
+        )
+        let result = try await InProcessCommandRunner.run(
+            command + ["--app", "Absent", "--json", "--no-remote"],
+            services: services
+        )
+
+        let object = try Self.jsonObject(result.stdout)
+        let error = try #require(object["error"] as? [String: Any])
+        #expect(result.exitStatus == 1)
+        #expect(error["code"] as? String == "APP_NOT_FOUND")
+        #expect(error["message"] as? String == "No running application exactly matched 'Absent'.")
+        #expect(service.targetedHideRequests.isEmpty)
+        #expect(menu.namedMenuItemRequests.isEmpty)
+        #expect(windows.focusCalls.isEmpty)
+    }
+
     @Test
     func `app hide dispatches exact PID and publishes process target identity`() async throws {
         let processStartIdentity: UInt64 = 9_007_199_254_740_993
