@@ -27,6 +27,14 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v7
+        with:
+          sparse-checkout: |
+            /docs/
+            /scripts/build-docs-site.mjs
+            /scripts/docs-site-assets.mjs
+            /scripts/docs-site-toc.mjs
+            /CNAME
+          sparse-checkout-cone-mode: false
 
       - name: Set up Node
         uses: actions/setup-node@v7
