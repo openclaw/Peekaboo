@@ -150,7 +150,7 @@ extension VerifyStateTool {
         remainingSeconds: TimeInterval,
         identityTracker: VerifyStateTargetIdentityTracker) async -> VerifyStateSample
     {
-        let applicationResolution = await self.resolveApplication(request.target)
+        let applicationResolution = await self.resolveApplication(request.target, identityTracker: identityTracker)
         switch applicationResolution {
         case let .missing(reason):
             if let identityFailure = await identityTracker.targetAbsenceFailure() {
@@ -266,13 +266,19 @@ extension VerifyStateTool {
         remainingSeconds: TimeInterval,
         identityTracker: VerifyStateTargetIdentityTracker) async -> WindowResolution
     {
-        if let exactWindowID = request.windowID {
+        if let exactWindowID = request.windowID ?? Self.soleWindowForExistence(request, application: application) {
             guard let identity = self.windowIdentityProvider(exactWindowID) else {
+                guard request.windowID != nil else {
+                    return .unknown("CoreGraphics did not confirm the application's sole window \(exactWindowID)")
+                }
                 return await self.resolveExactWindowFromCompleteInventory(
                     exactWindowID,
                     application: application,
                     remainingSeconds: remainingSeconds,
                     identityTracker: identityTracker)
+            }
+            guard identity.windowID == exactWindowID else {
+                return .unknown("CoreGraphics returned a different window for ID \(exactWindowID)")
             }
             if let reason = await identityTracker.validateWindow(
                 identity,
@@ -338,6 +344,19 @@ extension VerifyStateTool {
         } catch {
             return .unknown("Window enumeration failed: \(error.localizedDescription)")
         }
+    }
+
+    /// A single catalogued ID plus fresh owner and generation checks can prove plain existence
+    /// without AX window enrichment. It cannot establish absence or select a window for other predicates.
+    private static func soleWindowForExistence(
+        _ request: VerifyStateRequest,
+        application: VerifyStateResolvedApplication) -> CGWindowID?
+    {
+        guard request.windowTitle == nil, request.windowIndex == nil, !request.finalScreenshot,
+              request.predicates.count == 1, case .windowExists(true) = request.predicates.first,
+              let ids = application.application.windowIDs, ids.count == 1, ids[0] > 0
+        else { return nil }
+        return CGWindowID(exactly: ids[0])
     }
 
     private func resolveExactWindowFromCompleteInventory(
@@ -415,54 +434,50 @@ extension VerifyStateTool {
             sharingState: identity.sharingState)
     }
 
-    private func resolveApplication(_ target: VerifyStateRequest.Target) async -> ApplicationResolution {
-        switch target {
-        case let .application(identifier):
-            do {
-                let output = try await self.context.applications.listApplications()
-                guard case .success = output.summary.status, output.metadata.warnings.isEmpty else {
-                    return .unknown(Self.incompleteApplicationListReason(output))
+    private func resolveApplication(
+        _ target: VerifyStateRequest.Target,
+        identityTracker: VerifyStateTargetIdentityTracker) async -> ApplicationResolution
+    {
+        do {
+            if case let .pid(pid) = target, self.processStartIdentityProvider(pid) != nil {
+                let application = try await self.context.applications.findApplication(identifier: "PID:\(pid)")
+                if let warnings = application.metadataWarnings, !warnings.isEmpty {
+                    return .unknown(
+                        "Target application metadata was incomplete: \(warnings.joined(separator: ", "))")
                 }
-                let applications = output.data.applications
-                let exactMatches = applications.filter { application in
-                    application.bundleIdentifier == identifier ||
-                        application.name.compare(identifier, options: .caseInsensitive) == .orderedSame
-                }
-                switch exactMatches.count {
+                return .resolved(application)
+            }
+
+            // A missing native generation is not proof of exit. Both absence and uniqueness
+            // require a complete census of possible matches.
+            let output = try await self.context.applications.listApplications()
+            guard await identityTracker.hasCompleteInventory(output) else {
+                return .unknown(Self.incompleteApplicationListReason(output))
+            }
+            let matches = output.data.applications.filter(target.matches)
+            switch target {
+            case let .application(identifier):
+                switch matches.count {
                 case 0:
                     return .missing("Application '\(identifier)' is not running")
                 case 1:
-                    return .resolved(exactMatches[0])
+                    return .resolved(matches[0])
                 default:
                     return .unknown(
                         "Application '\(identifier)' has multiple exact process matches; use pid to disambiguate")
                 }
-            } catch {
-                return .unknown("Application resolution failed: \(error.localizedDescription)")
-            }
-        case let .pid(pid):
-            do {
-                if self.processStartIdentityProvider(pid) != nil {
-                    let application = try await self.context.applications.findApplication(identifier: "PID:\(pid)")
-                    if let warnings = application.metadataWarnings, !warnings.isEmpty {
-                        return .unknown(
-                            "Target application metadata was incomplete: \(warnings.joined(separator: ", "))")
-                    }
-                    return .resolved(application)
-                }
-                // A missing native generation is not proof of exit; complete inventory must establish absence.
-                let output = try await self.context.applications.listApplications()
-                guard case .success = output.summary.status, output.metadata.warnings.isEmpty else {
-                    return .unknown(Self.incompleteApplicationListReason(output))
-                }
-                let applications = output.data.applications
-                guard let application = applications.first(where: { $0.processIdentifier == pid }) else {
-                    return .missing("PID \(pid) is not running")
-                }
+            case let .pid(pid):
+                guard let application = matches.first else { return .missing("PID \(pid) is not running") }
+                guard matches.count == 1 else { return .unknown("Multiple application rows for PID \(pid)") }
                 return .resolved(application)
-            } catch {
-                return .unknown("PID resolution failed: \(error.localizedDescription)")
             }
+        } catch {
+            let kind = if case .pid = target {
+                "PID"
+            } else {
+                "Application"
+            }
+            return .unknown("\(kind) resolution failed: \(error.localizedDescription)")
         }
     }
 
@@ -557,6 +572,18 @@ extension VerifyStateTool {
     }
 }
 
+extension VerifyStateRequest.Target {
+    fileprivate func matches(_ application: ServiceApplicationInfo) -> Bool {
+        switch self {
+        case let .application(identifier):
+            application.bundleIdentifier == identifier ||
+                application.name.compare(identifier, options: .caseInsensitive) == .orderedSame
+        case let .pid(pid):
+            application.processIdentifier == pid
+        }
+    }
+}
+
 struct VerifyStateResolvedApplication: Sendable {
     let application: ServiceApplicationInfo
     let processStartIdentity: UInt64
@@ -598,6 +625,31 @@ final class VerifyStateTargetIdentityTracker {
         } else {
             nil
         }
+    }
+
+    func hasCompleteInventory(_ output: UnifiedToolOutput<ServiceApplicationListData>) -> Bool {
+        if output.summary.status == .success, output.metadata.warnings.isEmpty {
+            return true
+        }
+        guard output.summary.status == .partial,
+              output.summary.counts["omittedApplications", default: 0] == 0,
+              !output.metadata.warnings.isEmpty
+        else { return false }
+
+        // Bridge reconstructs the summary from row warnings. Account for every warning,
+        // including its PID, without parsing a PID out of free-form diagnostic text.
+        var unrelatedWarnings = Set<String>()
+        for app in output.data.applications {
+            guard let warnings = app.metadataWarnings, !warnings.isEmpty else { continue }
+            guard app.processStartIdentity == nil,
+                  app.processIdentifier != self.pinnedApplication?.application.processIdentifier,
+                  !app.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                  !self.target.matches(app),
+                  warnings == ["Process-generation identity was unavailable for PID \(app.processIdentifier)"]
+            else { return false }
+            unrelatedWarnings.formUnion(warnings)
+        }
+        return unrelatedWarnings == Set(output.metadata.warnings)
     }
 
     func resolve(_ application: ServiceApplicationInfo) -> Resolution {
