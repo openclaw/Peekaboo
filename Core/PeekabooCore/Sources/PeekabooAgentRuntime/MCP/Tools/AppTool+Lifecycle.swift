@@ -523,10 +523,8 @@ extension AppToolActions {
             if isRunning == desiredState {
                 return true
             }
-            try? await Task.sleep(nanoseconds: UInt64(interval * 1_000_000_000))
-            // `try?` swallows CancellationError from sleep. Without this guard, later
-            // sleeps return immediately and the loop hammers the application service
-            // until its synthetic timeout budget is exhausted.
+            try? await Task.sleep(for: .seconds(interval))
+            // After cancellation, `try?` sleeps return immediately and would turn polling into a busy loop.
             guard !Task.isCancelled else {
                 return false
             }

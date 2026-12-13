@@ -1370,7 +1370,7 @@ private struct MenuHotkeyChord: Equatable {
         var primaryKey: String?
         var modifiers: Set<String> = []
 
-        for key in keys.map(Self.normalizedKey(_:)) where !key.isEmpty {
+        for key in keys.map(HotkeyService.HotkeyKey.normalizedMenuKey) where !key.isEmpty {
             if let modifier = Self.modifierName(for: key) {
                 modifiers.insert(modifier)
                 continue
@@ -1415,11 +1415,6 @@ private struct MenuHotkeyChord: Equatable {
         return result
     }
 
-    private static func normalizedKey(_ raw: String) -> String {
-        let key = raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        return Self.aliases[key] ?? key
-    }
-
     private static func modifierName(for key: String) -> String? {
         switch key {
         case "cmd", "shift", "alt", "ctrl":
@@ -1430,33 +1425,12 @@ private struct MenuHotkeyChord: Equatable {
     }
 
     private static func commandCharacter(for key: String) -> String? {
-        let key = self.normalizedKey(key)
+        let key = HotkeyService.HotkeyKey.normalizedMenuKey(key)
         if key.count == 1 {
             return key
         }
         return Self.namedCommandCharacters[key]
     }
-
-    private static let aliases: [String: String] = [
-        "command": "cmd",
-        "control": "ctrl",
-        "option": "alt",
-        "opt": "alt",
-        "spacebar": "space",
-        "left_bracket": "leftbracket",
-        "[": "leftbracket",
-        "right_bracket": "rightbracket",
-        "]": "rightbracket",
-        "=": "equal",
-        "-": "minus",
-        "'": "quote",
-        ";": "semicolon",
-        "\\": "backslash",
-        ",": "comma",
-        "/": "slash",
-        ".": "period",
-        "`": "grave",
-    ]
 
     private static let namedCommandCharacters: [String: String] = [
         "space": " ",

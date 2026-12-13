@@ -290,10 +290,7 @@ extension PeekabooAgentService {
         }
     }
 
-    func parseModelString(_ modelString: String) async throws -> Any {
-        modelString
-    }
-
+    /// Execute task using direct streamText calls with event streaming
     func executeWithStreaming(
         context: SessionContext,
         model: LanguageModel,

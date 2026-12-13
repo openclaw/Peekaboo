@@ -4,8 +4,8 @@ import PeekabooFoundation
 
 extension HotkeyService {
     public nonisolated static func isPasteShortcut(_ keys: String) -> Bool {
-        guard let chord = try? HotkeyChord(keys: self.parsedKeys(keys)) else { return false }
-        return self.isPasteShortcut(primaryKey: chord.plan.primaryKey, flags: chord.plan.modifierFlags)
+        guard let plan = try? HotkeyPlan(keys: self.parsedKeys(keys)) else { return false }
+        return self.isPasteShortcut(primaryKey: plan.primaryKey, flags: plan.modifierFlags)
     }
 
     nonisolated static func isPasteShortcut(primaryKey: String, flags: CGEventFlags) -> Bool {
@@ -13,16 +13,12 @@ extension HotkeyService {
     }
 
     public nonisolated static func isSelectAllShortcut(_ keys: String) -> Bool {
-        guard let chord = try? HotkeyChord(keys: self.parsedKeys(keys)) else { return false }
-        return self.isSelectAllShortcut(primaryKey: chord.plan.primaryKey, flags: chord.plan.modifierFlags)
+        guard let plan = try? HotkeyPlan(keys: self.parsedKeys(keys)) else { return false }
+        return self.isSelectAllShortcut(primaryKey: plan.primaryKey, flags: plan.modifierFlags)
     }
 
     nonisolated static func isSelectAllShortcut(primaryKey: String, flags: CGEventFlags) -> Bool {
         primaryKey == "a" && flags == .maskCommand
-    }
-
-    func makeHotkeyPlan(_ keys: [String]) throws -> HotkeyPlan {
-        try HotkeyChord(keys: keys).plan
     }
 
     nonisolated static func parsedKeys(_ keys: String) throws -> [String] {
@@ -38,10 +34,6 @@ extension HotkeyService {
         let primaryKey: String
         let keyCode: CGKeyCode
         let modifierFlags: CGEventFlags
-    }
-
-    struct HotkeyChord {
-        let plan: HotkeyPlan
 
         init(keys: [String]) throws {
             var modifierFlags: CGEventFlags = []
@@ -69,17 +61,21 @@ extension HotkeyService {
                 throw PeekabooError.invalidInput("Invalid hotkey: \(keys.joined(separator: "+"))")
             }
 
-            self.plan = HotkeyPlan(
-                primaryKey: primaryKey.name,
-                keyCode: primaryKey.keyCode,
-                modifierFlags: modifierFlags)
+            self.primaryKey = primaryKey.name
+            self.keyCode = primaryKey.keyCode
+            self.modifierFlags = modifierFlags
         }
     }
 
     enum HotkeyKey {
         static func normalizedName(for rawKey: String) -> String {
+            let key = self.normalizedMenuKey(rawKey)
+            return self.plannerAliases[key] ?? key
+        }
+
+        static func normalizedMenuKey(_ rawKey: String) -> String {
             let key = rawKey.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-            return self.aliases[key] ?? key
+            return self.menuAliases[key] ?? key
         }
 
         static func modifierFlag(for key: String) -> CGEventFlags? {
@@ -99,29 +95,12 @@ extension HotkeyService {
             }
         }
 
-        private static let aliases: [String: String] = [
+        private static let menuAliases: [String: String] = [
             "command": "cmd",
-            "meta": "cmd",
-            "win": "cmd",
-            "windows": "cmd",
-            "cmdorctrl": "cmd",
-            "cmd+ctrl": "cmd",
             "control": "ctrl",
             "option": "alt",
             "opt": "alt",
-            "function": "fn",
-            "enter": "return",
-            "esc": "escape",
-            "backspace": "delete",
-            "del": "delete",
             "spacebar": "space",
-            "page_up": "pageup",
-            "page_down": "pagedown",
-            "forward_delete": "forwarddelete",
-            "arrow_left": "left",
-            "arrow_right": "right",
-            "arrow_down": "down",
-            "arrow_up": "up",
             "left_bracket": "leftbracket",
             "[": "leftbracket",
             "right_bracket": "rightbracket",
@@ -135,6 +114,26 @@ extension HotkeyService {
             "/": "slash",
             ".": "period",
             "`": "grave",
+        ]
+
+        private static let plannerAliases: [String: String] = [
+            "meta": "cmd",
+            "win": "cmd",
+            "windows": "cmd",
+            "cmdorctrl": "cmd",
+            "cmd+ctrl": "cmd",
+            "function": "fn",
+            "enter": "return",
+            "esc": "escape",
+            "backspace": "delete",
+            "del": "delete",
+            "page_up": "pageup",
+            "page_down": "pagedown",
+            "forward_delete": "forwarddelete",
+            "arrow_left": "left",
+            "arrow_right": "right",
+            "arrow_down": "down",
+            "arrow_up": "up",
             "caps_lock": "capslock",
         ]
     }

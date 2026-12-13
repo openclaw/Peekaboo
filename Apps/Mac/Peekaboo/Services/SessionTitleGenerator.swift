@@ -2,7 +2,6 @@ import Foundation
 import PeekabooCore
 import Tachikoma
 
-/// Service for generating intelligent session titles using AI
 @MainActor
 final class SessionTitleGenerator {
     private struct ModelSelection: Sendable {
@@ -15,9 +14,6 @@ final class SessionTitleGenerator {
 
     private let configuration = ConfigurationManager.shared
 
-    /// Generate a concise title for a task
-    /// - Parameter task: The user's task description
-    /// - Returns: A 2-4 word title summarizing the task
     func generateTitle(for task: String) async -> String {
         let providerTokens = self.configuration
             .getAIProviders()
@@ -53,9 +49,7 @@ final class SessionTitleGenerator {
         }
     }
 
-    /// Generate a title from the first user message in a session
     func generateTitleFromFirstMessage(_ message: String) async -> String {
-        // Truncate very long messages
         let truncated = String(message.prefix(200))
         return await self.generateTitle(for: truncated)
     }
@@ -64,7 +58,7 @@ final class SessionTitleGenerator {
 
     private static func timeoutTitle() async -> String {
         do {
-            try await Task.sleep(nanoseconds: 8_000_000_000)
+            try await Task.sleep(for: .seconds(8))
         } catch {
             return self.fallbackTitle
         }

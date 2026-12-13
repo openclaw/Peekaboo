@@ -306,7 +306,7 @@ public struct PressTool: MCPTool {
                     completedPresses += 1
                     let isLast = repetition == parameters.count - 1 && index == chords.count - 1
                     if parameters.delay > 0, !isLast {
-                        try await Task.sleep(nanoseconds: UInt64(parameters.delay) * 1_000_000)
+                        try await Task.sleep(for: .milliseconds(parameters.delay))
                     }
                 }
             }

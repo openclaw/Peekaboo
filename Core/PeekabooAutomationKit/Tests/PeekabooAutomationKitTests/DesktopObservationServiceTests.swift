@@ -278,6 +278,12 @@ extension DesktopObservationServiceTests {
     }
 
     func testGenerationlessRemoteExactObservationStaysReadOnly() async throws {
+        struct RemoteWindowMetadata: ExactWindowMetadataProviding {
+            func metadata(for _: CGWindowID) -> ExactWindowObservationMetadata? {
+                nil
+            }
+        }
+
         let legacyApplication = ServiceApplicationInfo(
             processIdentifier: 123,
             bundleIdentifier: "com.example.fixture",
@@ -296,7 +302,8 @@ extension DesktopObservationServiceTests {
         let service = DesktopObservationService(
             screenCapture: capture,
             automation: automation,
-            applications: applications)
+            applications: applications,
+            exactWindowMetadataProvider: RemoteWindowMetadata())
 
         let result = try await service.observe(DesktopObservationRequest(
             target: .pid(123, window: .id(42)),

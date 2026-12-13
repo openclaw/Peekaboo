@@ -108,7 +108,7 @@ extension DialogService {
                         evidence: .deliveryAccepted,
                         unitCount: .one)))
                 }
-                try await Task.sleep(nanoseconds: 150_000_000)
+                try await Task.sleep(for: .milliseconds(150))
             }
 
             if let clickOutcome = try self.clickDialogCenterIfPossible(dialog) {
@@ -168,7 +168,7 @@ extension DialogService {
         do {
             try self.requireFileExecutionFocus(execution)
             try sequence.record(.outcome(self.pressOrClick(disclosure, allowGlobalFallback: true)))
-            try await Task.sleep(nanoseconds: 250_000_000)
+            try await Task.sleep(for: .milliseconds(250))
             return sequence.successResolution().outcome
         } catch {
             throw Self.preservingFileDialogFailure(error, after: sequence, target: nil)
@@ -257,7 +257,7 @@ extension DialogService {
                 try sequence.record(.outcome(self.fileDialogGlobalInput(operation: "select the path field") {
                     try self.syntheticInputDriver.hotkey(keys: ["cmd", "a"], holdDuration: 0.05)
                 }))
-                try await Task.sleep(nanoseconds: 75_000_000)
+                try await Task.sleep(for: .milliseconds(75))
                 try self.requireFileExecutionFocus(execution, field: pathField)
                 try sequence.record(.outcome(self.typeTextValue(requestedDirectory, delay: 5000)))
                 method = "path_textfield_typed"
@@ -266,7 +266,7 @@ extension DialogService {
             try sequence.record(.outcome(self.fileDialogGlobalInput(operation: "commit the path field") {
                 try self.syntheticInputDriver.tapKey(.return, modifiers: [])
             }))
-            try await Task.sleep(nanoseconds: 250_000_000)
+            try await Task.sleep(for: .milliseconds(250))
 
             let rawValue = pathField.value() as? String
             if let rawValue, !rawValue.isEmpty {
@@ -357,7 +357,7 @@ extension DialogService {
                     return try await self.ensureDialogFocus(dialog: dialog, appName: appName)
                 })
             sequence.record(.outcome(keyboardOutcome))
-            try await Task.sleep(nanoseconds: 450_000_000)
+            try await Task.sleep(for: .milliseconds(450))
             if let execution, let navigationSheet {
                 try await self.waitForFileNavigationSheetToClose(navigationSheet, execution: execution)
                 try self.requireFileExecutionFocus(execution)
@@ -402,7 +402,7 @@ extension DialogService {
             try sequence.record(.outcome(self.fileDialogGlobalInput(operation: "open Go to Folder") {
                 try self.syntheticInputDriver.hotkey(keys: ["cmd", "shift", "g"], holdDuration: 0.05)
             }))
-            try await Task.sleep(nanoseconds: 250_000_000)
+            try await Task.sleep(for: .milliseconds(250))
             if let outcome = try await reassertFocus() {
                 sequence.record(.outcome(outcome))
             }
@@ -410,7 +410,7 @@ extension DialogService {
             try sequence.record(.outcome(self.fileDialogGlobalInput(operation: "select Go to Folder text") {
                 try self.syntheticInputDriver.hotkey(keys: ["cmd", "a"], holdDuration: 0.05)
             }))
-            try await Task.sleep(nanoseconds: 75_000_000)
+            try await Task.sleep(for: .milliseconds(75))
             try beforeInput()
             try sequence.record(.outcome(self.fileDialogGlobalInput(
                 operation: "type the Go to Folder path",

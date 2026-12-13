@@ -356,7 +356,7 @@ public final class RemoteBrowserMCPClient: BrowserMCPClientProviding, BrowserMCP
                     message: "Browser execution requires an existing live exact connection receipt.",
                     hint: "Connect the intended browser explicitly and retry.")
             }
-            expectedReceipt = Self.bridgeReceipt(from: receipt)
+            expectedReceipt = receipt.bridgeReceipt
             bridgeConnectionPolicy = .requireExistingLiveReceipt
         }
         let result = try await self.client.browserExecuteResult(PeekabooBridgeBrowserExecuteRequest(
@@ -775,21 +775,6 @@ public final class RemoteBrowserMCPClient: BrowserMCPClientProviding, BrowserMCP
             failure.outcome.refusalReason == .transportSessionUnavailable &&
             failure.outcome.dispatchState == .none &&
             failure.outcome.retrySafety == .safe
-    }
-
-    static func bridgeReceipt(
-        from receipt: BrowserMCPConnectionReceipt) -> PeekabooBridgeBrowserConnectionReceipt
-    {
-        PeekabooBridgeBrowserConnectionReceipt(
-            channel: receipt.channel?.rawValue,
-            processIdentifier: receipt.processIdentifier,
-            processStartIdentity: receipt.processStartIdentity,
-            bundleIdentifier: receipt.bundleIdentifier,
-            browserURL: receipt.browserURL,
-            webSocketDebuggerURL: receipt.webSocketDebuggerURL,
-            devToolsBrowserID: receipt.devToolsBrowserID,
-            browserVersion: receipt.browserVersion,
-            protocolVersion: receipt.protocolVersion)
     }
 
     static func toolResponse(from bridgeResponse: PeekabooBridgeBrowserToolResponse) throws -> ToolResponse {

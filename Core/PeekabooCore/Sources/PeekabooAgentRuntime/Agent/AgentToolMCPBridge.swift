@@ -833,13 +833,3 @@ func makeToolArguments(from arguments: AgentToolArguments) -> ToolArguments {
 func makeToolArguments(fromDict dict: [String: Any]) -> ToolArguments {
     ToolArguments(from: dict)
 }
-
-func dictionaryFromArguments(_ arguments: AgentToolArguments) -> [String: AnyAgentToolValue] {
-    var dict: [String: AnyAgentToolValue] = [:]
-    for key in arguments.keys {
-        if let value = arguments[key] {
-            dict[key] = value
-        }
-    }
-    return dict
-}

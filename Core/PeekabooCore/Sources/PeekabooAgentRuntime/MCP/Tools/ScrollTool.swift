@@ -474,15 +474,4 @@ private struct ScrollExecution {
     let resolution: DesktopActionSequenceAccumulator.Resolution
 }
 
-private struct ScrollToolValidationError: Error {
-    let message: String
-    let refusalReason: DesktopActionOutcome.RefusalReason
-
-    init(
-        _ message: String,
-        refusalReason: DesktopActionOutcome.RefusalReason = .invalidRequest)
-    {
-        self.message = message
-        self.refusalReason = refusalReason
-    }
-}
+private typealias ScrollToolValidationError = ToolValidationError<ScrollTool>

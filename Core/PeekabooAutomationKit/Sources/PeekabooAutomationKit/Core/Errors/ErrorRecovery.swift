@@ -50,7 +50,6 @@ public enum RetryHandler {
         policy: RetryPolicy = .standard,
         operation: @Sendable () async throws -> T) async throws -> T
     {
-        // Execute an operation with retry logic
         var lastError: (any Error)?
         var delay = policy.initialDelay
 
@@ -60,7 +59,6 @@ public enum RetryHandler {
             } catch {
                 lastError = error
 
-                // Check if error is retryable
                 let standardized = ErrorStandardizer.standardize(error)
                 guard policy.retryableErrors.contains(standardized.code),
                       attempt < policy.maxAttempts
@@ -68,10 +66,8 @@ public enum RetryHandler {
                     throw error
                 }
 
-                // Wait before retry
-                try await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
+                try await Task.sleep(for: .seconds(delay))
 
-                // Increase delay for next attempt
                 delay = min(delay * policy.delayMultiplier, policy.maxDelay)
             }
         }
@@ -87,7 +83,6 @@ public enum RetryHandler {
         delayForAttempt: @Sendable (Int) -> TimeInterval,
         operation: @Sendable () async throws -> T) async throws -> T
     {
-        // Execute an operation with custom retry logic
         var lastError: (any Error)?
 
         for attempt in 1...maxAttempts {
@@ -103,7 +98,7 @@ public enum RetryHandler {
                 }
 
                 let delay = delayForAttempt(attempt)
-                try await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
+                try await Task.sleep(for: .seconds(delay))
             }
         }
 

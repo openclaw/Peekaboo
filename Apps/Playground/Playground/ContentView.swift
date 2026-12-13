@@ -238,19 +238,19 @@ struct DialogTestingView: View {
 
                         HStack(spacing: 12) {
                             Button("Show Save Panel") {
-                                self.showSavePanel(mode: .normal)
+                                self.dialogs.showSavePanel(mode: .normal)
                             }
                             .buttonStyle(.borderedProminent)
                             .accessibilityIdentifier("dialog-show-save")
 
                             Button("Show Save Panel (Overwrite /tmp)") {
-                                self.showSavePanel(mode: .overwriteTmp)
+                                self.dialogs.showSavePanel(mode: .overwriteTmp)
                             }
                             .buttonStyle(.bordered)
                             .accessibilityIdentifier("dialog-show-save-overwrite")
 
                             Button("Show Save Panel (TextEdit-like)") {
-                                self.showSavePanel(mode: .textEditLike)
+                                self.dialogs.showSavePanel(mode: .textEditLike)
                             }
                             .buttonStyle(.bordered)
                             .accessibilityIdentifier("dialog-show-save-textedit")
@@ -276,7 +276,7 @@ struct DialogTestingView: View {
                     VStack(alignment: .leading, spacing: 12) {
                         HStack(spacing: 12) {
                             Button("Show Open Panel") {
-                                self.showOpenPanel()
+                                self.dialogs.showOpenPanel()
                             }
                             .buttonStyle(.bordered)
                             .accessibilityIdentifier("dialog-show-open")
@@ -302,13 +302,13 @@ struct DialogTestingView: View {
                     VStack(alignment: .leading, spacing: 12) {
                         HStack(spacing: 12) {
                             Button("Show Alert") {
-                                self.showAlert(withTextField: false)
+                                self.dialogs.showAlert(withTextField: false)
                             }
                             .buttonStyle(.bordered)
                             .accessibilityIdentifier("dialog-show-alert")
 
                             Button("Show Alert (Text Field)") {
-                                self.showAlert(withTextField: true)
+                                self.dialogs.showAlert(withTextField: true)
                             }
                             .buttonStyle(.bordered)
                             .accessibilityIdentifier("dialog-show-alert-textfield")
@@ -338,13 +338,39 @@ struct DialogTestingView: View {
         .background(OwningWindowReader(window: self.$owningWindow))
     }
 
-    private enum SavePanelMode {
+    private var dialogs: DialogActions {
+        DialogActions(
+            owningWindow: self.owningWindow,
+            actionLogger: self.actionLogger,
+            overwritePath: "/tmp/playground-overwrite.txt",
+            inputIdentifier: "dialog-input-field",
+            filename: self.filename,
+            content: self.$content,
+            lastSavedPath: self.$lastSavedPath,
+            lastOpenedPath: self.$lastOpenedPath,
+            lastAlertResult: self.$lastAlertResult)
+    }
+}
+
+@MainActor
+struct DialogActions {
+    let owningWindow: NSWindow?
+    let actionLogger: ActionLogger
+    let overwritePath: String
+    let inputIdentifier: String
+    let filename: String
+    @Binding var content: String
+    @Binding var lastSavedPath: String
+    @Binding var lastOpenedPath: String
+    @Binding var lastAlertResult: String
+
+    enum SavePanelMode {
         case normal
         case overwriteTmp
         case textEditLike
     }
 
-    private func showSavePanel(mode: SavePanelMode) {
+    func showSavePanel(mode: SavePanelMode) {
         guard let window = self.owningWindow else {
             self.actionLogger.log(.dialog, "Save panel failed", details: "No owning window")
             return
@@ -382,7 +408,7 @@ struct DialogTestingView: View {
         }
 
         if mode == .overwriteTmp {
-            let tmpURL = URL(fileURLWithPath: "/tmp/playground-overwrite.txt")
+            let tmpURL = URL(fileURLWithPath: self.overwritePath)
             try? "existing file".write(to: tmpURL, atomically: true, encoding: .utf8)
             panel.directoryURL = tmpURL.deletingLastPathComponent()
             panel.nameFieldStringValue = tmpURL.lastPathComponent
@@ -414,7 +440,7 @@ struct DialogTestingView: View {
         }
     }
 
-    private func showOpenPanel() {
+    func showOpenPanel() {
         guard let window = self.owningWindow else {
             self.actionLogger.log(.dialog, "Open panel failed", details: "No owning window")
             return
@@ -437,7 +463,7 @@ struct DialogTestingView: View {
         }
     }
 
-    private func showAlert(withTextField: Bool) {
+    func showAlert(withTextField: Bool) {
         guard let window = self.owningWindow else {
             self.actionLogger.log(.dialog, "Alert failed", details: "No owning window")
             return
@@ -455,8 +481,8 @@ struct DialogTestingView: View {
         if withTextField {
             let field = NSTextField(string: "")
             field.placeholderString = "Dialog Input Field"
-            field.identifier = NSUserInterfaceItemIdentifier("dialog-input-field")
-            field.setAccessibilityIdentifier("dialog-input-field")
+            field.identifier = NSUserInterfaceItemIdentifier(self.inputIdentifier)
+            field.setAccessibilityIdentifier(self.inputIdentifier)
             field.frame = NSRect(x: 0, y: 0, width: 260, height: 22)
             alert.accessoryView = field
             textField = field

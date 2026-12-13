@@ -1,7 +1,6 @@
 import PeekabooCore
 import SwiftUI
 
-/// Custom provider management view for adding, editing, and removing AI providers
 struct CustomProviderView: View {
     @Environment(PeekabooSettings.self) private var settings
     @State private var showingAddProvider = false
@@ -13,7 +12,6 @@ struct CustomProviderView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            // Header
             HStack {
                 Text("Custom Providers")
                     .font(.headline)
@@ -26,7 +24,6 @@ struct CustomProviderView: View {
                 .buttonStyle(.borderedProminent)
             }
 
-            // Provider list
             if self.settings.customProviders.isEmpty {
                 VStack(spacing: 8) {
                     Image(systemName: "server.rack")
@@ -122,13 +119,11 @@ struct CustomProviderView: View {
             try self.settings.removeCustomProvider(id: id)
             self.testResults.removeValue(forKey: id)
         } catch {
-            // Show error alert
             print("Failed to delete provider: \(error)")
         }
     }
 }
 
-/// Individual custom provider row
 struct CustomProviderRowView: View {
     let id: String
     let provider: Configuration.CustomProvider
@@ -154,7 +149,6 @@ struct CustomProviderRowView: View {
 
                     Spacer()
 
-                    // Provider type badge
                     Text(self.provider.type.displayName)
                         .font(.caption)
                         .padding(.horizontal, 6)
@@ -174,7 +168,6 @@ struct CustomProviderRowView: View {
                         .lineLimit(2)
                 }
 
-                // Test result
                 if let result = testResult {
                     HStack {
                         Image(systemName: result.success ? "checkmark.circle" : "xmark.circle")
@@ -229,9 +222,6 @@ struct CustomProviderRowView: View {
     }
 }
 
-// Old AddCustomProviderView has been moved to a separate file with a modern redesign
-
-/// Edit custom provider sheet
 struct EditCustomProviderView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(PeekabooSettings.self) private var settings
@@ -258,7 +248,6 @@ struct EditCustomProviderView: View {
         self._baseURL = State(initialValue: provider.options.baseURL)
         self._apiKey = State(initialValue: provider.options.apiKey)
 
-        // Convert headers back to string
         let headersString = provider.options.headers?.map { "\($0.key):\($0.value)" }.joined(separator: ",") ?? ""
         self._headers = State(initialValue: headersString)
     }
@@ -369,21 +358,6 @@ struct EditCustomProviderView: View {
     }
 
     private func saveProvider() {
-        // Parse headers
-        var headerDict: [String: String]?
-        if !self.headers.isEmpty {
-            headerDict = [:]
-            let pairs = self.headers.split(separator: ",")
-            for pair in pairs {
-                let components = pair.split(separator: ":", maxSplits: 1)
-                if components.count == 2 {
-                    let key = String(components[0]).trimmingCharacters(in: .whitespacesAndNewlines)
-                    let value = String(components[1]).trimmingCharacters(in: .whitespacesAndNewlines)
-                    headerDict?[key] = value
-                }
-            }
-        }
-
         let editedProvider = Configuration.CustomProvider(
             name: self.name,
             description: self.description.isEmpty ? nil : self.description,
@@ -391,7 +365,7 @@ struct EditCustomProviderView: View {
             options: Configuration.ProviderOptions(
                 baseURL: self.baseURL,
                 apiKey: self.apiKey,
-                headers: headerDict),
+                headers: PeekabooSettings.providerHeaders(self.headers)),
             models: Self.editedModels(
                 modelIdentifiers: self.modelIdentifiers,
                 originalProvider: self.originalProvider))
@@ -453,7 +427,6 @@ struct EditCustomProviderView: View {
     }
 }
 
-/// Helper struct to make tuple identifiable for sheet presentation
 struct IdentifiableCustomProvider: Identifiable {
     let id: String
     let provider: Configuration.CustomProvider

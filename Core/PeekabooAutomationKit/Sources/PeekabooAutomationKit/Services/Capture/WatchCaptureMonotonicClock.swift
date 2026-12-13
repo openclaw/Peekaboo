@@ -14,6 +14,6 @@ public struct SystemWatchCaptureMonotonicClock: WatchCaptureMonotonicClock {
     }
 
     public func sleep(nanoseconds: UInt64) async throws {
-        try await Task.sleep(nanoseconds: nanoseconds)
+        try await Task.sleep(for: .nanoseconds(nanoseconds))
     }
 }

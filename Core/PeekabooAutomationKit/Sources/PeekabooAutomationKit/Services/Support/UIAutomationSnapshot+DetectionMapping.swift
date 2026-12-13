@@ -2,29 +2,28 @@ import CoreGraphics
 import Foundation
 import PeekabooFoundation
 
-extension InMemorySnapshotManager {
-    func applyDetectionResult(_ result: ElementDetectionResult, to snapshotData: inout UIAutomationSnapshot) {
-        if (snapshotData.screenshotPath ?? "").isEmpty, !result.screenshotPath.isEmpty {
-            snapshotData.screenshotPath = result.screenshotPath
+extension UIAutomationSnapshot {
+    mutating func applyDetectionResult(_ result: ElementDetectionResult) {
+        if (self.screenshotPath ?? "").isEmpty, !result.screenshotPath.isEmpty {
+            self.screenshotPath = result.screenshotPath
         }
-        snapshotData.lastUpdateTime = Date()
-        snapshotData.captureCoordinateContext = result.metadata.captureCoordinateContext ?? snapshotData
-            .captureCoordinateContext
+        self.lastUpdateTime = Date()
+        self.captureCoordinateContext = result.metadata.captureCoordinateContext ?? self.captureCoordinateContext
 
         if let context = result.metadata.windowContext {
-            self.applyWindowContext(context, to: &snapshotData)
+            self.applyWindowContext(context)
         } else {
-            snapshotData.focusedElement = nil
-            self.applyLegacyWarnings(result.metadata.warnings, to: &snapshotData)
+            self.focusedElement = nil
+            self.applyLegacyWarnings(result.metadata.warnings)
         }
 
-        var uiMap: [String: UIElement] = [:]
-        uiMap.reserveCapacity(result.elements.all.count)
-        for element in result.elements.all {
+        let elements = result.elements.all
+        var uiMap = [String: UIElement](minimumCapacity: elements.count)
+        for element in elements {
             let uiElement = UIElement(
                 id: element.id,
                 elementId: "element_\(uiMap.count)",
-                role: element.attributes["role"] ?? self.convertElementTypeToRole(element.type),
+                role: element.attributes["role"] ?? element.type.snapshotRole,
                 title: element.attributes["title"],
                 label: element.label,
                 value: element.value,
@@ -41,57 +40,54 @@ extension InMemorySnapshotManager {
                 keyboardShortcut: element.attributes["keyboardShortcut"])
             uiMap[element.id] = uiElement
         }
-        snapshotData.uiMap = uiMap
+        self.uiMap = uiMap
     }
 
-    private func applyWindowContext(_ context: WindowContext, to snapshotData: inout UIAutomationSnapshot) {
-        snapshotData.applicationName = context.applicationName ?? snapshotData.applicationName
-        snapshotData.applicationBundleId = context.applicationBundleId ?? snapshotData.applicationBundleId
-        snapshotData.applicationProcessId = context.applicationProcessId ?? snapshotData.applicationProcessId
-        snapshotData.windowTitle = context.windowTitle ?? snapshotData.windowTitle
-        snapshotData.windowBounds = context.windowBounds ?? snapshotData.windowBounds
-        snapshotData.windowMutationIdentity = context.windowMutationIdentity ?? snapshotData.windowMutationIdentity
-        snapshotData.focusedElement = context.focusedElement
+    private mutating func applyWindowContext(_ context: WindowContext) {
+        self.applicationName = context.applicationName ?? self.applicationName
+        self.applicationBundleId = context.applicationBundleId ?? self.applicationBundleId
+        self.applicationProcessId = context.applicationProcessId ?? self.applicationProcessId
+        self.windowTitle = context.windowTitle ?? self.windowTitle
+        self.windowBounds = context.windowBounds ?? self.windowBounds
+        self.windowMutationIdentity = context.windowMutationIdentity ?? self.windowMutationIdentity
+        self.focusedElement = context.focusedElement
         if let windowID = context.windowID {
-            snapshotData.windowID = CGWindowID(windowID)
+            self.windowID = CGWindowID(windowID)
         }
     }
 
-    private func applyLegacyWarnings(_ warnings: [String], to snapshotData: inout UIAutomationSnapshot) {
+    private mutating func applyLegacyWarnings(_ warnings: [String]) {
         for warning in warnings {
             if warning.hasPrefix("APP:") || warning.hasPrefix("app:") {
-                snapshotData.applicationName = String(warning.dropFirst(4))
+                self.applicationName = String(warning.dropFirst(4))
             } else if warning.hasPrefix("WINDOW:") || warning.hasPrefix("window:") {
-                snapshotData.windowTitle = String(warning.dropFirst(7))
+                self.windowTitle = String(warning.dropFirst(7))
             } else if warning.hasPrefix("BOUNDS:"),
                       let boundsData = String(warning.dropFirst(7)).data(using: .utf8),
                       let bounds = try? JSONDecoder().decode(CGRect.self, from: boundsData)
             {
-                snapshotData.windowBounds = bounds
+                self.windowBounds = bounds
             } else if warning.hasPrefix("WINDOW_ID:"),
                       let windowID = CGWindowID(String(warning.dropFirst(10)))
             {
-                snapshotData.windowID = windowID
+                self.windowID = windowID
             } else if warning.hasPrefix("AX_IDENTIFIER:") {
-                snapshotData.windowAXIdentifier = String(warning.dropFirst(14))
+                self.windowAXIdentifier = String(warning.dropFirst(14))
             }
         }
     }
 
     func detectionResult(
-        from snapshotData: UIAutomationSnapshot,
-        snapshotId: String) -> ElementDetectionResult?
+        snapshotId: String,
+        screenshotPath: String,
+        method: String,
+        isDialog: Bool,
+        truncationInfo: DetectionTruncationInfo?) -> ElementDetectionResult
     {
-        guard let screenshotPath = snapshotData.annotatedPath ?? snapshotData.screenshotPath,
-              !screenshotPath.isEmpty
-        else {
-            return nil
-        }
-
         var allElements: [DetectedElement] = []
-        allElements.reserveCapacity(snapshotData.uiMap.count)
+        allElements.reserveCapacity(self.uiMap.count)
 
-        for uiElement in snapshotData.uiMap.values {
+        for uiElement in self.uiMap.values {
             var attributes: [String: String] = [:]
             if let identifier = uiElement.identifier {
                 attributes["identifier"] = identifier
@@ -134,39 +130,20 @@ extension InMemorySnapshotManager {
 
         let elements = self.organizeElementsByType(allElements)
         let metadata = DetectionMetadata(
-            detectionTime: Date().timeIntervalSince(snapshotData.lastUpdateTime),
-            elementCount: snapshotData.uiMap.count,
-            method: "memory-cache",
-            warnings: self.buildWarnings(from: snapshotData),
-            windowContext: self.windowContext(from: snapshotData),
-            isDialog: false,
-            truncationInfo: nil,
-            captureCoordinateContext: snapshotData.captureCoordinateContext)
+            detectionTime: Date().timeIntervalSince(self.lastUpdateTime),
+            elementCount: self.uiMap.count,
+            method: method,
+            warnings: self.buildWarnings(),
+            windowContext: self.windowContext(),
+            isDialog: isDialog,
+            truncationInfo: truncationInfo,
+            captureCoordinateContext: self.captureCoordinateContext)
 
         return ElementDetectionResult(
             snapshotId: snapshotId,
             screenshotPath: screenshotPath,
             elements: elements,
             metadata: metadata)
-    }
-
-    private func convertElementTypeToRole(_ type: ElementType) -> String {
-        switch type {
-        case .button: "AXButton"
-        case .textField: "AXTextField"
-        case .link: "AXLink"
-        case .image: "AXImage"
-        case .group: "AXGroup"
-        case .slider: "AXSlider"
-        case .checkbox: "AXCheckBox"
-        case .menu: "AXMenu"
-        case .staticText: "AXStaticText"
-        case .radioButton: "AXRadioButton"
-        case .menuItem: "AXMenuItem"
-        case .window: "AXWindow"
-        case .dialog: "AXDialog"
-        case .other: "AXUnknown"
-        }
     }
 
     private func convertRoleToElementType(_ role: String) -> ElementType {
@@ -225,50 +202,71 @@ extension InMemorySnapshotManager {
             other: other)
     }
 
-    private func buildWarnings(from snapshotData: UIAutomationSnapshot) -> [String] {
+    private func buildWarnings() -> [String] {
         var warnings: [String] = []
-        if let appName = snapshotData.applicationName {
+        if let appName = self.applicationName {
             warnings.append("APP:\(appName)")
         }
-        if let windowTitle = snapshotData.windowTitle {
+        if let windowTitle = self.windowTitle {
             warnings.append("WINDOW:\(windowTitle)")
         }
-        if let windowBounds = snapshotData.windowBounds,
+        if let windowBounds = self.windowBounds,
            let boundsData = try? JSONEncoder().encode(windowBounds),
            let boundsString = String(data: boundsData, encoding: .utf8)
         {
             warnings.append("BOUNDS:\(boundsString)")
         }
-        if let windowID = snapshotData.windowID {
+        if let windowID = self.windowID {
             warnings.append("WINDOW_ID:\(windowID)")
         }
-        if let axIdentifier = snapshotData.windowAXIdentifier {
+        if let axIdentifier = self.windowAXIdentifier {
             warnings.append("AX_IDENTIFIER:\(axIdentifier)")
         }
         return warnings
     }
 
-    private func windowContext(from snapshotData: UIAutomationSnapshot) -> WindowContext? {
-        guard snapshotData.applicationName != nil ||
-            snapshotData.applicationBundleId != nil ||
-            snapshotData.applicationProcessId != nil ||
-            snapshotData.windowTitle != nil ||
-            snapshotData.windowID != nil ||
-            snapshotData.windowBounds != nil ||
-            snapshotData.windowMutationIdentity != nil
-            || snapshotData.focusedElement != nil
+    private func windowContext() -> WindowContext? {
+        guard self.applicationName != nil ||
+            self.applicationBundleId != nil ||
+            self.applicationProcessId != nil ||
+            self.windowTitle != nil ||
+            self.windowID != nil ||
+            self.windowBounds != nil ||
+            self.windowMutationIdentity != nil
+            || self.focusedElement != nil
         else {
             return nil
         }
 
         return WindowContext(
-            applicationName: snapshotData.applicationName,
-            applicationBundleId: snapshotData.applicationBundleId,
-            applicationProcessId: snapshotData.applicationProcessId,
-            windowTitle: snapshotData.windowTitle,
-            windowID: snapshotData.windowID.map(Int.init),
-            windowBounds: snapshotData.windowBounds,
-            windowMutationIdentity: snapshotData.windowMutationIdentity,
-            focusedElement: snapshotData.focusedElement)
+            applicationName: self.applicationName,
+            applicationBundleId: self.applicationBundleId,
+            applicationProcessId: self.applicationProcessId,
+            windowTitle: self.windowTitle,
+            windowID: self.windowID.map(Int.init),
+            windowBounds: self.windowBounds,
+            windowMutationIdentity: self.windowMutationIdentity,
+            focusedElement: self.focusedElement)
+    }
+}
+
+extension ElementType {
+    var snapshotRole: String {
+        switch self {
+        case .button: "AXButton"
+        case .textField: "AXTextField"
+        case .link: "AXLink"
+        case .image: "AXImage"
+        case .group: "AXGroup"
+        case .slider: "AXSlider"
+        case .checkbox: "AXCheckBox"
+        case .menu: "AXMenu"
+        case .staticText: "AXStaticText"
+        case .radioButton: "AXRadioButton"
+        case .menuItem: "AXMenuItem"
+        case .window: "AXWindow"
+        case .dialog: "AXDialog"
+        case .other: "AXUnknown"
+        }
     }
 }

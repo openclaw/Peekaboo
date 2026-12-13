@@ -93,14 +93,6 @@ extension DialogService {
             hint: "Refresh the file dialog before retrying.")
     }
 
-    func clearFieldIfNeeded(_ field: Element, shouldClear: Bool) throws {
-        guard shouldClear else { return }
-        self.logger.debug("Clearing existing text")
-        try? InputDriver.hotkey(keys: ["cmd", "a"])
-        try? InputDriver.tapKey(.delete)
-        usleep(50000)
-    }
-
     func typeTextValue(_ text: String, delay: useconds_t) throws -> DesktopActionOutcome {
         self.logger.debug("Typing text into field")
         guard !text.isEmpty else { return .confirmedNoChange() }

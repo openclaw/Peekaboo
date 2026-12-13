@@ -51,7 +51,6 @@ public final class GestureService {
 
     /// Perform a drag operation with optional modifiers
     public func drag(_ request: DragOperationRequest) async throws {
-        // Perform a drag operation with optional modifiers
         let gestureDescription = self.describeGesture(
             name: "Drag requested",
             details: [
@@ -127,7 +126,6 @@ public final class GestureService {
     // MARK: - Private Methods
 
     private func getCurrentMouseLocation() -> CGPoint {
-        // Prefer AXorcist InputDriver move-less lookup; default to .zero when unavailable
         InputDriver.currentLocation() ?? .zero
     }
 

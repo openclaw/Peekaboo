@@ -1,14 +1,6 @@
-//
-import PeekabooFoundation
-
-//  ElementVisualization.swift
-//  PeekabooCore
-//
-//  Core types and protocols for unified element visualization
-//
-
 import CoreGraphics
 import Foundation
+import PeekabooFoundation
 
 // MARK: - Core Types
 
@@ -67,64 +59,6 @@ public enum ElementCategory: Sendable, Equatable, Hashable {
     case container
     case text
     case custom(String)
-
-    /// Initialize from AX role
-    public init(axRole: String) {
-        switch axRole {
-        case "AXButton", "AXPopUpButton":
-            self = .button
-        case "AXTextField", "AXTextArea", "AXSearchField":
-            self = .textInput
-        case "AXLink":
-            self = .link
-        case "AXCheckBox":
-            self = .checkbox
-        case "AXRadioButton":
-            self = .radioButton
-        case "AXSlider":
-            self = .slider
-        case "AXMenu", "AXMenuBar", "AXMenuItem":
-            self = .menu
-        case "AXImage":
-            self = .image
-        case "AXGroup", "AXScrollArea", "AXWindow":
-            self = .container
-        case "AXStaticText", "AXHeading":
-            self = .text
-        default:
-            self = .custom(axRole)
-        }
-    }
-
-    /// Initialize from ElementType
-    public init(elementType: ElementType) {
-        switch elementType {
-        case .button:
-            self = .button
-        case .textField:
-            self = .textInput
-        case .link:
-            self = .link
-        case .checkbox:
-            self = .checkbox
-        case .slider:
-            self = .slider
-        case .menu, .menuItem:
-            self = .menu
-        case .image:
-            self = .image
-        case .group:
-            self = .container
-        case .staticText:
-            self = .text
-        case .radioButton:
-            self = .radioButton
-        case .window, .dialog:
-            self = .container
-        case .other:
-            self = .text
-        }
-    }
 
     /// Get ID prefix for this category
     public var idPrefix: String {

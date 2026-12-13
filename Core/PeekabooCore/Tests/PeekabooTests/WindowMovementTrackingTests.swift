@@ -100,14 +100,22 @@ struct WindowMovementTrackingTests {
         }
     }
 
+    private static func absentWindowID() throws -> CGWindowID {
+        // A tracker miss falls back to WindowServer, including off-Space windows.
+        let windows = CGWindowListCopyWindowInfo(.optionAll, kCGNullWindowID) as? [[String: Any]] ?? []
+        let liveIDs = Set(windows.compactMap { $0[kCGWindowNumber as String] as? CGWindowID })
+        return try #require((1...CGWindowID.max).reversed().first { !liveIDs.contains($0) })
+    }
+
     @Test
     @MainActor
-    func `Returns stale when tracked window disappears`() async {
+    func `Returns stale when tracked window disappears`() async throws {
+        let windowID = try Self.absentWindowID()
         let snapshot = UIAutomationSnapshot(
             applicationBundleId: "com.apple.TextEdit",
             windowTitle: "Notes",
             windowBounds: CGRect(x: 0, y: 0, width: 200, height: 200),
-            windowID: 100)
+            windowID: windowID)
 
         let tracker = StubWindowTracker(bounds: nil)
         await WindowMovementTrackingProviderScope.withProvider(tracker) {
@@ -115,7 +123,7 @@ struct WindowMovementTrackingTests {
             switch result {
             case let .stale(message):
                 #expect(message.contains("no longer available"))
-                #expect(message.contains("windowID: 100"))
+                #expect(message.contains("windowID: \(windowID)"))
                 #expect(message.contains("bundle: com.apple.TextEdit"))
                 #expect(message.contains("title: Notes"))
             default:
@@ -126,10 +134,11 @@ struct WindowMovementTrackingTests {
 
     @Test
     @MainActor
-    func `Returns stale when window without snapshot bounds disappears`() async {
+    func `Returns stale when window without snapshot bounds disappears`() async throws {
+        let windowID = try Self.absentWindowID()
         let snapshot = UIAutomationSnapshot(
             applicationProcessId: 321,
-            windowID: 100)
+            windowID: windowID)
 
         let tracker = StubWindowTracker(bounds: nil)
         await WindowMovementTrackingProviderScope.withProvider(tracker) {
@@ -139,7 +148,7 @@ struct WindowMovementTrackingTests {
                 return
             }
             #expect(message.contains("no longer available"))
-            #expect(message.contains("windowID: 100"))
+            #expect(message.contains("windowID: \(windowID)"))
         }
     }
 

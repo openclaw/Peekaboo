@@ -2,11 +2,6 @@
 //  PeekabooAgentService+Enhancements.swift
 //  PeekabooCore
 //
-//  Integration of agent enhancements:
-//  - #1: Active Window Context Injection
-//  - #2: Visual Verification Loop
-//  - #3: Smart Screenshots
-//
 
 import CoreGraphics
 import Foundation
@@ -18,12 +13,10 @@ import Tachikoma
 extension PeekabooAgentService {
     // MARK: - Enhancement Services
 
-    /// Lazy-initialized desktop context service.
     var desktopContext: DesktopContextService {
         DesktopContextService(services: services)
     }
 
-    /// Lazy-initialized smart capture service.
     var smartCapture: SmartCaptureService {
         if let cachedSmartCaptureService {
             return cachedSmartCaptureService
@@ -33,28 +26,11 @@ extension PeekabooAgentService {
         return service
     }
 
-    /// Lazy-initialized action verifier.
     var actionVerifier: ActionVerifier {
         ActionVerifier(smartCapture: self.smartCapture)
     }
 
     // MARK: - Context Injection
-
-    /// Inject desktop context into messages before an LLM turn.
-    /// Call this before each model invocation when contextAware is enabled.
-    func injectDesktopContext(
-        into messages: inout [ModelMessage],
-        options: AgentEnhancementOptions,
-        tools: [AgentTool]) async
-    {
-        var state = DesktopContextRefreshState()
-        _ = await self.refreshDesktopContextIfNeeded(
-            into: &messages,
-            options: options,
-            tools: tools,
-            state: &state,
-            eventHandler: nil)
-    }
 
     /// Refresh desktop context before an LLM turn when enabled and the desktop fingerprint changed.
     func refreshDesktopContextIfNeeded(
@@ -93,18 +69,14 @@ extension PeekabooAgentService {
 
     // MARK: - Tool Execution with Verification
 
-    /// Execute a tool with optional verification.
-    /// Wraps the standard tool execution to add post-action verification.
     func executeToolWithVerification(
         _ tool: AgentTool,
         arguments: AgentToolArguments,
         executionContext: ToolExecutionContext,
         options: AgentEnhancementOptions) async throws -> (result: AnyAgentToolValue, verification: VerificationResult?)
     {
-        // Execute the tool
         let result = try await tool.execute(arguments, context: executionContext)
 
-        // Check if we should verify
         guard options.verifyActions else {
             return (result, nil)
         }
@@ -120,7 +92,6 @@ extension PeekabooAgentService {
             return (result, nil)
         }
 
-        // Build action descriptor
         let targetElement = arguments["element"]?.stringValue ?? arguments["target"]?.stringValue
         let targetPoint = Self.extractTargetPoint(from: arguments)
 
@@ -132,7 +103,6 @@ extension PeekabooAgentService {
 
         let verification: VerificationResult
         do {
-            // Verify the action using the configured capture strategy.
             let captureResult = try await self.captureScreenSmart(options: options, afterActionAt: targetPoint)
             verification = try await self.actionVerifier.verify(action: action, captureResult: captureResult)
         } catch let error as CancellationError {
@@ -163,17 +133,13 @@ extension PeekabooAgentService {
             return (result, verification)
         }
 
-        // Verification failed
         logger.warning("Action verification failed: \(verification.observation)")
 
-        // Return failure info with the result
-        // The caller can decide how to handle this
         return (result, verification)
     }
 
     // MARK: - Smart Capture Integration
 
-    /// Capture screen using smart capture if enabled.
     func captureScreenSmart(
         options: AgentEnhancementOptions,
         afterActionAt point: CGPoint? = nil) async throws -> SmartCaptureResult
@@ -191,7 +157,6 @@ extension PeekabooAgentService {
                 visualizerMode: .none)
         }
 
-        // Fall back to standard capture
         let captureResult = try await services.screenCapture.captureScreen(
             displayIndex: nil,
             visualizerMode: .none,
@@ -203,7 +168,6 @@ extension PeekabooAgentService {
             metadata: .fresh(capturedAt: Date()))
     }
 
-    /// Convert CaptureResult image data to CGImage.
     private func cgImage(from result: CaptureResult) -> CGImage? {
         guard let dataProvider = CGDataProvider(data: result.imageData as CFData),
               let cgImage = CGImage(
@@ -220,7 +184,6 @@ extension PeekabooAgentService {
     // MARK: - Private Helpers
 
     static func extractTargetPoint(from arguments: AgentToolArguments) -> CGPoint? {
-        // Try common argument patterns for position
         if let x = arguments["x"]?.doubleValue,
            let y = arguments["y"]?.doubleValue,
            x.isFinite,
@@ -387,7 +350,6 @@ extension ModelMessage {
 // MARK: - AgentToolArguments Extension
 
 extension AgentToolArguments {
-    /// Convert to string dictionary for serialization.
     var stringDictionary: [String: String] {
         var dict: [String: String] = [:]
         for key in keys {

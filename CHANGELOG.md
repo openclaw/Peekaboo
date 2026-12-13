@@ -11,6 +11,10 @@
 - Retire the local background computer use qualification and multi-target certification tooling (scripts, `peekaboo-certification-controller`, its docs and tests); releases continue to publish only through the hosted release workflow.
 - Reject empty coordinate components in `peekaboo click --at` instead of clicking at an unintended position.
 - Stop foreground drags, moves, and scrolls on cancellation even with zero delay between events. Thanks @SebTardif! #1217.
+- Test the actual custom provider connection before enabling Add Provider in Mac settings, and show connection failures.
+- Show nested controls at Essential and Moderate detail in Inspector and keep parent links intact when assigning display IDs.
+- Annotation labels no longer avoid empty, nearly uniform regions of screenshots.
+- Snapshot element searches now return a stable order, left to right within each row and top to bottom across rows.
 - Update AXorcist to 0.2.5 to preserve menu shortcut modifiers and restore the default path depth. Thanks @SebTardif!
 - Refresh pnpm, SwiftNIO, Subprocess, Configuration, System and CI Node versions, and update Swiftdansi to preserve terminal styles across wrapped lines.
 - Select GPT-6.3 Astra and GPT-6.2 Astra in the CLI and Mac app with Tachikoma 0.7.0, without changing the default agent model.

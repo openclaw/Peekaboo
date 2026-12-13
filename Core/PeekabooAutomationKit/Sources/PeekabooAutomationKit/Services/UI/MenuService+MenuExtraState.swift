@@ -1,8 +1,3 @@
-//
-//  MenuService+MenuExtraState.swift
-//  PeekabooCore
-//
-
 import ApplicationServices
 import AXorcist
 import CoreGraphics

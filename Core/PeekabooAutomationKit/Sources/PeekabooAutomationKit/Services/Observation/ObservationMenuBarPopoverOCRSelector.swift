@@ -89,7 +89,7 @@ public struct ObservationMenuBarPopoverOCRSelector {
 
     public static func popoverAreaRect(preferredX: CGFloat, screens: [ScreenInfo]) -> CGRect? {
         guard let screen = self.screenForMenuBarX(preferredX, screens: screens) else { return nil }
-        let menuBarHeight = self.menuBarHeight(for: screen)
+        let menuBarHeight = ObservationMenuBarWindowCatalog.menuBarHeight(for: screen)
         let maxHeight = max(120, min(700, screen.frame.height - menuBarHeight))
         let width: CGFloat = 420
         let menuBarTop = screen.frame.maxY - menuBarHeight
@@ -137,11 +137,6 @@ public struct ObservationMenuBarPopoverOCRSelector {
             return screen
         }
         return screens.first(where: \.isPrimary) ?? screens.first
-    }
-
-    private static func menuBarHeight(for screen: ScreenInfo) -> CGFloat {
-        let height = max(0, screen.frame.maxY - screen.visibleFrame.maxY)
-        return height > 0 ? height : 24
     }
 
     private static func normalizedHints(_ hints: [String]) -> [String] {

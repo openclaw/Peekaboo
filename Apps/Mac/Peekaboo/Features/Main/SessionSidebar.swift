@@ -55,17 +55,7 @@ struct SessionSidebar: View {
         .searchable(text: self.$searchText, prompt: "Search Sessions")
         .safeAreaInset(edge: .top) {
             if let notice = self.sessionStore.sessionPersistenceNotice {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(notice)
-                        .font(.caption)
-                    Button("Try again") {
-                        self.sessionStore.saveSessions()
-                    }
-                    .font(.caption)
-                }
-                .padding(8)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(.orange.opacity(0.15))
+                SessionPersistenceNotice(text: notice, retry: self.sessionStore.saveSessions)
             }
         }
         .overlay {
@@ -95,7 +85,6 @@ struct SessionSidebar: View {
             }
         }
         .onDeleteCommand {
-            // Delete the currently selected session
             if let selectedId = selectedSessionId,
                let session = sessionStore.sessions.first(where: { $0.id == selectedId }),
                session.id != agent.currentSession?.id
@@ -219,5 +208,20 @@ struct SessionRow: View {
             .padding(.top, 2)
         }
         .padding(.vertical, 4)
+    }
+}
+
+struct SessionPersistenceNotice: View {
+    let text: String
+    let retry: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(self.text).font(.caption)
+            Button("Try again", action: self.retry).font(.caption)
+        }
+        .padding(8)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(.orange.opacity(0.15))
     }
 }

@@ -843,20 +843,6 @@ private enum AgentExecutionTraceSanitizer {
             normalized.contains("access_key")
     }
 
-    private static func isBinaryKey(_ key: String) -> Bool {
-        let normalized = key.lowercased().replacingOccurrences(of: "-", with: "_")
-        return [
-            "base64",
-            "blob",
-            "bytes",
-            "data",
-            "image",
-            "image_data",
-            "screenshot",
-            "screenshot_data",
-        ].contains(normalized)
-    }
-
     private static func isPathKey(_ key: String) -> Bool {
         let normalized = key.lowercased().replacingOccurrences(of: "-", with: "_")
         return normalized == "file" || normalized == "filename" || normalized.contains("path")

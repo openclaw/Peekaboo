@@ -229,7 +229,6 @@ public struct MenuTool: MCPTool {
                 snapshotID: nil)
         }
 
-        // Try path first, then item
         if let path {
             do {
                 let request = try MenuItemActionRequest(
@@ -250,11 +249,6 @@ public struct MenuTool: MCPTool {
                     policy: .init(
                         requiredDeliveryMode: foreground ? .foreground : .background,
                         requiresTarget: true))
-            } catch let failure as DesktopActionFailure {
-                return try await self.failureResponse(
-                    failure,
-                    after: focusResult,
-                    operation: "menu click")
             } catch {
                 return try await self.failureResponse(
                     error,
@@ -281,11 +275,6 @@ public struct MenuTool: MCPTool {
                     policy: .init(
                         requiredDeliveryMode: foreground ? .foreground : .background,
                         requiresTarget: true))
-            } catch let failure as DesktopActionFailure {
-                return try await self.failureResponse(
-                    failure,
-                    after: focusResult,
-                    operation: "menu click")
             } catch {
                 return try await self.failureResponse(
                     error,
@@ -592,12 +581,10 @@ public struct MenuTool: MCPTool {
         let icon = item.submenu.isEmpty ? "•" : "📂"
         output += "\(indentStr)\(icon) \(item.title)"
 
-        // Add keyboard shortcut if available
         if let shortcut = item.keyboardShortcut {
             output += " (\(shortcut.displayString))"
         }
 
-        // Add state indicators
         var indicators: [String] = []
         if !item.isEnabled {
             indicators.append("disabled")
@@ -612,7 +599,6 @@ public struct MenuTool: MCPTool {
 
         output += "\n"
 
-        // Add submenu items
         for subitem in item.submenu {
             output += self.formatMenuItem(subitem, indent: indent + 1)
         }

@@ -26,7 +26,6 @@ struct SessionChatView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            // Header
             SessionChatHeader(
                 session: self.session,
                 isActive: self.isCurrentSession && self.agent.isProcessing)
@@ -34,21 +33,10 @@ struct SessionChatView: View {
             Divider()
 
             if let notice = self.sessionStore.sessionPersistenceNotice {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(notice)
-                        .font(.caption)
-                    Button("Try again") {
-                        self.sessionStore.saveSessions()
-                    }
-                    .font(.caption)
-                }
-                .padding(8)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(.orange.opacity(0.15))
+                SessionPersistenceNotice(text: notice, retry: self.sessionStore.saveSessions)
                 Divider()
             }
 
-            // Messages
             ScrollViewReader { proxy in
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 12) {
@@ -66,7 +54,6 @@ struct SessionChatView: View {
                                     value: self.session.messages.count)
                         }
 
-                        // Show progress indicator for active session
                         if self.isCurrentSession, self.agent.isProcessing {
                             ProgressIndicatorView(agent: self.agent)
                                 .id("progress")
@@ -80,7 +67,6 @@ struct SessionChatView: View {
                     .padding()
                 }
                 .onChange(of: self.session.messages.count) { _, _ in
-                    // Auto-scroll to bottom on new messages
                     if let lastMessage = session.messages.last {
                         withAnimation {
                             proxy.scrollTo(lastMessage.id, anchor: .bottom)
@@ -93,7 +79,6 @@ struct SessionChatView: View {
             if self.showsComposer {
                 Divider()
 
-                // Connection error banner
                 if self.hasConnectionError {
                     ConnectionErrorBanner(
                         hasConnectionError: self.$hasConnectionError,
@@ -119,7 +104,6 @@ struct SessionChatView: View {
                 }
 
             if self.agent.isProcessing, self.isCurrentSession {
-                // Show stop button during execution
                 Button(action: {
                     self.agent.cancelCurrentTask()
                 }, label: {
@@ -156,7 +140,6 @@ struct SessionChatView: View {
         let trimmedInput = self.inputText.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmedInput.isEmpty else { return }
 
-        // Clear input immediately
         self.inputText = ""
 
         if self.agent.isProcessing, self.isCurrentSession {
@@ -169,7 +152,6 @@ struct SessionChatView: View {
                 }
             }
         } else {
-            // Normal execution
             Task {
                 self.isProcessing = true
                 defer { isProcessing = false }
@@ -177,7 +159,6 @@ struct SessionChatView: View {
                 do {
                     try await self.runTask(trimmedInput)
                 } catch {
-                    // Check if it's a connection error
                     let errorMessage = error.localizedDescription
                     if errorMessage.contains("network") || errorMessage.contains("connection") {
                         self.hasConnectionError = true
@@ -209,7 +190,6 @@ struct SessionChatHeader: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            // Main header content
             HStack {
                 VStack(alignment: .leading, spacing: 4) {
                     HStack {
@@ -235,7 +215,6 @@ struct SessionChatHeader: View {
                             Text("•")
                                 .foregroundColor(.secondary)
 
-                            // Show current tool or thinking status
                             if let currentTool = agent.currentTool {
                                 Text("\(PeekabooAgent.iconForTool(currentTool)) \(currentTool)")
                                     .font(.caption)
@@ -261,7 +240,6 @@ struct SessionChatHeader: View {
 
                 Spacer()
 
-                // Debug toggle
                 Button(action: { self.showDebugInfo.toggle() }, label: {
                     Label("Debug", systemImage: self.showDebugInfo ? "info.circle.fill" : "info.circle")
                         .foregroundColor(.secondary)
@@ -297,7 +275,6 @@ struct SessionChatHeader: View {
         }
         .background(
             self.showDebugInfo ?
-                // Extended white background with subtle material effect
                 ZStack {
                     Color(NSColor.windowBackgroundColor)
                     VisualEffectView(material: .headerView, blendingMode: .withinWindow)
@@ -326,10 +303,8 @@ struct ConnectionErrorBanner: View {
             Spacer()
 
             Button("Retry") {
-                // Clear error state and retry connection
                 self.hasConnectionError = false
 
-                // Retry the last failed task if available
                 if let lastTask = agent.lastTask {
                     // Retry where the failed task ran; the banner may belong to another chat.
                     let retrySession = self.agent.lastTaskSessionId.flatMap { id in
@@ -347,7 +322,6 @@ struct ConnectionErrorBanner: View {
                             }
                             self.hasConnectionError = false
                         } catch {
-                            // Error persists
                             self.hasConnectionError = true
                         }
                     }

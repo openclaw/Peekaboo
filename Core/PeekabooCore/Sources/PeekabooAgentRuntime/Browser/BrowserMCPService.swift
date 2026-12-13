@@ -490,17 +490,8 @@ public final class BrowserMCPService: BrowserMCPClientProviding, BrowserMCPActio
 
     @MainActor
     func authenticatedSession(named name: String) -> BrowserMCPService? {
-        guard let pool = self.authenticatedSessionPool,
-              let sessionID = pool.sessionID(named: name),
-              let manager = pool.manager(for: sessionID),
-              let capabilities = pool.capabilities(for: sessionID),
-              let mutationGate = pool.mutationGate(for: sessionID)
-        else { return nil }
-        return BrowserMCPService(
-            sessionManager: manager,
-            ownedSession: (pool: pool, id: sessionID),
-            sessionCapabilities: capabilities,
-            sessionMutationGate: mutationGate)
+        guard let sessionID = self.authenticatedSessionPool?.sessionID(named: name) else { return nil }
+        return self.authenticatedSession(sessionID)
     }
 
     @MainActor

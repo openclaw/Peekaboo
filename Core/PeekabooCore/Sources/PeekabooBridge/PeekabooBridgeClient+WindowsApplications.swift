@@ -565,15 +565,11 @@ extension PeekabooBridgeClient {
                 identifier: "PID:\(application.processIdentifier)",
                 expectedIdentity: expectedIdentity))
         }
-        return try await self.actionResult(
+        return try await self.voidActionResult(
             for: .activateApplication(PeekabooBridgeAppIdentifierRequest(
                 identifier: request.identifier,
                 expectedIdentity: request.expectedIdentity)),
             expectedResponse: "activateApplication")
-        { response in
-            guard case .ok = response else { return nil }
-            return ()
-        }
     }
 
     public func quitApplication(
@@ -645,13 +641,9 @@ extension PeekabooBridgeClient {
         identifier: String) async throws -> UIAutomationActionResult<Void>
     {
         guard self.operationAttestation != nil else {
-            return try await self.actionResult(
+            return try await self.voidActionResult(
                 for: .hideApplication(PeekabooBridgeAppIdentifierRequest(identifier: identifier)),
                 expectedResponse: "hideApplication")
-            { response in
-                guard case .ok = response else { return nil }
-                return ()
-            }
         }
         let application = try await self.findApplication(identifier: identifier)
         guard let identity = application.processIdentity else {
@@ -668,14 +660,10 @@ extension PeekabooBridgeClient {
     public func hideApplicationTargetedResult(
         request: ApplicationHideRequest) async throws -> UIAutomationActionResult<Void>
     {
-        try await self.actionResult(
+        try await self.voidActionResult(
             for: .hideApplication(PeekabooBridgeAppIdentifierRequest(request)),
             expectedResponse: "hideApplication",
             operationReceiptRequirement: .required)
-        { response in
-            guard case .ok = response else { return nil }
-            return ()
-        }
     }
 
     public func unhideApplication(identifier: String) async throws {

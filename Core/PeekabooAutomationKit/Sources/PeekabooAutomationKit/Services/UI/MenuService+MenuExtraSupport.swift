@@ -1,8 +1,3 @@
-//
-//  MenuService+MenuExtraSupport.swift
-//  PeekabooCore
-//
-
 import CoreFoundation
 import CoreGraphics
 import Foundation

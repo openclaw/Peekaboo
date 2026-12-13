@@ -378,13 +378,8 @@ struct AgentSettingsView: View {
             }
         }
 
-        let resolved = Self.appendingSelectedOpenRouterModel(
-            to: models,
-            selectedProvider: self.settings.selectedProvider,
-            selectedModel: self.settings.selectedModel,
-            customProviderIDs: customProviderIDs)
         return Self.appendingCurrentSelectionIfMissing(
-            to: resolved,
+            to: models,
             selectedProvider: self.settings.selectedProvider,
             selectedModel: self.settings.selectedModel)
     }
@@ -397,28 +392,6 @@ struct AgentSettingsView: View {
         selectedModel: String) -> [(provider: String, models: [(id: String, name: String)])]
     {
         guard !selectedProvider.isEmpty, !selectedModel.isEmpty,
-              !models.contains(where: { group in
-                  group.provider == selectedProvider && group.models.contains(where: { $0.id == selectedModel })
-              })
-        else {
-            return models
-        }
-
-        var models = models
-        let name = Self.builtinName(forModelId: selectedModel) ?? selectedModel
-        models.append((selectedProvider, [(id: selectedModel, name: name)]))
-        return models
-    }
-
-    static func appendingSelectedOpenRouterModel(
-        to models: [(provider: String, models: [(id: String, name: String)])],
-        selectedProvider: String,
-        selectedModel: String,
-        customProviderIDs: Set<String>) -> [(provider: String, models: [(id: String, name: String)])]
-    {
-        guard selectedProvider.caseInsensitiveCompare("openrouter") == .orderedSame,
-              !selectedModel.isEmpty,
-              !customProviderIDs.contains("openrouter"),
               !models.contains(where: { group in
                   group.provider == selectedProvider && group.models.contains(where: { $0.id == selectedModel })
               })

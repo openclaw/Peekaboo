@@ -36,44 +36,30 @@ struct SharedInputActivityToken: Equatable, Sendable {
         self.heldKeysLow != 0 || self.heldKeysHigh != 0 || self.heldMouseButtons != 0
     }
 
-    static let zero = Self(
-        tracksActivity: false,
-        moved: 0,
-        leftDragged: 0,
-        rightDragged: 0,
-        otherDragged: 0,
-        leftDown: 0,
-        leftUp: 0,
-        rightDown: 0,
-        rightUp: 0,
-        otherDown: 0,
-        otherUp: 0,
-        keyDown: 0,
-        keyUp: 0,
-        flagsChanged: 0,
-        scrollWheel: 0,
-        heldKeysLow: 0,
-        heldKeysHigh: 0,
-        heldMouseButtons: 0)
-    static let trackedZero = Self(
-        tracksActivity: true,
-        moved: 0,
-        leftDragged: 0,
-        rightDragged: 0,
-        otherDragged: 0,
-        leftDown: 0,
-        leftUp: 0,
-        rightDown: 0,
-        rightUp: 0,
-        otherDown: 0,
-        otherUp: 0,
-        keyDown: 0,
-        keyUp: 0,
-        flagsChanged: 0,
-        scrollWheel: 0,
-        heldKeysLow: 0,
-        heldKeysHigh: 0,
-        heldMouseButtons: 0)
+    static let zero = Self.empty(tracksActivity: false)
+    static let trackedZero = Self.empty(tracksActivity: true)
+
+    private static func empty(tracksActivity: Bool) -> Self {
+        Self(
+            tracksActivity: tracksActivity,
+            moved: 0,
+            leftDragged: 0,
+            rightDragged: 0,
+            otherDragged: 0,
+            leftDown: 0,
+            leftUp: 0,
+            rightDown: 0,
+            rightUp: 0,
+            otherDown: 0,
+            otherUp: 0,
+            keyDown: 0,
+            keyUp: 0,
+            flagsChanged: 0,
+            scrollWheel: 0,
+            heldKeysLow: 0,
+            heldKeysHigh: 0,
+            heldMouseButtons: 0)
+    }
 
     static func current(
         keyStateProvider: (CGKeyCode) -> Bool = {

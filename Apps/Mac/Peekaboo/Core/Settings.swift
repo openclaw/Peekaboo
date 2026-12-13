@@ -43,21 +43,15 @@ enum LaunchAtLoginRegistration {
     }
 }
 
-/// Application settings and preferences manager.
-///
-/// Settings are automatically persisted to UserDefaults and synchronized across app launches.
-/// This class uses the modern @Observable pattern for SwiftUI integration.
 @Observable
 @MainActor
 final class PeekabooSettings {
     static let defaultVisualizerAnimationSpeed: Double = 1.0
     /// Flag to prevent recursive saves during loading
     private var isLoading = false
-    // Reference to ConfigurationManager
     private let configManager = ConfigurationManager.shared
     private weak var services: PeekabooServices?
 
-    /// API Configuration - Now synced with config.json
     var selectedProvider: String = "anthropic" {
         didSet {
             let canonicalProvider = self.canonicalProviderIdentifier(self.selectedProvider)
@@ -85,31 +79,6 @@ final class PeekabooSettings {
     var openAIAPIKey: String {
         get { self.credentialCoordinator.state(for: .openAI).draft }
         set { self.credentialCoordinator.edit(newValue, for: .openAI) }
-    }
-
-    var anthropicAPIKey: String {
-        get { self.credentialCoordinator.state(for: .anthropic).draft }
-        set { self.credentialCoordinator.edit(newValue, for: .anthropic) }
-    }
-
-    var grokAPIKey: String {
-        get { self.credentialCoordinator.state(for: .grok).draft }
-        set { self.credentialCoordinator.edit(newValue, for: .grok) }
-    }
-
-    var googleAPIKey: String {
-        get { self.credentialCoordinator.state(for: .google).draft }
-        set { self.credentialCoordinator.edit(newValue, for: .google) }
-    }
-
-    var miniMaxAPIKey: String {
-        get { self.credentialCoordinator.state(for: .miniMax).draft }
-        set { self.credentialCoordinator.edit(newValue, for: .miniMax) }
-    }
-
-    var miniMaxChinaAPIKey: String {
-        get { self.credentialCoordinator.state(for: .miniMaxChina).draft }
-        set { self.credentialCoordinator.edit(newValue, for: .miniMaxChina) }
     }
 
     var ollamaBaseURL: String = "http://localhost:11434" {
@@ -175,7 +144,6 @@ final class PeekabooSettings {
         }
     }
 
-    /// UI Preferences
     var alwaysOnTop: Bool = false {
         didSet { self.save() }
     }
@@ -183,7 +151,6 @@ final class PeekabooSettings {
     var showInDock: Bool = true {
         didSet {
             self.save()
-            // Update dock visibility when preference changes
             Task { @MainActor in
                 DockIconManager.shared.updateDockVisibility()
             }
@@ -198,7 +165,6 @@ final class PeekabooSettings {
             if !self.isLoading {
                 self.save()
 
-                // Update launch at login status
                 do {
                     let current = SMAppService.mainApp.status
                     switch LaunchAtLoginRegistration.action(requestedOn: self.launchAtLogin, status: current) {
@@ -230,9 +196,6 @@ final class PeekabooSettings {
 
     // MARK: - Keyboard Shortcuts
 
-    // Keyboard shortcuts are now managed by sindresorhus/KeyboardShortcuts library
-    // See KeyboardShortcutNames.swift for the defined shortcuts
-
     /// Read Service Management again when Settings becomes active, so an
     /// approval in Login Items turns the switch on without another register().
     func refreshLaunchAtLoginFromService() {
@@ -256,7 +219,6 @@ final class PeekabooSettings {
         }
     }
 
-    /// Mac-specific UI Features
     var agentModeEnabled: Bool = false {
         didSet { self.save() }
     }
@@ -332,8 +294,6 @@ final class PeekabooSettings {
         }
     }
 
-    /// Accessibility element bounding boxes during `see`. Off by default —
-    /// a box per detected control clutters the screen.
     var elementDetectionEnabled: Bool = false {
         didSet {
             self.save()
@@ -341,13 +301,11 @@ final class PeekabooSettings {
         }
     }
 
-    /// Custom Providers
     @ObservationIgnored
     var customProviders: [String: Configuration.CustomProvider] {
         self.configManager.listCustomProviders()
     }
 
-    /// Computed Properties
     var hasValidAPIKey: Bool {
         if let customProviderID = self.customProviderIdentifier(matching: self.selectedProvider),
            let customProvider = self.customProviders[customProviderID]
@@ -385,7 +343,6 @@ final class PeekabooSettings {
         case "ollama", "lmstudio", "lm-studio":
             return true // Local providers don't require API keys.
         default:
-            // Check if it's a custom provider
             if let customProvider = self.customProviders[self.selectedProvider] {
                 return !customProvider.options.apiKey.isEmpty
             }
@@ -393,7 +350,6 @@ final class PeekabooSettings {
         }
     }
 
-    /// Check if we're using environment variables
     var isUsingOpenAIEnvironment: Bool {
         self.detectedEnvironmentVariable(for: ["OPENAI_API_KEY"]) != nil
     }
@@ -429,7 +385,6 @@ final class PeekabooSettings {
         return builtIn.filter { !customIDs.contains($0) } + custom.sorted()
     }
 
-    // Storage
     private let userDefaults = UserDefaults.standard
     private let keyPrefix = "peekaboo."
     let credentialCoordinator: ProviderCredentialCoordinator
@@ -557,7 +512,6 @@ extension PeekabooSettings {
             self.showAutomationTargetIcons,
             forKey: "\(self.keyPrefix)showAutomationTargetIcons")
 
-        // Save visualizer settings
         self.userDefaults.set(self.visualizerEnabled, forKey: "\(self.keyPrefix)visualizerEnabled")
         self.userDefaults.set(self.visualizerAnimationSpeed, forKey: "\(self.keyPrefix)visualizerAnimationSpeed")
         self.userDefaults.set(self.visualizerEffectIntensity, forKey: "\(self.keyPrefix)visualizerEffectIntensity")
@@ -574,27 +528,20 @@ extension PeekabooSettings {
         self.isLoading = true
         defer { self.isLoading = wasLoading }
 
-        // Use ConfigurationManager to load from config.json
         let config = self.configManager.loadConfiguration()
 
-        // config.json is the cross-process switch for element boxes (the CLI
-        // consults the same key before dispatching), so an explicit value there
-        // wins over the locally persisted toggle at launch.
+        // The CLI checks the same config key, so it takes precedence over the local toggle.
         if let elementBoxes = config?.visualizer?.elementDetectionEnabled {
             self.elementDetectionEnabled = elementBoxes
         }
 
-        // Don't copy environment variables into settings!
-        // Only load from credentials file if they exist there
-        // This allows proper environment variable detection in the UI
+        // Leave environment credentials out of settings so the UI can identify their source.
 
-        // Load provider and model from config
         let selectedProvider = self.canonicalProviderIdentifier(self.configManager.getSelectedProvider())
         if !selectedProvider.isEmpty {
             self.selectedProvider = selectedProvider
         }
 
-        // Load agent settings from config
         if let model = configManager.getAgentModel() {
             let selection = self.providerQualifiedModelSelection(from: model)
             if let provider = selection.provider {
@@ -618,7 +565,6 @@ extension PeekabooSettings {
             self.maxTokens = configTokens
         }
 
-        // Load Ollama base URL
         let ollamaURL = self.configManager.getOllamaBaseURL()
         if ollamaURL != "http://localhost:11434" {
             self.ollamaBaseURL = ollamaURL
@@ -643,7 +589,6 @@ extension PeekabooSettings {
     }
 
     private func migrateSettingsIfNeeded() {
-        // Check if we've already migrated
         let migrationKey = "\(keyPrefix)migratedToConfigJson"
         guard !self.userDefaults.bool(forKey: migrationKey) else { return }
 
@@ -652,55 +597,15 @@ extension PeekabooSettings {
             return
         }
 
-        // Migrate settings from UserDefaults to config.json
         do {
             try self.configManager.updateConfiguration { config in
-                // Ensure structures exist
-                if config.agent == nil {
-                    config.agent = Configuration.AgentConfig()
-                }
-
-                // Migrate agent settings
-                config.agent?.defaultModel = self.agentDefaultModel()
-                config.agent?.temperature = self.temperature
-                config.agent?.maxTokens = self.maxTokens
-
-                // Update AI providers if needed
-                if config.aiProviders == nil {
-                    config.aiProviders = Configuration.AIProviderConfig()
-                }
-
-                // Build providers string based on selected provider and model
-                let providerString = switch self.selectedProvider {
-                case "openai":
-                    "openai/\(self.selectedModel)"
-                case "anthropic":
-                    "anthropic/\(self.selectedModel)"
-                case "grok":
-                    "grok/\(self.selectedModel)"
-                case "google":
-                    "google/\(self.selectedModel)"
-                case "minimax":
-                    "minimax/\(self.selectedModel)"
-                case "minimax-cn", "minimax_cn", "minimaxi":
-                    "minimax-cn/\(self.selectedModel)"
-                case "ollama":
-                    "ollama/\(self.selectedModel)"
-                case "lmstudio", "lm-studio":
-                    "lmstudio/\(self.selectedModel)"
-                case "openrouter":
-                    "openrouter/\(self.selectedModel)"
-                default:
-                    "anthropic/claude-opus-5"
-                }
-
-                // Set providers string with fallbacks
+                self.assignAgentSettings(to: &config)
+                let providerString = self.builtInProviderString() ?? "anthropic/claude-opus-5"
                 config.aiProviders?.providers = "\(providerString),ollama/llava:latest"
 
                 self.assignPersistedOllamaBaseURL(to: &config)
             }
 
-            // Mark as migrated
             self.userDefaults.set(true, forKey: migrationKey)
 
             print("Successfully migrated settings to config.json")
@@ -798,31 +703,15 @@ extension PeekabooSettings {
 
         do {
             try self.configManager.updateConfiguration { config in
-                // Ensure structures exist
-                if config.agent == nil {
-                    config.agent = Configuration.AgentConfig()
-                }
-
-                // Update agent settings
-                config.agent?.defaultModel = self.agentDefaultModel()
-                config.agent?.temperature = self.temperature
-                config.agent?.maxTokens = self.maxTokens
-
-                // Update AI providers
-                if config.aiProviders == nil {
-                    config.aiProviders = Configuration.AIProviderConfig()
-                }
-
+                self.assignAgentSettings(to: &config)
                 let providerString = self.selectedProviderString()
 
-                // Update providers string
                 if let currentProviders = config.aiProviders?.providers {
                     // Move the selected provider first while keeping every other fallback.
                     let providers = currentProviders.split(separator: ",")
                         .map { String($0).trimmingCharacters(in: .whitespaces) }
                     var newProviders = [providerString]
 
-                    // Add other providers that aren't the same type
                     for provider in providers {
                         let providerType = provider.split(separator: "/").first.map(String.init) ?? ""
                         if let excludedProvider,
@@ -837,7 +726,6 @@ extension PeekabooSettings {
                         }
                     }
 
-                    // Ensure we have a fallback
                     if newProviders.count == 1, !providerString.starts(with: "ollama/") {
                         newProviders.append("ollama/llava:latest")
                     }
@@ -861,33 +749,37 @@ extension PeekabooSettings {
         }
     }
 
-    private func selectedProviderString() -> String {
+    private func assignAgentSettings(to config: inout Configuration) {
+        if config.agent == nil {
+            config.agent = Configuration.AgentConfig()
+        }
+        config.agent?.defaultModel = self.agentDefaultModel()
+        config.agent?.temperature = self.temperature
+        config.agent?.maxTokens = self.maxTokens
+        if config.aiProviders == nil {
+            config.aiProviders = Configuration.AIProviderConfig()
+        }
+    }
+
+    private func builtInProviderString() -> String? {
         switch self.selectedProvider {
-        case "openai":
-            "openai/\(self.selectedModel)"
-        case "anthropic":
-            "anthropic/\(self.selectedModel)"
-        case "grok":
-            "grok/\(self.selectedModel)"
-        case "google":
-            "google/\(self.selectedModel)"
-        case "minimax":
-            "minimax/\(self.selectedModel)"
+        case "openai", "anthropic", "grok", "google", "minimax", "ollama", "openrouter":
+            "\(self.selectedProvider)/\(self.selectedModel)"
         case "minimax-cn", "minimax_cn", "minimaxi":
             "minimax-cn/\(self.selectedModel)"
-        case "ollama":
-            "ollama/\(self.selectedModel)"
         case "lmstudio", "lm-studio":
             "lmstudio/\(self.selectedModel)"
-        case "openrouter":
-            "openrouter/\(self.selectedModel)"
         default:
-            if self.customProviders[self.selectedProvider] != nil {
-                "\(self.selectedProvider)/\(self.selectedModel)"
-            } else {
-                "anthropic/claude-opus-5"
-            }
+            nil
         }
+    }
+
+    private func selectedProviderString() -> String {
+        if let builtIn = self.builtInProviderString() {
+            return builtIn
+        }
+        return self.customProviders[self.selectedProvider] == nil ? "anthropic/claude-opus-5" :
+            "\(self.selectedProvider)/\(self.selectedModel)"
     }
 
     func connectServices(_ services: PeekabooServices) {
@@ -898,7 +790,6 @@ extension PeekabooSettings {
 
     func addCustomProvider(_ provider: Configuration.CustomProvider, id: String) throws {
         try self.configManager.addCustomProvider(provider, id: id)
-        // UI updates automatically with @Observable
     }
 
     func selectCustomProvider(id: String) {
@@ -966,12 +857,63 @@ extension PeekabooSettings {
         self.configManager.getCustomProvider(id: id)
     }
 
-    func testCustomProvider(id: String) async -> (success: Bool, error: String?) {
-        await self.configManager.testCustomProvider(id: id)
+    static func providerHeaders(_ text: String) -> [String: String]? {
+        guard !text.isEmpty else { return nil }
+        return text.split(separator: ",").reduce(into: [:]) { headers, pair in
+            let parts = pair.split(separator: ":", maxSplits: 1)
+            guard parts.count == 2 else { return }
+            headers[parts[0].trimmingCharacters(in: .whitespacesAndNewlines)] =
+                parts[1].trimmingCharacters(in: .whitespacesAndNewlines)
+        }
     }
 
-    func discoverModelsForCustomProvider(id: String) async -> (models: [String], error: String?) {
-        await self.configManager.discoverModelsForCustomProvider(id: id)
+    func testCustomProvider(id: String) async -> (success: Bool, error: String?) {
+        guard let provider = self.getCustomProvider(id: id) else { return (false, "Provider '\(id)' not found") }
+        return await self.testCustomProvider(provider)
+    }
+
+    static func sendProviderRequest(_ request: URLRequest) async throws -> (Data, URLResponse) {
+        try await URLSession.shared.data(for: request)
+    }
+
+    func testCustomProvider(
+        _ provider: Configuration.CustomProvider,
+        send: @MainActor (URLRequest) async throws -> (Data, URLResponse) = PeekabooSettings.sendProviderRequest)
+        async -> (success: Bool, error: String?)
+    {
+        guard let apiKey = self.configManager.resolveCredentialReference(provider.options.apiKey) else {
+            return (false, "API key not found or invalid: \(provider.options.apiKey)")
+        }
+        let anthropic = provider.type == .anthropic
+        let endpoint = "\(provider.options.baseURL)/\(anthropic ? "messages" : "models")"
+        guard let url = URL(string: endpoint) else {
+            return (false, "Connection test failed: Invalid provider URL: \(endpoint)")
+        }
+        do {
+            var request = URLRequest(url: url)
+            request.httpMethod = anthropic ? "POST" : "GET"
+            request.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            if anthropic {
+                request.setValue("2023-06-01", forHTTPHeaderField: "anthropic-version")
+                request.httpBody = try JSONSerialization.data(withJSONObject: [
+                    "model": provider.models?.keys.min() ?? "claude-opus-5",
+                    "max_tokens": 10,
+                    "messages": [["role": "user", "content": "Hi"]],
+                ])
+            }
+            for (key, value) in provider.options.headers ?? [:] {
+                request.setValue(value, forHTTPHeaderField: key)
+            }
+            let (data, response) = try await send(request)
+            guard let http = response as? HTTPURLResponse else { return (false, "Invalid response") }
+            guard http.statusCode == 200 else {
+                return (false, String(data: data, encoding: .utf8) ?? "HTTP \(http.statusCode)")
+            }
+            return (true, nil)
+        } catch {
+            return (false, "Connection test failed: \(error.localizedDescription)")
+        }
     }
 
     private func namespaced(_ key: String) -> String {

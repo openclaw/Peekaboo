@@ -3,7 +3,6 @@ import PeekabooCore
 import SwiftUI
 import Tachikoma
 
-/// Tool execution record for tracking agent actions
 struct ToolExecution: Identifiable {
     let toolName: String
     let arguments: String?
@@ -17,7 +16,6 @@ struct ToolExecution: Identifiable {
     }
 }
 
-/// Tool execution status
 enum ToolExecutionStatus {
     case running
     case completed
@@ -25,10 +23,6 @@ enum ToolExecutionStatus {
     case cancelled
 }
 
-/// Simplified agent interface for the Peekaboo Mac app.
-///
-/// This class provides a clean interface to the PeekabooCore agent service,
-/// handling task execution and real-time event updates.
 @Observable
 @MainActor
 final class PeekabooAgent {
@@ -38,7 +32,6 @@ final class PeekabooAgent {
     private let sessionStore: SessionStore
     private let settings: PeekabooSettings
 
-    /// Track current processing state
     @ObservationIgnored
     private var processingTask: Task<Void, any Error>?
 
@@ -66,52 +59,34 @@ final class PeekabooAgent {
     @ObservationIgnored
     private let taskRunner: (@MainActor (String) async throws -> AgentExecutionResult)?
 
-    /// Current session ID for continuity
     private(set) var currentSessionId: String?
 
-    /// Whether the agent is currently processing
     private(set) var isProcessing = false
 
-    /// Last error message if any
     private(set) var lastError: String?
 
-    /// Current task description being processed
     private(set) var currentTask: String = ""
 
-    /// Current tool being executed
     private(set) var currentTool: String?
 
-    /// Current tool arguments for display
     private(set) var currentToolArgs: String?
 
-    /// Whether agent is thinking (not executing tools)
     private(set) var isThinking = false
 
-    /// Current thinking content
     private(set) var currentThinkingContent: String?
 
-    /// Tool execution history for current task
     private(set) var toolExecutionHistory: [ToolExecution] = []
 
-    /// Task execution start time
     @ObservationIgnored
     private var taskStartTime: Date?
 
-    /// Token usage from last execution
     @ObservationIgnored
     private var lastTokenUsage: Usage?
 
-    /// Get current token usage
-    var tokenUsage: Usage? {
-        self.lastTokenUsage
-    }
-
-    /// Current session
     var currentSession: ConversationSession? {
         self.sessionStore.currentSession
     }
 
-    /// Store the last failed task for retry functionality
     @ObservationIgnored
     private var lastFailedTask: String?
 
@@ -119,12 +94,10 @@ final class PeekabooAgent {
     @ObservationIgnored
     private var lastFailedSessionId: String?
 
-    /// Get the last failed task (for retry button)
     var lastTask: String? {
         self.lastFailedTask
     }
 
-    /// Session to retry `lastTask` in.
     var lastTaskSessionId: String? {
         self.lastFailedSessionId
     }
@@ -145,15 +118,6 @@ final class PeekabooAgent {
 
     // MARK: - Public Methods
 
-    /// Get the underlying agent service for advanced use cases
-    func getAgentService() async throws -> PeekabooAgentService? {
-        guard let agentService = self.services.agent else {
-            throw AgentError.serviceUnavailable
-        }
-        return agentService as? PeekabooAgentService
-    }
-
-    /// Execute a task with the agent
     func executeTask(_ task: String) async throws {
         if self.taskRunner == nil {
             guard self.services.agent != nil else {
@@ -161,7 +125,6 @@ final class PeekabooAgent {
             }
         }
 
-        // Call the common implementation with text content
         try await self.executeTaskWithContent(.text(task))
     }
 
@@ -171,7 +134,6 @@ final class PeekabooAgent {
         try await self.executeTaskWithContent(.text(task), sessionId: session.id)
     }
 
-    /// Common implementation for executing tasks with different content types.
     private func executeTaskWithContent(
         _ content: ModelMessage.ContentPart,
         sessionId: String? = nil) async throws
@@ -280,7 +242,6 @@ final class PeekabooAgent {
         self.isProcessing = true
     }
 
-    /// Internal task execution helper
     @MainActor
     private func executeTaskInternal(
         prompt: PendingPrompt,
@@ -317,7 +278,6 @@ final class PeekabooAgent {
         }
     }
 
-    /// Cast before creating a session, matching the previous failure path.
     @MainActor
     private func configuredAgent(
         _ agentService: (any AgentServiceProtocol)?) throws -> PeekabooAgentService?
@@ -349,29 +309,10 @@ final class PeekabooAgent {
             eventDelegate: delegate)
     }
 
-    /// Resume a previous session
     func resumeSession(_ sessionId: String, withTask task: String) async throws {
         try await self.executeTaskWithContent(.text(task), sessionId: sessionId)
     }
 
-    /// List available sessions
-    func listSessions() async throws -> [ConversationSessionSummary] {
-        // Return summaries from the session store
-        self.sessionStore.sessions.map { ConversationSessionSummary(from: $0) }
-    }
-
-    /// Clear current session
-    func clearSession() {
-        self.currentSessionId = nil
-        self.lastError = nil
-    }
-
-    /// Check if agent is available
-    var isAvailable: Bool {
-        self.services.agent != nil
-    }
-
-    /// Cancel the current task
     func cancelCurrentTask() {
         guard self.processingTask != nil else { return }
         self.runnerIsStopping = true
@@ -834,12 +775,9 @@ extension PeekabooAgent {
         }
     }
 
-    /// Get icon for tool name (delegates to formatter bridge)
     static func iconForTool(_ toolName: String) -> String {
         ToolFormatterBridge.shared.toolIcon(for: toolName)
     }
-
-    // compactToolSummary method removed - now using ToolFormatterBridge
 }
 
 // MARK: - Agent Errors

@@ -144,7 +144,7 @@ public final class InMemorySnapshotManager: SnapshotManagerProtocol {
             isImplicitLatestEligible: true,
             detectionResult: detectionResult,
             snapshotData: UIAutomationSnapshot(creatorProcessId: getpid()))
-        self.applyDetectionResult(detectionResult, to: &entry.snapshotData)
+        entry.snapshotData.applyDetectionResult(detectionResult)
         self.entries[detectionResult.snapshotId] = entry
     }
 

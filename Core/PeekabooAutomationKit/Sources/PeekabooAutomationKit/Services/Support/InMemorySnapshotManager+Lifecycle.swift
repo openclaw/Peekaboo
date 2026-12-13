@@ -57,7 +57,7 @@ extension InMemorySnapshotManager {
             captureCoordinateContext: result.metadata.captureCoordinateContext)
 
         entry.lastAccessedAt = Date()
-        self.applyDetectionResult(result, to: &entry.snapshotData)
+        entry.snapshotData.applyDetectionResult(result)
         entry.detectionResult = ElementDetectionResult(
             snapshotId: result.snapshotId,
             screenshotPath: entry.snapshotData.screenshotPath ?? result.screenshotPath,
@@ -77,8 +77,11 @@ extension InMemorySnapshotManager {
             return detection
         }
 
-        // Best-effort fallback for snapshots that were created via `storeScreenshot` without a stored detection result.
-        return self.detectionResult(from: entry.snapshotData, snapshotId: snapshotId)
+        guard let path = entry.snapshotData.annotatedPath ?? entry.snapshotData.screenshotPath, !path.isEmpty else {
+            return nil
+        }
+        return entry.snapshotData.detectionResult(
+            snapshotId: snapshotId, screenshotPath: path, method: "memory-cache", isDialog: false, truncationInfo: nil)
     }
 
     public func getMostRecentSnapshot() async -> String? {
