@@ -571,11 +571,15 @@ public final class ScrollService {
     private func performScroll(_ context: ScrollExecutionContext) async throws -> Int {
         let absoluteAmount = abs(context.amount)
         let (tickCount, tickSize) = self.tickConfiguration(amount: absoluteAmount, smooth: context.smooth)
+        let defaultDelay = context.smooth ? 10 : 0
+        let delay = Duration.milliseconds(context.delay > 0 ? context.delay : defaultDelay)
         self.logger.debug("Scrolling \(tickCount, privacy: .public) ticks of size \(tickSize, privacy: .public)")
 
         for tick in 0..<tickCount {
             try self.postScrollTick(context: context, tickSize: tickSize)
-            try await self.sleepBetweenTicks(context: context)
+            if tick < tickCount - 1 {
+                try await GestureService.pauseBetweenSteps(for: delay)
+            }
             if tick % 10 == 0 {
                 self.logger.debug("Scroll progress: \(tick)/\(tickCount)")
             }
@@ -588,14 +592,6 @@ public final class ScrollService {
             deltaX: Double(context.deltas.deltaX * tickSize),
             deltaY: Double(context.deltas.deltaY * tickSize),
             at: context.startingPoint)
-    }
-
-    private func sleepBetweenTicks(context: ScrollExecutionContext) async throws {
-        if context.delay > 0 {
-            try await Task.sleep(for: .milliseconds(context.delay))
-        } else if context.smooth {
-            try await Task.sleep(nanoseconds: 10_000_000)
-        }
     }
 
     private func tickConfiguration(amount: Int, smooth: Bool) -> (count: Int, size: Int) {
@@ -697,8 +693,7 @@ public final class ScrollService {
 
     private func moveMouseToPoint(_ point: CGPoint) async throws {
         try self.syntheticInputDriver.move(to: point)
-        // Small delay after move
-        try await Task.sleep(nanoseconds: 50_000_000) // 50ms
+        try await Task.sleep(for: .milliseconds(50))
     }
 }
 
