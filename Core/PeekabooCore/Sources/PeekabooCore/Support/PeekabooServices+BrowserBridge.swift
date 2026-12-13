@@ -130,7 +130,7 @@ extension PeekabooServices: PeekabooBridgeBrowserConnectionResultProviding {
         if request.isReadOnly {
             return try PeekabooBridgeBrowserExecutionResult(
                 response: Self.bridgeToolResponse(from: result.response),
-                connectionReceipt: Self.bridgeReceipt(from: result.connectionReceipt),
+                connectionReceipt: result.connectionReceipt.bridgeReceipt,
                 completedCallCount: result.completedCallCount,
                 dispatchedCallCount: result.dispatchedCallCount,
                 actionFailure: result.actionFailure,
@@ -139,7 +139,7 @@ extension PeekabooServices: PeekabooBridgeBrowserConnectionResultProviding {
         let projected = try result.projectingMutationProgress(for: calls)
         return try PeekabooBridgeBrowserExecutionResult(
             response: Self.bridgeToolResponse(from: projected.response),
-            connectionReceipt: Self.bridgeReceipt(from: projected.connectionReceipt),
+            connectionReceipt: projected.connectionReceipt.bridgeReceipt,
             completedCallCount: projected.completedCallCount,
             dispatchedCallCount: projected.dispatchedCallCount,
             actionFailure: projected.actionFailure,
@@ -182,25 +182,10 @@ extension PeekabooServices: PeekabooBridgeBrowserConnectionResultProviding {
                     version: $0.version,
                     channel: $0.channel.rawValue)
             },
-            connectionReceipt: status.connectionReceipt.map(self.bridgeReceipt),
+            connectionReceipt: status.connectionReceipt?.bridgeReceipt,
             error: status.error,
             providerSessionEpoch: status.providerSessionEpoch?.rawValue,
             observation: observation)
-    }
-
-    static func bridgeReceipt(
-        from receipt: BrowserMCPConnectionReceipt) -> PeekabooBridgeBrowserConnectionReceipt
-    {
-        PeekabooBridgeBrowserConnectionReceipt(
-            channel: receipt.channel?.rawValue,
-            processIdentifier: receipt.processIdentifier,
-            processStartIdentity: receipt.processStartIdentity,
-            bundleIdentifier: receipt.bundleIdentifier,
-            browserURL: receipt.browserURL,
-            webSocketDebuggerURL: receipt.webSocketDebuggerURL,
-            devToolsBrowserID: receipt.devToolsBrowserID,
-            browserVersion: receipt.browserVersion,
-            protocolVersion: receipt.protocolVersion)
     }
 
     static func browserReceipt(
@@ -248,7 +233,7 @@ extension PeekabooServices: PeekabooBridgeBrowserConnectionResultProviding {
             isError: response.isError,
             meta: response.meta,
             structuredContent: response.structuredContent,
-            connectionReceipt: self.bridgeReceipt(from: result.connectionReceipt),
+            connectionReceipt: result.connectionReceipt.bridgeReceipt,
             completedCallCount: result.completedCallCount,
             dispatchedCallCount: result.dispatchedCallCount,
             actionFailure: result.actionFailure,
@@ -320,5 +305,20 @@ extension PeekabooBridgeJSONValue {
         case let .object(value):
             value.mapValues { $0.toAny() }
         }
+    }
+}
+
+extension BrowserMCPConnectionReceipt {
+    nonisolated var bridgeReceipt: PeekabooBridgeBrowserConnectionReceipt {
+        PeekabooBridgeBrowserConnectionReceipt(
+            channel: self.channel?.rawValue,
+            processIdentifier: self.processIdentifier,
+            processStartIdentity: self.processStartIdentity,
+            bundleIdentifier: self.bundleIdentifier,
+            browserURL: self.browserURL,
+            webSocketDebuggerURL: self.webSocketDebuggerURL,
+            devToolsBrowserID: self.devToolsBrowserID,
+            browserVersion: self.browserVersion,
+            protocolVersion: self.protocolVersion)
     }
 }

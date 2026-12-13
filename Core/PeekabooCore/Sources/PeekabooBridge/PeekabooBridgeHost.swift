@@ -195,7 +195,7 @@ enum PeekabooBridgeAcceptLoop {
                 return .stop
             case let .failure(code):
                 self.logger.error("accept failed: \(code, privacy: .public)")
-                try? await Task.sleep(nanoseconds: 50_000_000)
+                try? await Task.sleep(for: .milliseconds(50))
                 return Task.isCancelled ? .stop : .rearm
             }
         }
