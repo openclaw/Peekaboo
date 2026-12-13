@@ -5,6 +5,27 @@ All notable changes to Peekaboo CLI will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## 4.9.12 - 2026-12-13
+
+- Fix `dialog list`, `dialog click` and `dialog dismiss` on macOS 27: TextEdit's Open and Save panels now list in well under a second instead of timing out after 5 s, and Cancel or dismiss works by app or by exact window ID. A standard window only counts as a dialog with native file-panel evidence, so ordinary windows are still refused before dispatch. #1238.
+- Keep `peekaboo verify` and MCP `verify_state` from returning `unknown` for every check when macOS withholds the process start time of an unrelated app or daemon (for example AppSSODaemon). The result is still `unknown` when the unreadable process could be the target. #1240.
+- Report `APP_NOT_FOUND` in CLI and MCP errors when no running application matches an exact mutation target, instead of `INTERNAL_SWIFT_ERROR`. #1237.
+- Select GPT-6.3 Astra and GPT-6.2 Astra in the CLI (plain or `openai/`-prefixed IDs) and in the Mac app with Tachikoma 0.7.0, without changing the default agent model. #1231.
+- Update the audited Chrome DevTools MCP browser provider to 1.16.0 (Puppeteer 26.0.0, MCP SDK 2.4.0). The same 31 raw tools remain available. Peekaboo keeps DevTools comments off and rejects the new `selector` argument on raw `take_snapshot` calls. #1234.
+- Fresh `see` captures now accept window titles from en-GB Google Chrome with several profiles. Thanks @bojanx100! #1207, fixes #1206.
+- Reject empty coordinate components in `peekaboo click --at` instead of clicking at an unintended position. #1226.
+- Stop foreground drags, moves, and scrolls on cancellation even with zero delay between events. Thanks @SebTardif! #1217.
+- Prevent crashes when calculating step delays for very long foreground drags and moves. Thanks @SebTardif! #1216.
+- Keep `peekaboo daemon run` from crashing when `--poll-interval` or `--idle-timeout` is too large to express in nanoseconds. Thanks @SebTardif! #1222.
+- Reject `--quiet` values too large to express in nanoseconds before capture starts instead of crashing mid-capture. Thanks @SebTardif! #1221.
+- Annotation labels no longer avoid empty, nearly uniform regions of screenshots. #1227.
+- Snapshot element searches now return a stable order, left to right within each row and top to bottom across rows. #1227.
+- Clean up obsolete process and window lock files in `~/.peekaboo` as desktop operations complete, and keep test runs from writing lock files there. #1241.
+- Update Tachikoma to preserve multi-round tool execution, streaming cancellation and completed action results, reject malformed stream endings before tool dispatch, and honor realtime transcription configuration. Thanks @SebTardif (openclaw/Tachikoma#144, openclaw/Tachikoma#145).
+- Keep agent-terminal components within their available width while preserving styled labels, setting values, and nested quote text; update TauTUI to the reviewed rendering fixes. Thanks @SebTardif! [TauTUI#30](https://github.com/steipete/TauTUI/pull/30).
+- Update AXorcist to 0.2.5 to preserve menu shortcut modifiers and restore the default path depth. Thanks @SebTardif! #1231.
+- Refresh pnpm (11.29.1), SwiftNIO (2.106.0), Subprocess (1.0.3), Configuration (1.6.0), System (1.9.1) and CI Node (26.15.0), and update Swiftdansi to preserve terminal styles across wrapped lines. Swift Collections, Async Algorithms and Sparkle stay pinned for runtime and signing compatibility. #1231.
+
 ## 4.9.11 - 2026-12-05
 
 - Close a minimized window through its own close button after `window close --foreground` restores it, instead of sending Cmd-W first; Cmd-W follows the app's key window, which could be a different or hidden window of the same app, so the target stayed open and another window could close. Cmd-W remains the fallback when the window has no usable close action. #1212.
