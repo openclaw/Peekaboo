@@ -1,8 +1,3 @@
-//
-//  MenuService+Traversal.swift
-//  PeekabooCore
-//
-
 import AppKit
 import AXorcist
 import Foundation
@@ -83,7 +78,7 @@ extension MenuService {
             target: component,
             context: &context)
         if context.menuPath.count > 1 {
-            try await Task.sleep(nanoseconds: 50_000_000)
+            try await Task.sleep(for: .milliseconds(50))
         }
 
         let submenus = (menuItem.children() ?? []).filter { $0.role() == AXRoleNames.kAXMenuRole }

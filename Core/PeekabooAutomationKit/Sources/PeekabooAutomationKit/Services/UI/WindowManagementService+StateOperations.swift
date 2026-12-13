@@ -616,23 +616,6 @@ extension WindowManagementService {
         }
         return false
     }
-
-    private func focusFailureDescription(for target: WindowTarget) -> String {
-        switch target {
-        case .frontmost:
-            "frontmost window"
-        case let .application(app):
-            "window for app '\(app)'"
-        case let .title(title):
-            "window with title containing '\(title)'"
-        case let .index(app, index):
-            "window at index \(index) for app '\(app)'"
-        case let .applicationAndTitle(app, title):
-            "window with title '\(title)' for app '\(app)'"
-        case let .windowId(id):
-            "window with ID \(id)"
-        }
-    }
 }
 
 enum PinnedWindowClosePresenceDisposition: Equatable {
@@ -1193,25 +1176,6 @@ func maximizedVisibleFrame(
     WindowMutationGeometryPostcondition.maximizedVisibleWorkArea(
         for: windowBounds,
         screenVisibleWorkAreas: screenVisibleFramesTopLeft)
-}
-
-extension CGRect {
-    private var area: CGFloat {
-        guard !self.isNull, !self.isInfinite else { return 0 }
-        return max(0, self.width) * max(0, self.height)
-    }
-
-    private var center: CGPoint {
-        CGPoint(x: self.midX, y: self.midY)
-    }
-}
-
-extension CGPoint {
-    private func squaredDistance(to other: CGPoint) -> CGFloat {
-        let deltaX = self.x - other.x
-        let deltaY = self.y - other.y
-        return deltaX * deltaX + deltaY * deltaY
-    }
 }
 
 /// Keeps remote AX messaging off MainActor with per-element deadlines. In-process AX calls

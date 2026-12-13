@@ -440,7 +440,7 @@ struct InMemorySnapshotManagerTests {
 
         let first = try await manager.createSnapshot()
         try await manager.storeScreenshot(Self.screenshotRequest(snapshotId: first, path: artifact.path))
-        try await Task.sleep(nanoseconds: 1_000_000)
+        try await Task.sleep(for: .milliseconds(1))
 
         let second = try await manager.createSnapshot()
 
@@ -454,7 +454,7 @@ struct InMemorySnapshotManagerTests {
         let manager = InMemorySnapshotManager(options: .init(maxSnapshots: 1))
 
         let first = try await manager.createSnapshot()
-        try await Task.sleep(nanoseconds: 1_000_000)
+        try await Task.sleep(for: .milliseconds(1))
         let second = try await manager.createSnapshot()
         try await manager.storeScreenshot(Self.screenshotRequest(snapshotId: second, path: "/tmp/external.png"))
 

@@ -28,7 +28,7 @@ func waitForWindowDisappearance(
             missingSince = nil
         }
 
-        try await Task.sleep(nanoseconds: pollNanoseconds)
+        try await Task.sleep(for: .nanoseconds(pollNanoseconds))
     }
 
     try Task.checkCancellation()

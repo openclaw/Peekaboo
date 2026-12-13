@@ -57,18 +57,28 @@ public protocol LoggingServiceProtocol: Sendable {
 
 /// Convenience extensions with default parameters
 extension LoggingServiceProtocol {
+    private func record(
+        _ level: LogLevel,
+        _ message: String,
+        category: String,
+        metadata: [String: Any],
+        correlationId: String?)
+    {
+        self.log(LogEntry(
+            level: level,
+            message: message,
+            category: category,
+            metadata: metadata,
+            correlationId: correlationId))
+    }
+
     public func trace(
         _ message: String,
         category: String,
         metadata: [String: Any] = [:],
         correlationId: String? = nil)
     {
-        log(LogEntry(
-            level: .trace,
-            message: message,
-            category: category,
-            metadata: metadata,
-            correlationId: correlationId))
+        self.record(.trace, message, category: category, metadata: metadata, correlationId: correlationId)
     }
 
     public func debug(
@@ -77,12 +87,7 @@ extension LoggingServiceProtocol {
         metadata: [String: Any] = [:],
         correlationId: String? = nil)
     {
-        log(LogEntry(
-            level: .debug,
-            message: message,
-            category: category,
-            metadata: metadata,
-            correlationId: correlationId))
+        self.record(.debug, message, category: category, metadata: metadata, correlationId: correlationId)
     }
 
     public func info(
@@ -91,12 +96,7 @@ extension LoggingServiceProtocol {
         metadata: [String: Any] = [:],
         correlationId: String? = nil)
     {
-        log(LogEntry(
-            level: .info,
-            message: message,
-            category: category,
-            metadata: metadata,
-            correlationId: correlationId))
+        self.record(.info, message, category: category, metadata: metadata, correlationId: correlationId)
     }
 
     public func warning(
@@ -105,12 +105,7 @@ extension LoggingServiceProtocol {
         metadata: [String: Any] = [:],
         correlationId: String? = nil)
     {
-        log(LogEntry(
-            level: .warning,
-            message: message,
-            category: category,
-            metadata: metadata,
-            correlationId: correlationId))
+        self.record(.warning, message, category: category, metadata: metadata, correlationId: correlationId)
     }
 
     public func error(
@@ -119,12 +114,7 @@ extension LoggingServiceProtocol {
         metadata: [String: Any] = [:],
         correlationId: String? = nil)
     {
-        log(LogEntry(
-            level: .error,
-            message: message,
-            category: category,
-            metadata: metadata,
-            correlationId: correlationId))
+        self.record(.error, message, category: category, metadata: metadata, correlationId: correlationId)
     }
 
     public func critical(
@@ -133,12 +123,7 @@ extension LoggingServiceProtocol {
         metadata: [String: Any] = [:],
         correlationId: String? = nil)
     {
-        log(LogEntry(
-            level: .critical,
-            message: message,
-            category: category,
-            metadata: metadata,
-            correlationId: correlationId))
+        self.record(.critical, message, category: category, metadata: metadata, correlationId: correlationId)
     }
 }
 
@@ -222,7 +207,6 @@ public struct CategoryLogger {
     /// Create a child logger with the same category but different correlation ID
     @MainActor
     public func withCorrelationId(_ correlationId: String) -> CategoryLogger {
-        // Create a child logger with the same category but different correlation ID
         CategoryLogger(service: self.service, category: self.category, defaultCorrelationId: correlationId)
     }
 }

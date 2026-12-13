@@ -619,7 +619,6 @@ public final class ScrollService {
 
     @MainActor
     private func findElementFrame(query: String, snapshotId: String?) async throws -> CGRect? {
-        // Search in snapshot first
         if let snapshotId {
             guard let detectionResult = try? await snapshotManager.getDetectionResult(snapshotId: snapshotId) else {
                 throw ActionInputError.staleElement
@@ -639,7 +638,6 @@ public final class ScrollService {
             return nil
         }
 
-        // Fall back to AX search
         if let element = findScrollableElement(matching: query) {
             return element.frame()
         }
@@ -660,13 +658,11 @@ public final class ScrollService {
 
     @MainActor
     private func searchScrollableElement(in element: Element, matching query: String) -> Element? {
-        // Check current element
         let title = element.title()?.lowercased() ?? ""
         let label = element.label()?.lowercased() ?? ""
         let roleDescription = element.roleDescription()?.lowercased() ?? ""
 
         if title.contains(query) || label.contains(query) || roleDescription.contains(query) {
-            // Check if scrollable
             let role = element.role()?.lowercased() ?? ""
             if role.contains("scroll") || role.contains("list") || role.contains("table") ||
                 role.contains("outline") || role.contains("text")
@@ -675,7 +671,6 @@ public final class ScrollService {
             }
         }
 
-        // Search children
         if let children = element.children() {
             for child in children {
                 if let found = searchScrollableElement(in: child, matching: query) {
@@ -713,7 +708,3 @@ private struct ScrollExecutionContext {
     let smooth: Bool
     let delay: Int
 }
-
-// MARK: - Extensions
-
-// CustomStringConvertible conformance is now in PeekabooFoundation

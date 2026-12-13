@@ -77,7 +77,7 @@ extension InMemorySnapshotManager {
         entry.snapshotData.captureCoordinateContext = request.screenshot.captureCoordinateContext
         entry.snapshotData.lastUpdateTime = Date()
         if let detectionResult = request.detectionResult {
-            self.applyDetectionResult(detectionResult, to: &entry.snapshotData)
+            entry.snapshotData.applyDetectionResult(detectionResult)
             entry.detectionResult = ElementDetectionResult(
                 snapshotId: detectionResult.snapshotId,
                 screenshotPath: storedRawPath,
@@ -127,22 +127,7 @@ extension InMemorySnapshotManager {
         entry.lastAccessedAt = Date()
         self.entries[snapshotId] = entry
 
-        let lowercaseQuery = query.lowercased()
-        return entry.snapshotData.uiMap.values.filter { element in
-            let searchableText = [
-                element.title,
-                element.label,
-                element.value,
-                element.role,
-            ].compactMap(\.self).joined(separator: " ").lowercased()
-
-            return searchableText.contains(lowercaseQuery)
-        }.sorted { lhs, rhs in
-            if abs(lhs.frame.origin.y - rhs.frame.origin.y) < 10 {
-                return lhs.frame.origin.x < rhs.frame.origin.x
-            }
-            return lhs.frame.origin.y < rhs.frame.origin.y
-        }
+        return entry.snapshotData.elements(matching: query)
     }
 
     public func getUIAutomationSnapshot(snapshotId: String) async throws -> UIAutomationSnapshot? {

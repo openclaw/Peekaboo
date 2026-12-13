@@ -134,7 +134,7 @@ struct WindowCGInfoLookup {
         return nil
     }
 
-    private nonisolated static func cgFloatValue(_ value: Any?) -> CGFloat? {
+    nonisolated static func cgFloatValue(_ value: Any?) -> CGFloat? {
         if let cgFloatValue = value as? CGFloat {
             return cgFloatValue
         }

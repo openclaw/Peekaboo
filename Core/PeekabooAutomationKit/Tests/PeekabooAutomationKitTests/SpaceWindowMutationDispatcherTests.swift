@@ -6,6 +6,15 @@ import Testing
 
 struct SpaceWindowMutationDispatcherTests {
     @Test
+    func `Space records keep source order and prefer managed IDs`() {
+        let records: [Any] = [
+            9, ["ManagedSpaceID": 5, "id64": 6, "id": 7], "unsupported",
+            ["ManagedSpaceID": "invalid", "id64": 2, "id": 3], ["id": 4], ["other": 1], 9,
+        ]
+        #expect(records.compactMap(SpaceManagementService.spaceID(from:)) == [9, 5, 2, 4, 9])
+    }
+
+    @Test
     func `pre-cancelled move dispatches no CGS unit`() async {
         let mutations = OSAllocatedUnfairLock(initialState: [String]())
         let task = Task {

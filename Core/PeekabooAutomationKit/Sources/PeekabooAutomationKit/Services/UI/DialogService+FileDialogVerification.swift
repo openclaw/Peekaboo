@@ -292,7 +292,7 @@ extension DialogService {
                 lastDirectoryScan = Date()
             }
 
-            try await Task.sleep(nanoseconds: 125_000_000)
+            try await Task.sleep(for: .milliseconds(125))
         }
 
         if request.retainedParentWindow == nil,

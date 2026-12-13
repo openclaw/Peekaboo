@@ -63,27 +63,12 @@ import PeekabooFoundation
 
 @_spi(Testing) public enum ScreenCaptureAPIResolver {
     @_spi(Testing) public static func resolve(environment: [String: String]) -> [ScreenCaptureAPI] {
-        if let value = environment["PEEKABOO_CAPTURE_ENGINE"]?.lowercased() {
-            return self.postProcess(
-                apis: self.resolveValue(value),
-                environment: environment)
-        }
-
-        if let value = environment["PEEKABOO_USE_MODERN_CAPTURE"]?.lowercased() {
-            return Self.postProcess(
-                apis: Self.resolveValue(value),
-                environment: environment)
-        }
-
-        return Self.postProcess(
-            apis: [.legacy, .modern],
-            environment: environment)
+        let engine = environment["PEEKABOO_CAPTURE_ENGINE"] ?? environment["PEEKABOO_USE_MODERN_CAPTURE"] ?? "auto"
+        return self.postProcess(apis: self.resolveValue(engine.lowercased()), environment: environment)
     }
 
     private static func resolveValue(_ value: String) -> [ScreenCaptureAPI] {
         switch value {
-        case "auto":
-            [.legacy, .modern]
         case "modern", "modern-only", "sckit", "sc", "screen-capture-kit", "sck":
             [.modern]
         case "classic", "cg", "legacy", "legacy-only", "false", "0", "no":
@@ -95,7 +80,6 @@ import PeekabooFoundation
         }
     }
 
-    /// Apply global disables (e.g., SC-only dogfooding), but honor explicit classic choices.
     private static func postProcess(
         apis: [ScreenCaptureAPI],
         environment: [String: String]) -> [ScreenCaptureAPI]
@@ -162,7 +146,7 @@ import PeekabooFoundation
                         "\(api.description) capture hit transient ScreenCaptureKit denial; retrying once",
                         metadata: ["error": String(describing: error)],
                         correlationId: correlationId)
-                    try await Task.sleep(nanoseconds: delay)
+                    try await Task.sleep(for: .nanoseconds(delay))
                     try Task.checkCancellation()
                     do {
                         let start = Date()
@@ -187,8 +171,7 @@ import PeekabooFoundation
                     throw currentError
                 }
                 try Task.checkCancellation()
-                let hasFallback = index < (selectedAPIs.count - 1)
-                if self.shouldFallback(after: currentError, api: api, hasFallback: hasFallback) {
+                if index < selectedAPIs.count - 1 {
                     logger.warning(
                         "\(api.description) capture failed, retrying with fallback API",
                         metadata: ["error": String(describing: currentError)],
@@ -245,7 +228,7 @@ import PeekabooFoundation
                         "\(api.description) capture hit transient ScreenCaptureKit denial; retrying once",
                         metadata: ["error": String(describing: error)],
                         correlationId: correlationId)
-                    try await Task.sleep(nanoseconds: delay)
+                    try await Task.sleep(for: .nanoseconds(delay))
                     try Task.checkCancellation()
                     do {
                         let start = Date()
@@ -272,8 +255,7 @@ import PeekabooFoundation
                     throw currentError
                 }
                 try Task.checkCancellation()
-                let hasFallback = index < (selectedAPIs.count - 1)
-                if self.shouldFallback(after: currentError, api: api, hasFallback: hasFallback) {
+                if index < selectedAPIs.count - 1 {
                     fallbackReason = "\(api.description) failed: \(String(describing: currentError))"
                     logger.warning(
                         "\(api.description) capture failed, retrying with fallback API",
@@ -301,10 +283,6 @@ import PeekabooFoundation
         case .legacy:
             [.legacy]
         }
-    }
-
-    private func shouldFallback(after _: any Error, api: ScreenCaptureAPI, hasFallback: Bool) -> Bool {
-        hasFallback
     }
 }
 

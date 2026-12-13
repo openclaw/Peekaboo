@@ -1,8 +1,3 @@
-//
-//  ScreenCaptureService+Testing.swift
-//  PeekabooCore
-//
-
 import AppKit
 import CoreGraphics
 import Foundation

@@ -719,28 +719,7 @@ extension DetachedAXObservationWorker {
         guard let values else { return .incomplete }
 
         let byName = Dictionary(uniqueKeysWithValues: zip(self.descriptorAttributeNames, values))
-        let frame = CGRect(
-            origin: self.pointValue(byName[kAXPositionAttribute]) ?? .zero,
-            size: self.sizeValue(byName[kAXSizeAttribute]) ?? .zero)
-        guard frame.width > 5, frame.height > 5 else { return .absent }
-        let role = self.stringValue(byName[kAXRoleAttribute]) ?? "Unknown"
-        return .value(Descriptor(
-            frame: frame,
-            role: role,
-            title: self.stringValue(byName[kAXTitleAttribute]),
-            label: self.stringValue(byName["AXLabel"]),
-            value: AXDescriptorReader.displayValue(byName[kAXValueAttribute]),
-            description: self.stringValue(byName[kAXDescriptionAttribute]),
-            help: self.stringValue(byName[kAXHelpAttribute]),
-            roleDescription: self.stringValue(byName[kAXRoleDescriptionAttribute]),
-            identifier: self.stringValue(byName[kAXIdentifierAttribute]),
-            isEnabled: self.boolValue(byName[kAXEnabledAttribute]),
-            isSelected: self.boolValue(byName[kAXSelectedAttribute]) ??
-                self.booleanSelectionValue(role: role, rawValue: byName[kAXValueAttribute]),
-            isFocused: self.boolValue(byName[kAXFocusedAttribute]),
-            placeholder: self.stringValue(byName["AXPlaceholderValue"]),
-            isEditable: self.boolValue(byName["AXEditable"]) ?? false,
-            keyboardShortcut: self.stringValue(byName["AXKeyboardShortcut"])))
+        return self.decodeDescriptor(byName)
     }
 
     private static func descriptorWithSingleReads(of element: AXUIElement, node: Int) -> DescriptorReadResult {
@@ -754,7 +733,10 @@ extension DetachedAXObservationWorker {
                 valuesByName[name] = value
             }
         }
+        return self.decodeDescriptor(valuesByName)
+    }
 
+    private static func decodeDescriptor(_ valuesByName: [String: Any]) -> DescriptorReadResult {
         let frame = CGRect(
             origin: self.pointValue(valuesByName[kAXPositionAttribute]) ?? .zero,
             size: self.sizeValue(valuesByName[kAXSizeAttribute]) ?? .zero)

@@ -1,8 +1,3 @@
-//
-//  MenuService+Extras.swift
-//  PeekabooCore
-//
-
 import AppKit
 import AXorcist
 import CoreFoundation
@@ -337,10 +332,6 @@ extension MenuService {
                 normalizedSelector: selection.normalizedSelector,
                 matchKind: selection.matchKind)
         }
-    }
-
-    func clickMenuBarItemWithOwnedLane(named name: String) async throws -> ClickResult {
-        try await self.clickMenuBarItemActionResultWithOwnedLane(named: name).payload
     }
 
     func clickMenuBarItemActionResultWithOwnedLane(

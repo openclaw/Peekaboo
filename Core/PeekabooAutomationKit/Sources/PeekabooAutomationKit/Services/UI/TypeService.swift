@@ -398,13 +398,11 @@ public final class TypeService {
         typingDelay: Int,
         snapshotId: String?) async throws -> DesktopActionOutcome
     {
-        // If target specified, click on it first
         if let target {
             var elementFound = false
             var elementFrame: CGRect?
             var elementId: String?
 
-            // Try to find element by ID first
             if let snapshotId,
                let detectionResult = try? await snapshotManager.getDetectionResult(snapshotId: snapshotId),
                let element = detectionResult.elements.findById(target)
@@ -417,7 +415,6 @@ public final class TypeService {
                 elementId = element.id
             }
 
-            // If not found by ID, search by query
             if !elementFound {
                 let searchResult = try await findAndClickElement(query: target, snapshotId: snapshotId)
                 elementFound = searchResult.found
@@ -439,19 +436,16 @@ public final class TypeService {
                         snapshotId: snapshotId)
                 }
 
-                // Small delay after click
-                try await Task.sleep(nanoseconds: 100_000_000) // 100ms
+                try await Task.sleep(for: .milliseconds(100))
             } else {
                 throw NotFoundError.element(target)
             }
         }
 
-        // Clear existing text if requested
         if clearExisting {
             _ = try await self.clearCurrentField()
         }
 
-        // Type the text
         try await self.typeTextWithDelay(text, delay: TimeInterval(typingDelay) / 1000.0)
 
         self.logger.debug("Successfully typed \(text.count) characters")
@@ -972,7 +966,7 @@ extension TypeService {
             }
         }
         do {
-            try await Task.sleep(nanoseconds: 50_000_000) // 50ms
+            try await Task.sleep(for: .milliseconds(50))
         } catch {
             throw Self.indeterminateDeliveryError(
                 from: error,
@@ -1014,7 +1008,7 @@ extension TypeService {
             }
         }
         do {
-            try await Task.sleep(nanoseconds: 50_000_000) // 50ms
+            try await Task.sleep(for: .milliseconds(50))
         } catch {
             throw Self.indeterminateDeliveryError(
                 from: error,

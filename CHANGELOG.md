@@ -13,6 +13,8 @@
 - Stop foreground drags, moves, and scrolls on cancellation even with zero delay between events. Thanks @SebTardif! #1217.
 - Test the actual custom provider connection before enabling Add Provider in Mac settings, and show connection failures.
 - Show nested controls at Essential and Moderate detail in Inspector and keep parent links intact when assigning display IDs.
+- Annotation labels no longer avoid empty, nearly uniform regions of screenshots.
+- Snapshot element searches now return a stable order, left to right within each row and top to bottom across rows.
 
 ## 4.9.11 - 2026-12-05
 
