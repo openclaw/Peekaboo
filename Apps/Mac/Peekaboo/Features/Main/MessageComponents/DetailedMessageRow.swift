@@ -16,11 +16,8 @@ struct DetailedMessageRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            // Message header
             HStack(alignment: .top, spacing: 12) {
-                // Avatar or Tool Icon
                 if self.isToolMessage {
-                    // For tool messages, show the tool icon in the avatar position
                     let toolName = self.extractToolName(from: self.message.content)
                     let toolStatus = self.determineToolStatus(from: self.message)
 
@@ -32,7 +29,6 @@ struct DetailedMessageRow: View {
                         .background(Color.blue.opacity(0.1))
                         .clipShape(Circle())
                 } else if self.isThinkingMessage {
-                    // Special thinking icon with animation
                     ZStack {
                         Image(systemName: "brain")
                             .font(.title3)
@@ -41,7 +37,6 @@ struct DetailedMessageRow: View {
                             .background(Color.purple.opacity(0.1))
                             .clipShape(Circle())
 
-                        // Animated thinking indicator
                         Circle()
                             .stroke(Color.purple, lineWidth: 2)
                             .frame(width: 36, height: 36)
@@ -62,7 +57,6 @@ struct DetailedMessageRow: View {
                     }
                 }
 
-                // Content
                 VStack(alignment: .leading, spacing: 4) {
                     HStack {
                         Text(self.roleTitle)
@@ -85,7 +79,6 @@ struct DetailedMessageRow: View {
 
                         Spacer()
 
-                        // Retry button for error messages
                         if self.isErrorMessage, !self.agent.isProcessing {
                             Button(action: self.retryLastTask, label: {
                                 Label("Retry", systemImage: "arrow.clockwise")
@@ -120,7 +113,6 @@ struct DetailedMessageRow: View {
                         isToolMessage: self.isToolMessage,
                         extractToolName: self.extractToolName)
 
-                    // Show active tool executions
                     if self.message.role == .assistant, self.hasRunningTools {
                         HStack(spacing: 4) {
                             ProgressView()
@@ -134,7 +126,6 @@ struct DetailedMessageRow: View {
                 }
             }
 
-            // Expanded tool calls - show details directly without nested expansion
             if self.isExpanded, !self.message.toolCalls.isEmpty {
                 ExpandedToolCallsView(
                     toolCalls: self.message.toolCalls,
@@ -146,7 +137,7 @@ struct DetailedMessageRow: View {
             }
         }
         .padding()
-        .modernBackground(style: .content, cornerRadius: 8)
+        .modernBackground(cornerRadius: 8)
         .overlay(
             RoundedRectangle(cornerRadius: 8)
                 .fill(self.backgroundForMessage.opacity(0.3)))
@@ -248,12 +239,10 @@ struct DetailedMessageRow: View {
     }
 
     private func determineToolStatus(from message: ConversationMessage) -> ToolExecutionStatus {
-        // First check if we have a tool call with a result
         if let toolCall = message.toolCalls.first {
             if toolCall.result == "Running..." {
                 return .running
             }
-            // If there's a non-empty result, it's completed (unless it contains error indicators)
             if !toolCall.result.isEmpty {
                 if message.content.contains(AgentDisplayTokens.Status.failure) {
                     return .failed
@@ -265,16 +254,13 @@ struct DetailedMessageRow: View {
             }
         }
 
-        // Check the agent's tool execution history for the actual status
         let toolName = self.extractToolName(from: message.content)
         if !toolName.isEmpty {
-            // Find the most recent execution of this tool
             if let execution = agent.toolExecutionHistory.last(where: { $0.toolName == toolName }) {
                 return execution.status
             }
         }
 
-        // Fallback to checking message content for status indicators
         if message.content.contains(AgentDisplayTokens.Status.success) {
             return .completed
         } else if message.content.contains(AgentDisplayTokens.Status.failure) {
@@ -288,16 +274,13 @@ struct DetailedMessageRow: View {
     }
 
     private func retryLastTask() {
-        // Find the session containing this message
         guard let session = sessionStore.sessions.first(where: { session in
             session.messages.contains(where: { $0.id == message.id })
         }) else { return }
 
-        // Find the error message index
         guard let errorIndex = session.messages.firstIndex(where: { $0.id == message.id }),
               errorIndex > 0 else { return }
 
-        // Look backwards for the last user message
         for i in stride(from: errorIndex - 1, through: 0, by: -1) {
             let msg = session.messages[i]
             if msg.role == .user {

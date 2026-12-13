@@ -663,7 +663,7 @@ extension WatchCaptureSessionTests {
         let task = Task { @MainActor in
             try await session.run()
         }
-        try await Task.sleep(nanoseconds: 200_000_000)
+        try await Task.sleep(for: .milliseconds(200))
 
         let stopStarted = Date()
         session.requestStop()
@@ -1031,7 +1031,7 @@ extension WatchCaptureSessionTests {
         let task = Task { @MainActor in
             try await session.run()
         }
-        try await Task.sleep(nanoseconds: 200_000_000)
+        try await Task.sleep(for: .milliseconds(200))
 
         let cancelStarted = Date()
         task.cancel()

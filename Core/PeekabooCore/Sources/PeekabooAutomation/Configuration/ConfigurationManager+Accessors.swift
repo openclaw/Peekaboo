@@ -53,10 +53,7 @@ extension ConfigurationManager {
             configuredDefault: self.configuration?.agent?.defaultModel)
     }
 
-    /// Whether a provider list is stored in the user's configuration file.
-    ///
-    /// This deliberately excludes built-in defaults and environment overrides so callers can distinguish a saved
-    /// model selection from credential-only discovery.
+    /// Excludes built-in defaults and environment overrides to distinguish saved choices from discovery.
     public func hasConfiguredAIProviderList() -> Bool {
         self.configuredAIProviderList() != nil
     }
@@ -98,14 +95,7 @@ extension ConfigurationManager {
         return model == configuredDefault || entry == configuredDefault
     }
 
-    /// Get OpenAI API key with proper precedence.
-    ///
-    /// Returns only true API keys. OAuth access tokens (e.g. `OPENAI_ACCESS_TOKEN`
-    /// from `peekaboo config login openai`) intentionally flow through
-    /// `TKAuthManager.resolveAuth(for:)` instead so they can be sent as
-    /// `Authorization: Bearer …`. Routing them through `applyAIProviderKeys()` →
-    /// `TachikomaConfiguration.setAPIKey(for: .openai)` would force the OpenAI
-    /// provider to send them as an API key, breaking OAuth-based logins.
+    /// OAuth tokens must go through TKAuthManager, not the API-key slot.
     public func getOpenAIAPIKey() -> String? {
         if let envValue = self.environmentValue(for: "OPENAI_API_KEY") {
             return envValue
@@ -122,16 +112,7 @@ extension ConfigurationManager {
         return nil
     }
 
-    /// Get Anthropic API key with proper precedence.
-    ///
-    /// Returns only true API keys. OAuth access tokens (e.g. `ANTHROPIC_ACCESS_TOKEN`
-    /// from `peekaboo config login anthropic`) intentionally flow through
-    /// `TKAuthManager.resolveAuth(for:)` instead so they can be sent as
-    /// `Authorization: Bearer …` with the Claude Max beta headers attached.
-    /// Returning them here would route them through `applyAIProviderKeys()` →
-    /// `TachikomaConfiguration.setAPIKey(for: .anthropic)`, which the Anthropic
-    /// provider sends as `x-api-key` — Anthropic rejects that with
-    /// `401 invalid x-api-key`.
+    /// OAuth requires Bearer authentication, not the x-api-key header.
     public func getAnthropicAPIKey() -> String? {
         if let envValue = self.environmentValue(for: "ANTHROPIC_API_KEY") {
             return envValue
@@ -148,11 +129,7 @@ extension ConfigurationManager {
         return nil
     }
 
-    /// Whether any OpenAI authentication material is available — either an API
-    /// key or a usable/refreshable OAuth session created by
-    /// `peekaboo config login openai`. Use this for agent-availability gates;
-    /// `getOpenAIAPIKey()` alone deliberately ignores OAuth tokens so they are
-    /// not misclassified as API-key material.
+    /// Agent availability accepts both API keys and usable or refreshable OAuth sessions.
     public func hasOpenAIAuth() -> Bool {
         if self.getOpenAIAPIKey()?.isEmpty == false {
             return true
@@ -170,11 +147,7 @@ extension ConfigurationManager {
         return self.validOAuthAccessToken(prefix: "OPENAI")
     }
 
-    /// Whether any Anthropic authentication material is available — either an
-    /// API key (via `getAnthropicAPIKey()`) or a non-expired OAuth access token
-    /// (via `peekaboo config login anthropic`). Use this for agent-availability
-    /// gates; `getAnthropicAPIKey()` alone deliberately ignores OAuth tokens so
-    /// they are not misclassified as `x-api-key` material.
+    /// Agent availability accepts both API keys and unexpired OAuth tokens.
     public func hasAnthropicAuth() -> Bool {
         if self.getAnthropicAPIKey()?.isEmpty == false {
             return true
@@ -454,11 +427,6 @@ extension ConfigurationManager {
                 setValue: setValueStrategy,
                 performAction: performActionStrategy),
             perApp: self.resolvedAppInputPolicies(from: config?.perApp, explicitOverrides: explicitOverrides))
-    }
-
-    /// Test method to verify module interface
-    public func testMethod() -> String {
-        "test"
     }
 
     private func convertEnvValue<T>(_ value: String, as type: T.Type) -> T? {

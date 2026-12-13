@@ -18,7 +18,7 @@ final class DeadlineEdgeWatchCaptureClock: WatchCaptureMonotonicClock, @unchecke
 
     func sleep(nanoseconds _: UInt64) async throws {
         // Keep the deadline observer pending so the test deterministically exercises late-result admission.
-        try await Task.sleep(nanoseconds: 60_000_000_000)
+        try await Task.sleep(for: .seconds(60))
     }
 }
 

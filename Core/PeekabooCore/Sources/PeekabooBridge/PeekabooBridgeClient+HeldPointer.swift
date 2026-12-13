@@ -5,7 +5,7 @@ import PeekabooFoundation
 extension PeekabooBridgeClient {
     public func dragExactWindow(_ request: ExactWindowDragRequest) async throws -> UIAutomationActionResult<Void> {
         try request.validate()
-        return try await self.actionResult(
+        return try await self.voidActionResult(
             for: .exactWindowDrag(request),
             expectedResponse: "exact-window drag",
             requiresTargetIdentity: true,
@@ -13,10 +13,6 @@ extension PeekabooBridgeClient {
                 defaultTimeoutSec: self.requestTimeoutSec,
                 durationMilliseconds: request.durationMilliseconds),
             operationReceiptRequirement: .required)
-        { response in
-            guard case .ok = response else { return nil }
-            return ()
-        }
     }
 
     static func exactWindowDragRequestTimeout(

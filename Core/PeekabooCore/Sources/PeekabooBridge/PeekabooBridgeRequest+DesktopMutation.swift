@@ -304,13 +304,6 @@ extension PeekabooBridgeRequest {
         PeekabooBridgeOperationResultSemantics.semanticPlan(for: self).desktopReadOperationLane
     }
 
-    var exactWindowReadIdentity: WindowMutationIdentity? {
-        guard case let .validatedWindow(identity) = PeekabooBridgeOperationResultSemantics
-            .semanticPlan(for: self).exactReadTarget
-        else { return nil }
-        return identity
-    }
-
     var requiresPinnedWindowMutationReceipt: Bool {
         PeekabooBridgeOperationResultSemantics.semanticPlan(for: self)
             .requiresPinnedWindowMutation

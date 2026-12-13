@@ -45,7 +45,6 @@ struct PermissionsTests {
 
     @Test
     func `Service initializes with unknown permissions`() {
-        // Initial state should be unknown since we haven't checked yet
         #expect(self.permissions.screenRecordingStatus == .notDetermined)
         #expect(self.permissions.accessibilityStatus == .notDetermined)
         #expect(PermissionCapability.allCases == [.screenRecording, .accessibility, .postEvent])
@@ -57,7 +56,6 @@ struct PermissionsTests {
         self.mockPermissionsService.accessibilityStatus = .authorized
         #expect(self.permissions.hasAllPermissions == true)
 
-        // Test various combinations
         self.mockPermissionsService.screenRecordingStatus = .denied
         #expect(self.permissions.hasAllPermissions == false)
 
@@ -113,7 +111,6 @@ struct PermissionsTests {
     @Test
     @MainActor
     func `Permission checking updates status`() async {
-        // This test verifies the check method runs without crashing.
         await self.permissions.check()
 
         // The app-level wrapper always refreshes required permissions directly.
@@ -165,16 +162,12 @@ struct PermissionsSystemTests {
     func `Request permissions opens system preferences`() async throws {
         let permissions = Permissions()
 
-        // This test is mainly to ensure the method doesn't crash
-        // We can't actually test if System Preferences opens in unit tests
         await permissions.requestScreenRecording()
         await permissions.requestAccessibility()
         await permissions.requestPostEvent()
 
-        // Give a moment for any async operations
-        try await Task.sleep(nanoseconds: 100_000_000) // 0.1 seconds
+        try await Task.sleep(for: .milliseconds(100))
 
-        // If we get here without crashing, the test passes
         #expect(Bool(true))
     }
 }

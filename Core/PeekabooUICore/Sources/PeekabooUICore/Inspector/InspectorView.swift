@@ -1,10 +1,3 @@
-//
-//  InspectorView.swift
-//  PeekabooUICore
-//
-//  Main Inspector UI component
-//
-
 import AppKit
 import AXorcist
 import Observation
@@ -15,7 +8,6 @@ import SwiftUI
 public struct InspectorConfiguration {
     public var showPermissionAlert: Bool = true
     public var enableOverlay: Bool = true
-    public var defaultDetailLevel: OverlayManager.DetailLevel = .moderate
 
     public init() {}
 }
@@ -23,7 +15,6 @@ public struct InspectorConfiguration {
 /// Main Inspector view for UI element inspection
 public struct InspectorView: View {
     @State private var overlayManager = OverlayManager()
-    @State private var showPermissionAlert = false
     @State private var permissions = InspectorPermissionState(
         check: { AXPermissionHelpers.hasAccessibilityPermissions() },
         prompt: { AXPermissionHelpers.askForAccessibilityIfNeeded() })
@@ -135,10 +126,8 @@ public struct InspectorView: View {
     }
 
     private func startPermissionMonitoring() {
-        // Initial check with prompt
         self.checkPermissions(prompt: self.configuration.showPermissionAlert)
 
-        // Start periodic checking without prompt
         self.permissionCheckTimer = Timer.scheduledTimer(withTimeInterval: 1.0, repeats: true) { _ in
             Task { @MainActor in
                 self.checkPermissions(prompt: false)
@@ -152,7 +141,6 @@ public struct InspectorView: View {
     }
 
     private func openOverlayWindow() {
-        // This would be implemented by the host application
-        // as it needs to manage actual window creation
+        // The host application owns window creation.
     }
 }
