@@ -20,6 +20,7 @@ let package = Package(
             targets: ["Peekaboo"]),
     ],
     dependencies: [
+        .package(path: "../../Core/PeekabooAutomationKit"),
         .package(path: "../../Core/PeekabooCore"),
         .package(path: "../../Core/PeekabooUICore"),
         .package(path: "../../Tachikoma"),
@@ -45,7 +46,10 @@ let package = Package(
             swiftSettings: approachableConcurrencySettings),
         .testTarget(
             name: "PeekabooTests",
-            dependencies: ["Peekaboo"],
+            dependencies: [
+                "Peekaboo",
+                .product(name: "DesktopLaneTestSupport", package: "PeekabooAutomationKit"),
+            ],
             path: "PeekabooTests",
             exclude: ["README.md"],
             swiftSettings: approachableConcurrencySettings),

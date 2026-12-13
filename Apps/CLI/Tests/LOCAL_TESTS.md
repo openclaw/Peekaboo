@@ -39,6 +39,10 @@ PEEKABOO_INCLUDE_AUTOMATION_TESTS=true RUN_LOCAL_TESTS=true \
   swift test --package-path Apps/CLI --filter SeeCommandPlaygroundTests
 ```
 
+Test bundles set `PEEKABOO_DESKTOP_LANE_ROOT_FOR_TESTS` to a private temporary directory before tests start.
+Child commands inherit the same directory. Only debug builds honor this absolute path, so use the debug CLI for
+desktop tests. The mutation journal and ambient-state gates are unchanged.
+
 If LaunchServices cannot resolve `Playground` by name, also set `PEEKABOO_PLAYGROUND_APP` to an absolute, team-signed `Playground.app` path. The test launches its own instance and cleans up only the returned PID/process generation.
 
 `RUN_AUTOMATION_READ=true` and `RUN_AUTOMATION_ACTIONS=true` select the reusable automation suites used by `test:automation:read` and `test:automation:actions`. `RUN_LOCAL_TESTS=true` enables tests that require locally built companion fixtures or an interactive Aqua session. Do not introduce one-off per-test environment flags; route new tests through these shared selectors.

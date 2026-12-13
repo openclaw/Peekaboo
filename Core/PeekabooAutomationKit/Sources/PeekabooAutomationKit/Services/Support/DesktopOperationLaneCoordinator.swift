@@ -78,18 +78,27 @@ public actor DesktopOperationLaneCoordinator {
 
     static let maximumLockWait: Duration = .seconds(15)
 
-    private nonisolated let coordinationRootURL: URL
+    nonisolated let coordinationRootURL: URL
     private nonisolated let coordinationDomain: String
     private nonisolated let lockWait: Duration
     private nonisolated let now: @Sendable () -> ContinuousClock.Instant
+    private let pruner: DesktopLanePruner?
     private let retrySleep: @Sendable () async throws -> Void
 
     public init() {
-        self.init(coordinationRootURL: DesktopCoordinationRuntimeRoot.defaultURL)
+        #if DEBUG
+        // Test children share a temporary lane root. Release hosts must always coordinate in the physical home.
+        let root = DesktopCoordinationRuntimeRoot.laneURL(testRoot: ProcessInfo.processInfo
+            .environment["PEEKABOO_DESKTOP_LANE_ROOT_FOR_TESTS"])
+        #else
+        let root = DesktopCoordinationRuntimeRoot.defaultURL
+        #endif
+        self.init(coordinationRootURL: root, prune: true)
     }
 
     init(
         coordinationRootURL: URL,
+        prune: Bool = false,
         lockWait: Duration = DesktopOperationLaneCoordinator.maximumLockWait,
         now: @escaping @Sendable () -> ContinuousClock.Instant = { ContinuousClock.now },
         retrySleep: @escaping @Sendable () async throws -> Void = {
@@ -98,6 +107,7 @@ public actor DesktopOperationLaneCoordinator {
     {
         self.coordinationRootURL = coordinationRootURL.standardizedFileURL
         self.coordinationDomain = coordinationRootURL.standardizedFileURL.path
+        self.pruner = prune ? DesktopLanePruner() : nil
         self.lockWait = lockWait
         self.now = now
         self.retrySleep = retrySleep
@@ -131,10 +141,10 @@ public actor DesktopOperationLaneCoordinator {
         do {
             try self.checkLockDeadline(deadline, path: deadlinePath)
             let result = try await operation()
-            await self.release(heldClaims)
+            await self.finish(heldClaims)
             return result
         } catch {
-            await self.release(heldClaims)
+            await self.finish(heldClaims)
             throw error
         }
     }
@@ -241,6 +251,11 @@ public actor DesktopOperationLaneCoordinator {
         }
     }
 
+    private func finish(_ heldClaims: [HeldClaim]) {
+        self.release(heldClaims)
+        self.pruner?.pruneIfDue(at: self.coordinationRootURL)
+    }
+
     private func release(_ heldClaims: [HeldClaim]) {
         for claim in heldClaims.reversed() {
             self.releaseDescriptor(claim.descriptor)
@@ -331,6 +346,13 @@ public actor DesktopOperationLaneCoordinator {
 }
 
 enum DesktopCoordinationRuntimeRoot {
+    #if DEBUG
+    static func laneURL(testRoot: String?) -> URL {
+        guard let testRoot, testRoot.hasPrefix("/") else { return self.defaultURL }
+        return URL(fileURLWithPath: testRoot, isDirectory: true)
+    }
+    #endif
+
     static var defaultURL: URL {
         // Keep the legacy default journal location so already-running pre-lane hosts and new
         // processes share watermark/pending records. Unlike the legacy resolver, this physical

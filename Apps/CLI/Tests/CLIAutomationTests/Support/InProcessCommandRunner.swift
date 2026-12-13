@@ -395,6 +395,8 @@ enum ExternalCommandRunner {
         process.executableURL = URL(fileURLWithPath: executablePath)
         process.arguments = arguments
         process.environment = environment
+        process.environment?["PEEKABOO_DESKTOP_LANE_ROOT_FOR_TESTS"] =
+            ProcessInfo.processInfo.environment["PEEKABOO_DESKTOP_LANE_ROOT_FOR_TESTS"]
 
         let stdoutPipe = Pipe()
         let stderrPipe = Pipe()
