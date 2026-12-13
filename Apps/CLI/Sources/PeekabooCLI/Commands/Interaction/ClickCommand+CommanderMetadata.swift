@@ -4,7 +4,7 @@ import PeekabooCore
 @MainActor
 extension ClickCommand: ParsableCommand {
     nonisolated(unsafe) static var commandDescription: CommandDescription {
-        let definition = UIAutomationToolDefinitions.click.commandConfiguration
+        let definition = UIAutomationToolDefinitions.click
         return CommandDescription(
             commandName: definition.commandName,
             abstract: definition.abstract,

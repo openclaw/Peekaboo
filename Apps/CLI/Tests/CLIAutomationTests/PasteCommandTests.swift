@@ -34,9 +34,6 @@ struct PasteCommandTests {
     @Test
     @MainActor
     func `Malformed payload flags fail validation instead of pasting the clipboard`() async throws {
-        // Regression: `paste --uti public.rtf` (payload modifier, no payload) previously
-        // reached makeWriteRequest() and failed; the bare-paste branch must not swallow
-        // it into an unintended Cmd+V of whatever is on the clipboard.
         let automation = StubAutomationService()
         let clipboard = StubClipboardService()
         clipboard.current = ClipboardReadResult(
@@ -978,6 +975,15 @@ extension PasteCommandTests {
     @MainActor
     func `Cancellation after paste waits for consumption before restoring`() async throws {
         let context = self.makeTransactionGateContext()
+        var dispatchedAt: ContinuousClock.Instant?
+        var restoringAt: ContinuousClock.Instant?
+        context.clipboard.beforeMutation = {
+            guard context.clipboard.setCallCount > 0 else { return }
+            restoringAt = .now
+            #expect(context.clipboard.current?.utiIdentifier == "public.data")
+            #expect(context.clipboard.restoreCallCount == 0)
+        }
+        defer { context.clipboard.beforeMutation = nil }
         let command = Task { @MainActor in
             try await InProcessCommandRunner.run(
                 [
@@ -992,24 +998,19 @@ extension PasteCommandTests {
                 services: context.services
             )
         }
-
-        for _ in 0..<100 where context.automation.targetedHotkeyCalls.isEmpty {
-            try await Task.sleep(for: .milliseconds(5))
+        context.automation.afterPinnedHotkey = {
+            dispatchedAt = .now
+            Task { @MainActor in command.cancel() }
         }
-        #expect(context.automation.targetedHotkeyCalls.map(\.keys) == ["cmd,v"])
-        let clock = ContinuousClock()
-        let canceledAt = clock.now
-        command.cancel()
-
-        try await Task.sleep(for: .milliseconds(75))
-        #expect(context.clipboard.current?.utiIdentifier == "public.data")
-        #expect(context.clipboard.restoreCallCount == 0)
+        defer { context.automation.afterPinnedHotkey = nil }
 
         let result = try await command.value
+        #expect(context.automation.targetedHotkeyCalls.map(\.keys) == ["cmd,v"])
         #expect(result.exitStatus != 0)
         #expect(result.stdout.contains("Paste outcome is indeterminate"))
         #expect(result.stdout.contains("may have pasted; do not retry"))
-        #expect(clock.now - canceledAt >= defaultRestoreDelay)
+        let delay = try #require(restoringAt) - #require(dispatchedAt)
+        #expect(delay >= defaultRestoreDelay)
         #expect(context.clipboard.current?.textPreview == "prior")
         #expect(context.clipboard.restoreCallCount == 1)
     }
@@ -1136,7 +1137,10 @@ extension PasteCommandTests {
     @MainActor
     func `Throwing current clipboard dispatch keeps the gate through consumption`() async throws {
         let context = self.makeTransactionGateContext()
-        context.automation.targetedHotkeyError = ExpectedPasteDispatchError.afterPosting
+        let contenderFD = try self.openPasteTransactionLock()
+        defer { close(contenderFD) }
+        let dispatchCaughtAt = AutomationTestLockedValue<ContinuousClock.Instant?>(nil)
+        context.automation.targetedHotkeyError = ObservedPasteDispatchError(describedAt: dispatchCaughtAt)
         let command = Task { @MainActor in
             try await InProcessCommandRunner.run(
                 [
@@ -1149,17 +1153,13 @@ extension PasteCommandTests {
                 services: context.services
             )
         }
-
-        for _ in 0..<100 where context.automation.targetedHotkeyCalls.isEmpty {
+        for _ in 0..<100 where dispatchCaughtAt.value == nil {
             try await Task.sleep(for: .milliseconds(5))
         }
-        let clock = ContinuousClock()
-        let dispatchedAt = clock.now
-        let contenderFD = try self.openPasteTransactionLock()
-        defer { close(contenderFD) }
         #expect(flock(contenderFD, LOCK_EX | LOCK_NB) != 0)
-
         let result = try await command.value
+        let completedAt = ContinuousClock.now
+        let dispatch = try #require(dispatchCaughtAt.value)
         #expect(result.exitStatus != 0)
         #expect(result.stdout.contains("Paste outcome is indeterminate"))
         #expect(result.stdout.contains("may have pasted; do not retry"))
@@ -1177,7 +1177,7 @@ extension PasteCommandTests {
         #expect(payload.error?.retry_safe == false)
         #expect(payload.target_receipt?.processIdentifier == 2468)
         #expect(payload.target_receipt?.processStartIdentity == 71)
-        #expect(clock.now - dispatchedAt >= defaultRestoreDelay)
+        #expect(completedAt - dispatch >= defaultRestoreDelay)
         #expect(context.clipboard.current?.textPreview == "prior")
         #expect(context.clipboard.restoreCallCount == 0)
         #expect(flock(contenderFD, LOCK_EX | LOCK_NB) == 0)

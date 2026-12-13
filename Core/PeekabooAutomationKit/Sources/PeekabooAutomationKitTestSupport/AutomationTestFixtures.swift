@@ -6,6 +6,25 @@ import PeekabooFoundationTestSupport
 
 /// Canonical deterministic builders for automation tests.
 public enum AutomationTestFixtures {
+    private enum WindowLookupError: Error {
+        case unavailableWindowList, noUnusedWindowID
+    }
+
+    public static func absentWindowID() throws -> CGWindowID {
+        let list = CGWindowListCopyWindowInfo(.optionAll, kCGNullWindowID)
+        if list == nil, CGSessionCopyCurrentDictionary() == nil {
+            return CGWindowID.max
+        }
+        guard let windows = list as? [[String: Any]] else {
+            throw WindowLookupError.unavailableWindowList
+        }
+        let liveIDs = Set(windows.compactMap { $0[kCGWindowNumber as String] as? CGWindowID })
+        guard let candidate = (1...CGWindowID.max).reversed().first(where: { !liveIDs.contains($0) }) else {
+            throw WindowLookupError.noUnusedWindowID
+        }
+        return candidate
+    }
+
     public static func uiActionReceipt(
         outcome: DesktopActionOutcome = .dispatchedUnverified(
             delivery: DesktopActionOutcome.Delivery(

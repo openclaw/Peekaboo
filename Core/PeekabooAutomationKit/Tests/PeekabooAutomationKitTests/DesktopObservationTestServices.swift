@@ -170,7 +170,7 @@ EngineAwareScreenCaptureServiceProtocol {
 }
 
 @MainActor
-final class RecordingUIAutomationService: UIAutomationServiceProtocol {
+final class RecordingUIAutomationService: ObservationOnlyAutomation {
     private let delay: TimeInterval
     private let ignoresCancellation: Bool
     private let elements: DetectedElements
@@ -237,45 +237,6 @@ final class RecordingUIAutomationService: UIAutomationServiceProtocol {
                 detectionTime: 0,
                 elementCount: self.elements.all.count,
                 method: "fake"))
-    }
-
-    func click(target _: ClickTarget, clickType _: ClickType, snapshotId _: String?) async throws {}
-    func type(
-        text _: String,
-        target _: String?,
-        clearExisting _: Bool,
-        typingDelay _: Int,
-        snapshotId _: String?) async throws {}
-    func typeActions(_: [TypeAction], cadence _: TypingCadence, snapshotId _: String?) async throws -> TypeResult {
-        TypeResult(totalCharacters: 0, keyPresses: 0)
-    }
-
-    func scroll(_: ScrollRequest) async throws {}
-    func hotkey(keys _: String, holdDuration _: Int) async throws {}
-    func swipe(
-        from _: CGPoint,
-        to _: CGPoint,
-        duration _: Int,
-        steps _: Int,
-        profile _: MouseMovementProfile) async throws {}
-    func hasAccessibilityPermission() async -> Bool {
-        true
-    }
-
-    func waitForElement(target _: ClickTarget, timeout _: TimeInterval, snapshotId _: String?) async throws
-        -> WaitForElementResult
-    {
-        WaitForElementResult(found: false, element: nil, waitTime: 0)
-    }
-
-    func drag(_: DragOperationRequest) async throws {}
-    func moveMouse(to _: CGPoint, duration _: Int, steps _: Int, profile _: MouseMovementProfile) async throws {}
-    func getFocusedElement() -> UIFocusInfo? {
-        nil
-    }
-
-    func findElement(matching _: UIElementSearchCriteria, in _: String?) async throws -> DetectedElement {
-        DetectedElement(id: "B1", type: .button, bounds: .zero)
     }
 }
 
@@ -349,5 +310,49 @@ final class RecordingOCRRecognizer: OCRRecognizing, @unchecked Sendable {
             self.recordedTargetedRegions = regions
         }
         return self.result
+    }
+}
+
+@MainActor
+protocol ObservationOnlyAutomation: UIAutomationServiceProtocol {}
+
+extension ObservationOnlyAutomation {
+    func click(target _: ClickTarget, clickType _: ClickType, snapshotId _: String?) async throws {}
+    func type(
+        text _: String,
+        target _: String?,
+        clearExisting _: Bool,
+        typingDelay _: Int,
+        snapshotId _: String?) async throws {}
+    func typeActions(_: [TypeAction], cadence _: TypingCadence, snapshotId _: String?) async throws -> TypeResult {
+        TypeResult(totalCharacters: 0, keyPresses: 0)
+    }
+
+    func scroll(_: ScrollRequest) async throws {}
+    func hotkey(keys _: String, holdDuration _: Int) async throws {}
+    func swipe(
+        from _: CGPoint,
+        to _: CGPoint,
+        duration _: Int,
+        steps _: Int,
+        profile _: MouseMovementProfile) async throws {}
+    func hasAccessibilityPermission() async -> Bool {
+        true
+    }
+
+    func waitForElement(target _: ClickTarget, timeout _: TimeInterval, snapshotId _: String?) async throws
+        -> WaitForElementResult
+    {
+        WaitForElementResult(found: false, element: nil, waitTime: 0)
+    }
+
+    func drag(_: DragOperationRequest) async throws {}
+    func moveMouse(to _: CGPoint, duration _: Int, steps _: Int, profile _: MouseMovementProfile) async throws {}
+    func getFocusedElement() -> UIFocusInfo? {
+        nil
+    }
+
+    func findElement(matching _: UIElementSearchCriteria, in _: String?) async throws -> DetectedElement {
+        DetectedElement(id: "B1", type: .button, bounds: .zero)
     }
 }

@@ -1318,19 +1318,22 @@ extension PeekabooAgentServiceTests {
             }
     }
 
-    @Test
+    @Test(arguments: [
+        (#""agent": { "defaultModel": "local-proxy/mini" }"#, "OPENAI_API_KEY", "test-openai-key"),
+        (
+            #""aiProviders": { "providers": "local-proxy/mini,anthropic/claude-opus-4-8" }"#,
+            "ANTHROPIC_API_KEY",
+            "test-anthropic-key"),
+    ])
     @MainActor
-    func `Configured custom default wins over built-in credentials`() throws {
+    func `Configured custom model wins over built-in credentials`(
+        selection: String, credential: String, value: String) throws
+    {
         try self.withIsolatedAgentEnvironment(
-            [
-                "OPENAI_API_KEY": "test-openai-key",
-                "PEEKABOO_CUSTOM_PROVIDER_KEY": "resolved-secret",
-            ],
+            [credential: value, "PEEKABOO_CUSTOM_PROVIDER_KEY": "resolved-secret"],
             configurationJSON: """
             {
-              "agent": {
-                "defaultModel": "local-proxy/mini"
-              },
+              \(selection),
               "customProviders": {
                 "local-proxy": {
                   "name": "Local Proxy",
@@ -1603,46 +1606,6 @@ extension PeekabooAgentServiceTests {
                     "mini": {
                       "name": "gpt-5.5-mini",
                       "supportsVision": true
-                    }
-                  }
-                }
-              }
-            }
-            """) {
-                let services = self.makeServices()
-                let agentService = try #require(services.agent as? PeekabooAgentService)
-
-                #expect(agentService.defaultModel == "Custom/local-proxy/mini")
-            }
-    }
-
-    @Test
-    @MainActor
-    func `Explicit custom provider list preserves custom order before built-in`() throws {
-        try self.withIsolatedAgentEnvironment(
-            [
-                "ANTHROPIC_API_KEY": "test-anthropic-key",
-                "PEEKABOO_CUSTOM_PROVIDER_KEY": "resolved-secret",
-            ],
-            configurationJSON: """
-            {
-              "aiProviders": {
-                "providers": "local-proxy/mini,anthropic/claude-opus-4-8"
-              },
-              "customProviders": {
-                "local-proxy": {
-                  "name": "Local Proxy",
-                  "type": "openai",
-                  "enabled": true,
-                  "options": {
-                    "baseURL": "http://localhost:8317/v1",
-                    "apiKey": "${PEEKABOO_CUSTOM_PROVIDER_KEY}"
-                  },
-                  "models": {
-                    "mini": {
-                      "name": "gpt-5.5-mini",
-                      "supportsVision": true,
-                      "supportsTools": true
                     }
                   }
                 }
@@ -2503,9 +2466,12 @@ extension PeekabooAgentServiceTests {
 }
 
 extension PeekabooAgentServiceTests {
-    @Test
+    @Test(arguments: [
+        #""agent": { "defaultModel": "openai/gpt-5.5" }"#,
+        #""aiProviders": { "providers": "openai/gpt-5.5" }"#,
+    ])
     @MainActor
-    func `Generated default with unknown shadowing custom model does not use hosted fallback`() throws {
+    func `Unknown model on shadowing custom provider does not use hosted fallback`(selection: String) throws {
         try self.withIsolatedAgentEnvironment(
             [
                 "OPENAI_API_KEY": "hosted-openai-key",
@@ -2513,47 +2479,7 @@ extension PeekabooAgentServiceTests {
             ],
             configurationJSON: """
             {
-              "agent": {
-                "defaultModel": "openai/gpt-5.5"
-              },
-              "customProviders": {
-                "openai": {
-                  "name": "Custom OpenAI Proxy",
-                  "type": "openai",
-                  "enabled": true,
-                  "options": {
-                    "baseURL": "http://localhost:8317/v1",
-                    "apiKey": "${PEEKABOO_CUSTOM_PROVIDER_KEY}"
-                  },
-                  "models": {
-                    "mini": {
-                      "name": "Proxy Mini",
-                      "supportsTools": true
-                    }
-                  }
-                }
-              }
-            }
-            """) {
-                let services = self.makeServices()
-
-                #expect(services.agent == nil)
-            }
-    }
-
-    @Test
-    @MainActor
-    func `Unknown model on shadowing custom provider does not use hosted fallback`() throws {
-        try self.withIsolatedAgentEnvironment(
-            [
-                "OPENAI_API_KEY": "hosted-openai-key",
-                "PEEKABOO_CUSTOM_PROVIDER_KEY": "custom-secret",
-            ],
-            configurationJSON: """
-            {
-              "aiProviders": {
-                "providers": "openai/gpt-5.5"
-              },
+              \(selection),
               "customProviders": {
                 "openai": {
                   "name": "Custom OpenAI Proxy",

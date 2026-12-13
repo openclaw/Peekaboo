@@ -29,7 +29,8 @@ with tempfile.TemporaryDirectory(prefix="peekaboo-standalone-install.") as direc
     installed.mkdir()
     tools = fixture / "tools"
     tools.mkdir()
-    shutil.copy2(ROOT / "scripts/build-cli-standalone.sh", scripts / "build-cli-standalone.sh")
+    for name in ("build-cli-standalone.sh", "build-output.sh"):
+        shutil.copy2(ROOT / "scripts" / name, scripts / name)
     shutil.copy2(ROOT / "scripts/strip-toolchain-rpaths.sh", scripts / "strip-toolchain-rpaths.sh")
     # Compilation is controlled here; no Swift workspace or installed host app is changed.
     (scripts / "setup-swift-workspace.py").write_text("# Fixture build already completed.\n")
@@ -110,8 +111,6 @@ os.execv({"cp": "/bin/cp", "install": "/usr/bin/install"}[args[0]], args)
     assert [path.name for path in installed.iterdir()] == ["peekaboo"]
     print("PASS collection failure refuses partial installation; native dependency-free CLI still installs")
 
-    # Exercise the actual collector and verifier rather than substituting their
-    # behavior. Only workspace compilation and sudo's destination stay controlled.
     for name in ("copy-swift-runtime-libraries.sh", "verify-swift-runtime-libraries.sh",
                  "swift-runtime-exports.py"):
         shutil.copy2(ROOT / "scripts" / name, scripts / name)

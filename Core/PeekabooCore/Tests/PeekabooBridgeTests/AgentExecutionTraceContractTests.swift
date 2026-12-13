@@ -1167,20 +1167,6 @@ struct AgentExecutionTraceContractTests {
         throw CocoaError(.coderReadCorrupt)
     }
 
-    private static func readProcessIdentifier(from file: URL) async throws -> pid_t {
-        for _ in 0..<100 {
-            if let value = try? String(contentsOf: file, encoding: .utf8)
-                .trimmingCharacters(in: .whitespacesAndNewlines),
-                let pid = pid_t(value),
-                pid > 0
-            {
-                return pid
-            }
-            try await Task.sleep(for: .milliseconds(10))
-        }
-        throw CocoaError(.fileReadUnknown)
-    }
-
     private static func waitUntilMissing(_ pid: pid_t) async throws {
         for _ in 0..<100 {
             if Darwin.kill(pid, 0) < 0, errno == ESRCH {

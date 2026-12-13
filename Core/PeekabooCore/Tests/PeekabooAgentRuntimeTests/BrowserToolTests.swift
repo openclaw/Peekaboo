@@ -659,6 +659,26 @@ struct BrowserToolTests {
     }
 
     @Test
+    func `Browser raw snapshot rejects selector and retains explicit page routing`() throws {
+        #expect(BrowserMCPPageRoutingContract.capabilityContract(
+            for: "take_snapshot", arguments: ["selector": "button"]) == nil)
+        #expect(throws: (any Error).self) {
+            try BrowserMCPCallMapper.mapRawCall(arguments: ToolArguments(raw: [
+                "mcp_tool": "take_snapshot",
+                "page_id": 12,
+                "mcp_args_json": #"{"selector":"button","verbose":true}"#,
+            ]))
+        }
+        let snapshot = try BrowserMCPCallMapper.mapRawCall(arguments: ToolArguments(raw: [
+            "mcp_tool": "take_snapshot",
+            "page_id": 12,
+            "mcp_args_json": #"{"pageId":99,"verbose":true}"#,
+        ]))
+        #expect(snapshot.arguments["pageId"] as? Int == 12)
+        #expect(snapshot.arguments["verbose"] as? Bool == true)
+    }
+
+    @Test
     func `Browser raw call rejects fractional wrapper page ID`() async throws {
         let client = MockBrowserMCPClient(status: BrowserMCPStatus(
             isConnected: true,
@@ -741,7 +761,8 @@ struct BrowserToolTests {
 
     @Test
     func `Audited browser routing contract partitions pinned tool catalog`() {
-        #expect(BrowserMCPPageRoutingContract.dependencyVersion == "1.15.0")
+        #expect(BrowserMCPPageRoutingContract.dependencyVersion == "1.16.0")
+        #expect(BrowserMCPUserActivationPolicy.registeredToolNames.count == 31)
         #expect(BrowserMCPPageRoutingContract.capabilityContract(for: "get_css_styles") == nil)
         #expect(!BrowserMCPUserActivationPolicy.registeredToolNames.contains("get_css_styles"))
         #expect(BrowserMCPPageRoutingContract.pageScopedToolNames.count == 41)

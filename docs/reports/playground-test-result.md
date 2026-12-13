@@ -1,8 +1,7 @@
 ---
-summary: 'Review Peekaboo CLI Comprehensive Testing Report guidance'
+summary: 'Historical results from testing the Peekaboo CLI against Playground'
 read_when:
-  - 'planning work related to peekaboo cli comprehensive testing report'
-  - 'debugging or extending features described here'
+  - 'Comparing a CLI regression with the recorded Playground results'
 ---
 
 # Peekaboo CLI Comprehensive Testing Report
@@ -10,17 +9,7 @@ read_when:
 > **Historical record:** Commands and outputs are preserved as observed when this report was written. See the
 > [Peekaboo 4 migration guide](../v4-migration.md) for current CLI syntax.
 
-This document tracks comprehensive testing of all Peekaboo CLI commands using the Playground app as a test target.
-
-## Testing Methodology
-
-1. For each command:
-   - Read `--help` documentation
-   - Review source code implementation
-   - Test all parameter combinations
-   - Monitor logs for execution verification
-   - Document bugs and unexpected behaviors
-   - Apply fixes and retest
+The tests exercised 21 Peekaboo CLI commands against the Playground app.
 
 ## Test Environment
 
@@ -571,7 +560,7 @@ Uses OpenAI Chat Completions API to break down and execute complex automation ta
 3. **Error Messages**: Clear and helpful error reporting
 4. **Logging**: Excellent debugging support
 5. **Performance**: Most commands execute very quickly
-6. **Poltergeist**: Automatic rebuilding works seamlessly
+6. **Poltergeist**: Automatic rebuilds worked during testing
 7. **Smart Wrapper**: `peekaboo-wait.sh` handles build staleness gracefully
 
 ## Recommendations
@@ -608,7 +597,7 @@ The Playground app is an excellent test harness with:
 
 ## Conclusion
 
-All 21 Peekaboo CLI commands have been tested and are working correctly. The testing process identified and fixed 4 critical bugs, resulting in a more robust and performant CLI tool. The combination of Poltergeist for automatic rebuilding and the smart wrapper script creates an excellent developer experience.
+All 21 commands passed after four critical bug fixes. The tests used Poltergeist for automatic rebuilds and a wrapper script to run the CLI.
 
 ### Model-Specific Testing Notes
 

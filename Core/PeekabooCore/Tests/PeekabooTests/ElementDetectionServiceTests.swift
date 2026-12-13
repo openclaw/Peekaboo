@@ -44,17 +44,6 @@ struct ElementDetectionServiceTests {
         let snapshotManager = MockSnapshotManager()
         _ = ElementDetectionService(snapshotManager: snapshotManager)
 
-        // This test verifies that window detection doesn't require the app to be active
-        // Previously, the service would throw an error if !targetApp.isActive
-        // Now it should work for background apps as well
-
-        // Note: In a real test environment, we'd need to:
-        // 1. Launch a test app
-        // 2. Switch focus to another app
-        // 3. Try to detect windows from the background app
-        // 4. Verify it doesn't throw "is running but not active" error
-
-        // For now, we're documenting the expected behavior
         #expect(Bool(true)) // Placeholder for actual test implementation
     }
 
@@ -85,7 +74,6 @@ struct ElementDetectionServiceTests {
     func `Find element by ID`() async throws {
         let snapshotManager = MockSnapshotManager()
 
-        // Create mock detection result
         let mockElements = [
             DetectedElement(
                 id: "button-1",
@@ -124,16 +112,13 @@ struct ElementDetectionServiceTests {
 
         _ = ElementDetectionService(snapshotManager: snapshotManager)
 
-        // Test getting detection result
         let result = try await snapshotManager.getDetectionResult(snapshotId: "test-snapshot")
         #expect(result != nil)
 
-        // Test finding elements in the stored result
         if let detectionResult = result {
             let allElements = detectionResult.elements.all
             #expect(allElements.count == 2)
 
-            // Find button by ID
             if let button = allElements.first(where: { $0.id == "button-1" }) {
                 #expect(button.type == .button)
                 #expect(button.label == "Save")
@@ -185,7 +170,6 @@ struct ElementDetectionServiceTests {
 
     @Test
     func `Actionable element detection`() {
-        // Create elements with various actionable states
         let elements = [
             DetectedElement(
                 id: "actionable-1",
@@ -227,7 +211,6 @@ struct ElementDetectionServiceTests {
 
         let result = createDetectionResult(elements: detectedElements, total: elements.count)
 
-        // Verify actionable elements are correctly identified
         let actionableTypes: Set<ElementType> = [.button, .link, .checkbox]
         let actionableElements = result.elements.all.filter { actionableTypes.contains($0.type) }
 
@@ -281,7 +264,7 @@ struct ElementDetectionTimeoutRunnerTests {
     func `Detection timeout wins over cooperative cancellation`() async {
         do {
             _ = try await ElementDetectionTimeoutRunner.run(seconds: 0.02) {
-                try await Task.sleep(nanoseconds: 500_000_000)
+                try await Task.sleep(for: .milliseconds(500))
                 return [DetectedElement]()
             }
             Issue.record("Expected detection timeout")
@@ -335,12 +318,12 @@ struct ElementDetectionTimeoutRunnerTests {
         let startedAt = Date()
         let task = Task {
             try await ElementDetectionTimeoutRunner.run(seconds: 5.0) {
-                try await Task.sleep(nanoseconds: 5_000_000_000)
+                try await Task.sleep(for: .seconds(5))
                 return [DetectedElement]()
             }
         }
 
-        try await Task.sleep(nanoseconds: 10_000_000)
+        try await Task.sleep(for: .milliseconds(10))
         task.cancel()
 
         do {
@@ -842,7 +825,6 @@ private final class MockSnapshotManager: SnapshotManagerProtocol {
     }
 
     func storeScreenshot(_ request: SnapshotScreenshotRequest) async throws {
-        // No-op for tests
         _ = request
     }
 

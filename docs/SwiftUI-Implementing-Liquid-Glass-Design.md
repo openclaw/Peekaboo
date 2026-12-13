@@ -1,22 +1,19 @@
 ---
-summary: 'Review Implementing Liquid Glass Design in SwiftUI guidance'
+summary: 'Liquid Glass effects and shape transitions in SwiftUI'
 read_when:
-  - 'planning work related to implementing liquid glass design in swiftui'
-  - 'debugging or extending features described here'
+  - 'Combining glass effects across SwiftUI controls'
 ---
 
 # Implementing Liquid Glass Design in SwiftUI
 
 ## Overview
 
-Liquid Glass is a dynamic material introduced in iOS that combines the optical properties of glass with a sense of fluidity. It blurs content behind it, reflects color and light from surrounding content, and reacts to touch and pointer interactions in real time. This guide covers how to implement and customize Liquid Glass effects in SwiftUI applications.
-
-Key features of Liquid Glass:
+Apple introduced Liquid Glass in iOS. In SwiftUI, the material:
 - Blurs content behind the material
 - Reflects color and light from surrounding content
-- Reacts to touch and pointer interactions
+- Reacts to touch and pointer interactions in real time
 - Can morph between shapes during transitions
-- Available for standard and custom components
+- Works with standard and custom components
 
 ## Basic Implementation
 

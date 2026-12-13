@@ -1,5 +1,5 @@
 #!/bin/bash
-set -e # Exit immediately if a command exits with a non-zero status.
+set -e
 set -o pipefail
 
 PROJECT_ROOT=$(cd "$(dirname "$0")/.." && pwd)
@@ -14,19 +14,8 @@ CODESIGN_TIMESTAMP="${CODESIGN_TIMESTAMP:-auto}"
 CODESIGN_TIMESTAMP_URL="${CODESIGN_TIMESTAMP_URL:-http://timestamp.apple.com/ts01}"
 CODESIGN_KEYCHAIN="${MAC_RELEASE_CODESIGN_KEYCHAIN:-${CODESIGN_KEYCHAIN:-}}"
 
-if command -v xcbeautify >/dev/null 2>&1; then
-    USE_XCBEAUTIFY=1
-else
-    USE_XCBEAUTIFY=0
-fi
-
-pipe_build_output() {
-    if [[ "$USE_XCBEAUTIFY" -eq 1 ]]; then
-        xcbeautify "$@"
-    else
-        cat
-    fi
-}
+# shellcheck source=scripts/build-output.sh
+source "$PROJECT_ROOT/scripts/build-output.sh"
 
 select_identity() {
     local preferred available first
@@ -84,79 +73,23 @@ resolve_keychain_args() {
     fi
 }
 
-set_plist_value() {
-    local plist="$1"
-    local key="$2"
-    local value="$3"
-    /usr/libexec/PlistBuddy -c "Delete :$key" "$plist" >/dev/null 2>&1 || true
-    /usr/libexec/PlistBuddy -c "Add :$key string" "$plist" >/dev/null 2>&1
-    /usr/libexec/PlistBuddy -c "Set :$key '$value'" "$plist"
-}
+# shellcheck source=scripts/cli-info-plist.sh
+source "$PROJECT_ROOT/scripts/cli-info-plist.sh"
 
-generate_info_plist() {
-    local template="$SWIFT_PROJECT_PATH/Sources/Resources/Info.plist"
-    local output="$SWIFT_PROJECT_PATH/.generated/PeekabooCLI-Info.plist"
-    mkdir -p "$SWIFT_PROJECT_PATH/.generated"
-    cp "$template" "$output"
-
-    local display="Peekaboo $VERSION"
-    set_plist_value "$output" "CFBundleShortVersionString" "$VERSION"
-    set_plist_value "$output" "CFBundleVersion" "$VERSION"
-    set_plist_value "$output" "PeekabooVersionDisplayString" "$display"
-    set_plist_value "$output" "PeekabooGitCommit" "$GIT_COMMIT_SHORT$GIT_DIRTY"
-    set_plist_value "$output" "PeekabooSourceCommit" "$SOURCE_COMMIT"
-    set_plist_value "$output" "PeekabooGitCommitDate" "$GIT_COMMIT_DATE"
-    set_plist_value "$output" "PeekabooGitBranch" "$GIT_BRANCH"
-    set_plist_value "$output" "PeekabooBuildDate" "$BUILD_DATE"
-
-    export PEEKABOO_CLI_INFO_PLIST_PATH="$output"
-}
-
-# Swift compiler flags for size optimization.
-# SwiftPM controls WMO; Swift 6.3.2 can hang or crash release builds here.
-# Override SWIFT_OPTIMIZATION_FLAGS when explicitly testing a different compiler.
-SWIFT_OPTIMIZATION_FLAGS="${SWIFT_OPTIMIZATION_FLAGS:--Xswiftc -Osize -Xlinker -dead_strip}"
-SWIFT_RESOLUTION_ARGS=()
-case "${PEEKABOO_USE_RESOLVED_VERSIONS:-0}" in
-    1|true|yes|on)
-        SWIFT_RESOLUTION_ARGS=(--only-use-versions-from-resolved-file)
-        ;;
-    0|false|no|off|'') ;;
-    *)
-        echo "ERROR: Invalid PEEKABOO_USE_RESOLVED_VERSIONS value: ${PEEKABOO_USE_RESOLVED_VERSIONS}" >&2
-        exit 1
-        ;;
-esac
+# shellcheck source=scripts/swift-release-build.sh
+source "$PROJECT_ROOT/scripts/swift-release-build.sh"
 
 echo "🧹 Cleaning previous build artifacts..."
 python3 "$PROJECT_ROOT/scripts/setup-swift-workspace.py" setup
 (cd "$SWIFT_PROJECT_PATH" && swift package reset) || echo "'swift package reset' encountered an issue, attempting rm -rf..."
 rm -rf "$SWIFT_PROJECT_PATH/.build"
 rm -f "$FINAL_BINARY_PATH.tmp"
-for existing_library in "$PROJECT_ROOT"/libswiftCompatibility*.dylib; do
-    [ -e "$existing_library" ] || continue
-    rm -f -- "$existing_library"
-done
-
-echo "📦 Reading version from version.json..."
-VERSION=$(node -p "require('$PROJECT_ROOT/version.json').version")
-echo "Version: $VERSION"
-
-# Get git information. Keep the historical short value for human display while
-# certification consumes the separate immutable full source commit.
-SOURCE_COMMIT=$(peekaboo_require_source_commit "$PROJECT_ROOT")
-GIT_COMMIT_SHORT=$(peekaboo_short_source_commit "$SOURCE_COMMIT")
-GIT_COMMIT_DATE=$(git show -s --format=%ci HEAD 2>/dev/null || echo "unknown")
-GIT_BRANCH=$(git rev-parse --abbrev-ref HEAD 2>/dev/null || echo "unknown")
-GIT_DIRTY=$(git diff --quiet && git diff --cached --quiet || echo "-dirty")
-BUILD_DATE=$(date -Iseconds)
-
-echo "🧾 Embedding version metadata in Info.plist..."
-generate_info_plist
+prepare_cli_release
 
 echo "🏗️ Building for arm64 (Apple Silicon) only..."
 (
     cd "$SWIFT_PROJECT_PATH"
+    # shellcheck disable=SC2086,SC2119 # Split optimization flags, not script arguments.
     python3 "$PROJECT_ROOT/scripts/setup-swift-workspace.py" run --release -- \
         swift build "${SWIFT_RESOLUTION_ARGS[@]}" --arch arm64 -c release $SWIFT_OPTIMIZATION_FLAGS 2>&1 | pipe_build_output
 )
@@ -167,10 +100,7 @@ peekaboo_verify_source_commit "$PROJECT_ROOT" "$SOURCE_COMMIT"
 echo "✅ arm64 build complete"
 
 echo "🤏 Stripping symbols for further size reduction..."
-# -S: Remove debugging symbols
-# -x: Remove non-global symbols
-# -u: Save symbols of undefined references
-# Note: LC_UUID is preserved by not using -no_uuid during linking
+# Preserve LC_UUID by linking without -no_uuid.
 strip -Sxu "$FINAL_BINARY_PATH.tmp"
 "$PROJECT_ROOT/scripts/strip-toolchain-rpaths.sh" "$FINAL_BINARY_PATH.tmp"
 
@@ -178,6 +108,7 @@ echo "🔏 Code signing the binary..."
 resolve_signing_identity
 resolve_timestamp_arg
 resolve_keychain_args
+# shellcheck disable=SC2086 # Preserve timestamp argument splitting.
 MAC_RELEASE_CODESIGN_BIN="$CODESIGN_BIN" "$PROJECT_ROOT/scripts/codesign-with-retry.sh" --force --sign "$SIGN_IDENTITY" \
     "${CODESIGN_KEYCHAIN_ARGS[@]}" \
     --options runtime \
@@ -186,11 +117,9 @@ MAC_RELEASE_CODESIGN_BIN="$CODESIGN_BIN" "$PROJECT_ROOT/scripts/codesign-with-re
     "$FINAL_BINARY_PATH.tmp"
 echo "✅ Signed with identity: $SIGN_IDENTITY"
 
-# Verify the signature and embedded info
 echo "🔍 Verifying code signature..."
 "$CODESIGN_BIN" -dv "$FINAL_BINARY_PATH.tmp" 2>&1 | grep -E "Identifier=|Signature"
 
-# Replace the old binary with the new one
 mv "$FINAL_BINARY_PATH.tmp" "$FINAL_BINARY_PATH"
 
 echo "📚 Packaging Swift back-deployment libraries..."

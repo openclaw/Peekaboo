@@ -39,7 +39,7 @@
 - Hosted Actions owns signing/notarization credentials, npm OIDC publication, Homebrew handoff and the appcast closeout PR. Verify the published assets and exact npm tarball integrity, tap formula and merged appcast PR before closeout.
 - Published CLI proof: run `npm exec` from `/tmp`; repo cwd may shadow the downloaded package with a local binary.
 - During PR triage, keep moving autonomously: fix defects, add obvious scoped features, and rewrite or land what makes sense.
-- Before landing every PR, run autoreview until no actionable findings remain and fix or rerun CI until green.
+- Before landing every PR, use a completed ClawSweeper review of the full final diff or run autoreview locally if coverage is missing, stale, or uncertain. Resolve actionable findings, recheck changed code, and keep CI green.
 
 ## Security & Configuration Tips
 - Secrets and provider tokens live under `~/.peekaboo` (managed by Tachikoma); never commit credentials or sample keys.

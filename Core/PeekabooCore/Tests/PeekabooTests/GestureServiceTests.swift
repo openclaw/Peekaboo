@@ -21,7 +21,6 @@ struct GestureServiceTests {
     func `Move mouse to position`() async throws {
         let service = GestureService()
 
-        // Test moving mouse to various positions
         let positions = [
             CGPoint(x: 0, y: 0), // Top-left
             CGPoint(x: 100, y: 100),
@@ -69,7 +68,6 @@ struct GestureServiceTests {
                 profile: .linear)) // 1 second drag
         let elapsed = Date().timeIntervalSince(startTime)
 
-        // Should take approximately 1 second
         #expect(elapsed >= 0.9 && elapsed <= 1.2)
     }
 
@@ -80,7 +78,6 @@ struct GestureServiceTests {
         let center = CGPoint(x: 500, y: 500)
         let distance: CGFloat = 100
 
-        // Test swipes in all directions
         try await service.swipe(
             from: center,
             to: CGPoint(x: center.x - distance, y: center.y),
@@ -131,14 +128,11 @@ struct GestureServiceTests {
 
         let center = CGPoint(x: 500, y: 500)
 
-        // Simulate pinch gestures using two-finger swipes
-        // Pinch in (zoom out)
         let finger1Start = CGPoint(x: center.x - 100, y: center.y)
         let finger1End = CGPoint(x: center.x - 50, y: center.y)
         let finger2Start = CGPoint(x: center.x + 100, y: center.y)
         let finger2End = CGPoint(x: center.x + 50, y: center.y)
 
-        // Perform simultaneous swipes to simulate pinch
         try await service.swipe(from: finger1Start, to: finger1End, duration: 500, steps: 20, profile: .linear)
         try await service.swipe(from: finger2Start, to: finger2End, duration: 500, steps: 20, profile: .linear)
     }
@@ -149,11 +143,9 @@ struct GestureServiceTests {
 
         let center = CGPoint(x: 500, y: 500)
 
-        // Simulate rotation using circular drag motion
         let radius: CGFloat = 100
         let steps = 20
 
-        // Perform circular motion to simulate rotation
         let startAngle: CGFloat = 0
         let endAngle: CGFloat = .pi / 2 // 90 degrees
 
@@ -196,7 +188,6 @@ struct GestureServiceTests {
 
         let point = CGPoint(x: 500, y: 500)
 
-        // Simulate long press with drag that doesn't move
         let startTime = Date()
         try await service.drag(
             DragOperationRequest(
@@ -208,7 +199,6 @@ struct GestureServiceTests {
                 profile: .linear))
         let elapsed = Date().timeIntervalSince(startTime)
 
-        // Should hold for approximately 1 second
         #expect(elapsed >= 0.9)
     }
 
@@ -216,15 +206,12 @@ struct GestureServiceTests {
     func `Complex gesture sequence`() async throws {
         let service = GestureService()
 
-        // Simulate a complex interaction sequence
         let startPoint = CGPoint(x: 100, y: 100)
         let midPoint = CGPoint(x: 300, y: 300)
         let endPoint = CGPoint(x: 500, y: 500)
 
-        // Move to start
         try await service.moveMouse(to: startPoint, duration: 100, steps: 10, profile: .linear)
 
-        // Drag to middle
         try await service.drag(
             DragOperationRequest(
                 from: startPoint,
@@ -234,7 +221,6 @@ struct GestureServiceTests {
                 modifiers: nil,
                 profile: .linear))
 
-        // Continue drag to end
         try await service.drag(
             DragOperationRequest(
                 from: midPoint,
@@ -244,7 +230,6 @@ struct GestureServiceTests {
                 modifiers: nil,
                 profile: .linear))
 
-        // Swipe back
         let swipeEnd = CGPoint(x: endPoint.x - 200, y: endPoint.y)
         try await service.swipe(from: endPoint, to: swipeEnd, duration: 200, steps: 10, profile: .linear)
     }
@@ -255,9 +240,7 @@ struct GestureServiceTests {
 
         let hoverPoint = CGPoint(x: 400, y: 400)
 
-        // Move to point to simulate hover
         try await service.moveMouse(to: hoverPoint, duration: 100, steps: 10, profile: .linear)
-        // Stay at position for hover duration
-        try await Task.sleep(nanoseconds: 500_000_000) // 0.5 seconds
+        try await Task.sleep(for: .milliseconds(500))
     }
 }

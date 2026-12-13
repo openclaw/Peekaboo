@@ -1136,7 +1136,7 @@ public final class BrowserMCPService: BrowserMCPClientProviding, BrowserMCPActio
 
     private static let chromeDevToolsBaseArguments = [
         "-y",
-        "--package=chrome-devtools-mcp@1.15.0",
+        "--package=chrome-devtools-mcp@1.16.0",
         "--",
         "node",
         "--input-type=module",
@@ -1145,6 +1145,7 @@ public final class BrowserMCPService: BrowserMCPClientProviding, BrowserMCPActio
         "--",
         "--page-id-routing",
         "--experimentalStructuredContent",
+        "--no-devtools-comments",
     ]
 
     static func chromeDevToolsConfig(browserURL: String, headless _: Bool) -> MCPServerConfig {

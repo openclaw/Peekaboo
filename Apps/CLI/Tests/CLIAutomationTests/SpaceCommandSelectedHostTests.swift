@@ -544,7 +544,7 @@ private final class RecordingSpaceWindowService: StubWindowService {
 }
 
 @MainActor
-private final class RemoteSelectedHostServices: PeekabooServiceProviding {
+final class RemoteSelectedHostServices: PeekabooServiceProviding {
     let executionHost: PeekabooServiceExecutionHost = .remote
     private let base: PeekabooServices
 

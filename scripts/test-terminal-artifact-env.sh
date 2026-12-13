@@ -86,6 +86,7 @@ BASH_ENV="$TEST_DIR/hostile-bash-env" /bin/bash --noprofile --norc -c ':'
 [[ -f "$startup_marker" && "$(<"$startup_marker")" == startup ]] || fail 'startup-hook control did not execute'
 rm "$startup_marker"
 
+hostile_path="$TEST_DIR/hostile-bin:$PATH"
 run_dirty_fixture() (
   local lane="$1" child_exit="$2" secret_name
   for secret_name in "${TERMINAL_ARTIFACT_SECRET_NAMES[@]}"; do
@@ -101,8 +102,7 @@ run_dirty_fixture() (
   export CODESIGN_IDENTITY=fixture-identity SWIFTPM_MIRROR_CONFIG="$TEST_DIR/verified-source-mapping.json"
   export PEEKABOO_USE_RESOLVED_VERSIONS=1 TERMINAL_FIXTURE_ALLOWED=$'allowed value\nsecond line'
   export HOSTILE_ENV_MARKER="$TEST_DIR/hostile-env-marker"
-  PATH="$TEST_DIR/hostile-bin:$PATH"
-  local parent_path="$PATH"
+  PATH="$hostile_path"
   [[ "$(command -v codesign)" == "$TEST_DIR/hostile-bin/codesign" ]] || return 94
   [[ "$(command -v "peekaboo-rejected-${TEST_DIR##*.}")" == "$TEST_DIR/hostile-bin/peekaboo-rejected-${TEST_DIR##*.}" ]] || return 94
   if command -v "peekaboo-absent-${TEST_DIR##*.}" >/dev/null; then return 94; fi
@@ -137,7 +137,7 @@ run_dirty_fixture() (
   done
   [[ "$PEEKABOO_OP_SERVICE_TOKEN_FILE" == "$TEST_DIR/primary-custody" &&
      "$PEEKABOO_MOLTY_OP_SERVICE_TOKEN_FILE" == "$TEST_DIR/legacy-custody" ]] || return 93
-  [[ "$PATH" == "$parent_path" && "$(command -v codesign)" == "$TEST_DIR/hostile-bin/codesign" &&
+  [[ "$PATH" == "$hostile_path" && "$(command -v codesign)" == "$TEST_DIR/hostile-bin/codesign" &&
      "$MAC_RELEASE_CODESIGN_KEYCHAIN" == "$TEST_DIR/keychain" && "$CODESIGN_KEYCHAIN" == "$TEST_DIR/keychain" &&
      "$CODESIGN_IDENTITY" == fixture-identity &&
      "$SWIFTPM_MIRROR_CONFIG" == "$TEST_DIR/verified-source-mapping.json" ]] || return 93
@@ -171,7 +171,7 @@ for lane in build orchestrator; do
   for availability in rejected absent; do
     missing_tool="peekaboo-$availability-${TEST_DIR##*.}"
     command_exit=0
-    PATH="$TEST_DIR/hostile-bin:$PATH" "terminal_artifact_run_$lane" "$missing_tool" \
+    PATH="$hostile_path" "terminal_artifact_run_$lane" "$missing_tool" \
       > "$TEST_DIR/missing-output" 2>&1 || command_exit=$?
     [[ "$command_exit" == 127 ]] || fail "$lane $availability command exit=$command_exit (expected 127)"
     [[ ! -e "$TEST_DIR/hostile-env-marker" ]] || fail "$lane invoked the rejected command"
@@ -196,12 +196,16 @@ for secret_name in "${TERMINAL_ARTIFACT_SECRET_NAMES[@]}"; do
   done
 done
 
-for build_script in scripts/build-swift-arm.sh scripts/build-swift-universal.sh; do
-  rg -Fq 'PEEKABOO_USE_RESOLVED_VERSIONS' "$ROOT_DIR/$build_script" || \
+release="$ROOT_DIR/scripts/swift-release-build.sh"
+rg -Fq 'PEEKABOO_USE_RESOLVED_VERSIONS' "$release" || fail 'missing CLI dependency graph switch'
+rg -Fq 'SWIFT_RESOLUTION_ARGS=(--only-use-versions-from-resolved-file)' "$release" || \
+  fail 'missing fail-closed Swift dependency resolution'
+for build_script in "$ROOT_DIR"/scripts/build-swift-{arm,universal}.sh; do
+  rg -Fq 'source "$PROJECT_ROOT/scripts/swift-release-build.sh"' "$build_script" || \
     fail "$build_script cannot enforce the canonical CLI dependency graph"
-  rg -Fq 'SWIFT_RESOLUTION_ARGS=(--only-use-versions-from-resolved-file)' "$ROOT_DIR/$build_script" || \
-    fail "$build_script omits fail-closed Swift dependency resolution"
-  if rg -Fq -- '--skip-update' "$ROOT_DIR/$build_script"; then
+done
+for build_script in "$release" "$ROOT_DIR"/scripts/build-swift-{arm,universal}.sh; do
+  if rg -Fq -- '--skip-update' "$build_script"; then
     fail "$build_script uses deprecated Swift dependency resolution flags"
   fi
 done
