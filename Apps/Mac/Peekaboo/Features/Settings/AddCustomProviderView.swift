@@ -1,7 +1,6 @@
 import PeekabooCore
 import SwiftUI
 
-/// Modern redesigned Add Custom Provider UI with card-based layout and better UX
 struct AddCustomProviderView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(PeekabooSettings.self) private var settings
@@ -9,24 +8,14 @@ struct AddCustomProviderView: View {
     @State private var currentStep: AddProviderStep = .selectType
     @State private var selectedTemplate: ProviderTemplate?
 
-    // Form data
-    @State private var providerId = ""
-    @State private var name = ""
-    @State private var description = ""
-    @State private var type: Configuration.CustomProvider.ProviderType = .openai
-    @State private var modelId = ""
-    @State private var baseURL = ""
-    @State private var apiKey = ""
-    @State private var headers = ""
-    @State private var testResult: TestResult?
-    @State private var isTestingConnection = false
+    @State private var draft = Draft()
+    @State private var connection = ConnectionTest()
 
-    // UI state
     @State private var showingError = false
     @State private var errorMessage = ""
     @State private var isAdvancedMode = false
 
-    enum AddProviderStep: CaseIterable {
+    enum AddProviderStep: Int, CaseIterable {
         case selectType
         case configure
         case test
@@ -48,38 +37,94 @@ struct AddCustomProviderView: View {
         }
     }
 
-    enum TestResult {
-        case success(String)
-        case failure(String)
+    struct Draft: Equatable {
+        var providerId = ""
+        var name = ""
+        var description = ""
+        var type: Configuration.CustomProvider.ProviderType = .openai
+        var modelId = ""
+        var baseURL = ""
+        var apiKey = ""
+        var headers = ""
 
-        var isSuccess: Bool {
-            if case .success = self {
-                return true
-            }
-            return false
+        var isValid: Bool {
+            !self.providerId.isEmpty && !self.name.isEmpty &&
+                !self.modelId.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
+                !self.baseURL.isEmpty && !self.apiKey.isEmpty
         }
 
-        var message: String {
-            switch self {
-            case let .success(msg): msg
-            case let .failure(msg): msg
-            }
+        @MainActor
+        var provider: Configuration.CustomProvider {
+            let model = self.modelId.trimmingCharacters(in: .whitespacesAndNewlines)
+            return Configuration.CustomProvider(
+                name: self.name,
+                description: self.description.isEmpty ? nil : self.description,
+                type: self.type,
+                options: .init(
+                    baseURL: self.baseURL,
+                    apiKey: self.apiKey,
+                    headers: PeekabooSettings.providerHeaders(self.headers)),
+                models: [model: .init(name: model)])
+        }
+    }
+
+    struct TestResult {
+        let draft: Draft
+        let isSuccess: Bool
+        let message: String
+    }
+
+    @MainActor
+    @Observable
+    final class ConnectionTest {
+        private(set) var isTesting = false
+        private var lastTest: TestResult?
+
+        func testConnection(
+            _ draft: Draft,
+            using settings: PeekabooSettings,
+            send: @MainActor (URLRequest) async throws -> (Data, URLResponse) = PeekabooSettings.sendProviderRequest)
+            async
+        {
+            guard !self.isTesting else { return }
+            self.isTesting = true
+            self.lastTest = nil
+            let probe = await settings.testCustomProvider(draft.provider, send: send)
+            self.lastTest = TestResult(
+                draft: draft,
+                isSuccess: probe.success,
+                message: probe.success ? "Connection successful! Provider is ready to use." : probe
+                    .error ?? "Connection failed")
+            self.isTesting = false
+        }
+
+        func result(for draft: Draft) -> TestResult? {
+            self.lastTest?.draft == draft ? self.lastTest : nil
+        }
+
+        func canAdd(_ draft: Draft) -> Bool {
+            self.result(for: draft)?.isSuccess == true
+        }
+
+        func add(_ draft: Draft, to settings: PeekabooSettings) throws -> Bool {
+            guard self.canAdd(draft) else { return false }
+            try settings.addCustomProvider(draft.provider, id: draft.providerId)
+            return true
         }
     }
 
     var body: some View {
         NavigationStack {
             VStack(spacing: 0) {
-                // Header with progress indicator
                 self.headerView
 
                 Divider()
 
-                // Main content
                 GeometryReader { _ in
                     ZStack {
                         ForEach(AddProviderStep.allCases, id: \.self) { step in
                             self.stepContent(for: step)
+                                .disabled(self.currentStep != step)
                                 .opacity(self.currentStep == step ? 1 : 0)
                                 .animation(.easeInOut, value: self.currentStep)
                         }
@@ -109,13 +154,12 @@ struct AddCustomProviderView: View {
 
     private var headerView: some View {
         VStack(spacing: 16) {
-            // Progress indicator
             HStack(spacing: 12) {
                 ForEach(Array(AddProviderStep.allCases.enumerated()), id: \.offset) { index, step in
                     HStack(spacing: 8) {
-                        // Step circle
                         Circle()
-                            .fill(self.stepColor(for: step))
+                            .fill(index <= self.currentStep.rawValue ? Color
+                                .accentColor : Color(.controlBackgroundColor))
                             .frame(width: 24, height: 24)
                             .overlay(
                                 Group {
@@ -123,9 +167,7 @@ struct AddCustomProviderView: View {
                                         Text("\(index + 1)")
                                             .font(.caption.bold())
                                             .foregroundColor(.white)
-                                    } else if AddProviderStep.allCases.firstIndex(of: step)! < AddProviderStep
-                                        .allCases.firstIndex(of: self.currentStep)!
-                                    {
+                                    } else if index < self.currentStep.rawValue {
                                         Image(systemName: "checkmark")
                                             .font(.caption.bold())
                                             .foregroundColor(.white)
@@ -136,10 +178,9 @@ struct AddCustomProviderView: View {
                                     }
                                 })
 
-                        // Connector line
                         if index < AddProviderStep.allCases.count - 1 {
                             Rectangle()
-                                .fill(self.connectorColor(for: step))
+                                .fill(index < self.currentStep.rawValue ? Color.accentColor : Color(.separatorColor))
                                 .frame(width: 40, height: 2)
                         }
                     }
@@ -147,7 +188,6 @@ struct AddCustomProviderView: View {
             }
             .padding(.horizontal)
 
-            // Step title and subtitle
             VStack(spacing: 4) {
                 Text(self.currentStep.title)
                     .font(.title2.bold())
@@ -159,28 +199,6 @@ struct AddCustomProviderView: View {
         }
         .padding(.vertical, 20)
         .background(.ultraThinMaterial)
-    }
-
-    private func stepColor(for step: AddProviderStep) -> Color {
-        let currentIndex = AddProviderStep.allCases.firstIndex(of: self.currentStep) ?? 0
-        let stepIndex = AddProviderStep.allCases.firstIndex(of: step) ?? 0
-
-        if stepIndex <= currentIndex {
-            return .accentColor
-        } else {
-            return Color(.controlBackgroundColor)
-        }
-    }
-
-    private func connectorColor(for step: AddProviderStep) -> Color {
-        let currentIndex = AddProviderStep.allCases.firstIndex(of: self.currentStep) ?? 0
-        let stepIndex = AddProviderStep.allCases.firstIndex(of: step) ?? 0
-
-        if stepIndex < currentIndex {
-            return .accentColor
-        } else {
-            return Color(.separatorColor)
-        }
     }
 
     private func stepContent(for step: AddProviderStep) -> some View {
@@ -209,26 +227,23 @@ struct AddCustomProviderView: View {
     private var configurationView: some View {
         ProviderConfigurationStepView(
             selectedTemplate: self.selectedTemplate,
-            providerId: self.$providerId,
-            name: self.$name,
-            description: self.$description,
-            type: self.$type,
-            modelId: self.$modelId,
-            baseURL: self.$baseURL,
-            apiKey: self.$apiKey,
-            headers: self.$headers,
+            draft: self.$draft,
             isAdvancedMode: self.$isAdvancedMode)
     }
 
     private var testView: some View {
         ProviderTestStepView(
             selectedTemplate: self.selectedTemplate,
-            name: self.name,
-            baseURL: self.baseURL,
-            type: self.type,
-            testResult: self.testResult,
-            isTestingConnection: self.isTestingConnection,
-            testAction: self.testConnection)
+            name: self.draft.name,
+            baseURL: self.draft.baseURL,
+            type: self.draft.type,
+            testResult: self.connection.result(for: self.draft),
+            isTestingConnection: self.connection.isTesting,
+            testAction: {
+                Task { [draft] in
+                    await self.connection.testConnection(draft, using: self.settings)
+                }
+            })
     }
 
     private var navigationButton: some View {
@@ -245,7 +260,7 @@ struct AddCustomProviderView: View {
         case .configure:
             "Next"
         case .test:
-            self.testResult?.isSuccess == true ? "Add Provider" : "Test First"
+            self.connection.canAdd(self.draft) ? "Add Provider" : "Test First"
         }
     }
 
@@ -254,18 +269,10 @@ struct AddCustomProviderView: View {
         case .selectType:
             self.selectedTemplate != nil
         case .configure:
-            self.isConfigurationValid
+            self.draft.isValid
         case .test:
-            self.testResult?.isSuccess == true
+            self.connection.canAdd(self.draft)
         }
-    }
-
-    private var isConfigurationValid: Bool {
-        !self.providerId.isEmpty &&
-            !self.name.isEmpty &&
-            !self.modelId.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
-            !self.baseURL.isEmpty &&
-            !self.apiKey.isEmpty
     }
 
     private func navigationAction() {
@@ -279,73 +286,24 @@ struct AddCustomProviderView: View {
                 self.currentStep = .test
             }
         case .test:
-            if self.testResult?.isSuccess == true {
-                self.addProvider()
-            }
+            self.addProvider()
         }
     }
 
     private func applyTemplate(_ template: ProviderTemplate) {
-        self.name = template.name
-        self.description = template.description
-        self.type = template.type
-        self.baseURL = template.baseURL
-        self.providerId = template.suggestedId
-        self.modelId = ""
-    }
-
-    func testConnection() {
-        self.isTestingConnection = true
-        self.testResult = nil
-
-        Task {
-            await MainActor.run {
-                // Simulate test - in real implementation, this would call the actual API
-                DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) {
-                    self.isTestingConnection = false
-                    // Simulate success for demo
-                    self.testResult = .success("Connection successful! Provider is ready to use.")
-                }
-            }
-        }
+        self.draft.name = template.name
+        self.draft.description = template.description
+        self.draft.type = template.type
+        self.draft.baseURL = template.baseURL
+        self.draft.providerId = template.suggestedId
+        self.draft.modelId = ""
     }
 
     private func addProvider() {
-        // Parse headers
-        var headerDict: [String: String]?
-        if !self.headers.isEmpty {
-            headerDict = [:]
-            let pairs = self.headers.split(separator: ",")
-            for pair in pairs {
-                let components = pair.split(separator: ":", maxSplits: 1)
-                if components.count == 2 {
-                    let key = String(components[0]).trimmingCharacters(in: .whitespacesAndNewlines)
-                    let value = String(components[1]).trimmingCharacters(in: .whitespacesAndNewlines)
-                    headerDict?[key] = value
-                }
-            }
-        }
-
-        let options = Configuration.ProviderOptions(
-            baseURL: self.baseURL,
-            apiKey: self.apiKey,
-            headers: headerDict)
-
-        let provider = Configuration.CustomProvider(
-            name: self.name,
-            description: self.description.isEmpty ? nil : self.description,
-            type: self.type,
-            options: options,
-            models: [
-                self.modelId.trimmingCharacters(in: .whitespacesAndNewlines):
-                    Configuration.ModelDefinition(
-                        name: self.modelId.trimmingCharacters(in: .whitespacesAndNewlines)),
-            ],
-            enabled: true)
-
         do {
-            try self.settings.addCustomProvider(provider, id: self.providerId)
-            self.dismiss()
+            if try self.connection.add(self.draft, to: self.settings) {
+                self.dismiss()
+            }
         } catch {
             self.errorMessage = error.localizedDescription
             self.showingError = true
@@ -399,38 +357,33 @@ private struct ProviderSelectionStepView: View {
 
 private struct ProviderConfigurationStepView: View {
     let selectedTemplate: ProviderTemplate?
-    @Binding var providerId: String
-    @Binding var name: String
-    @Binding var description: String
-    @Binding var type: Configuration.CustomProvider.ProviderType
-    @Binding var modelId: String
-    @Binding var baseURL: String
-    @Binding var apiKey: String
-    @Binding var headers: String
+    @Binding var draft: AddCustomProviderView.Draft
     @Binding var isAdvancedMode: Bool
 
     var body: some View {
         VStack(spacing: 24) {
             if let template = self.selectedTemplate {
-                ProviderPreviewCard(template: template, name: self.name.isEmpty ? template.name : self.name)
+                ProviderPreviewCard(template: template, name: self.draft.name.isEmpty ? template.name : self.draft.name)
             }
 
             VStack(spacing: 20) {
                 SectionCard(title: "Basic Information", icon: "info.circle") {
                     VStack(spacing: 16) {
-                        FormField(title: "Provider ID", binding: self.$providerId, placeholder: "my-custom-provider") {
+                        FormField(
+                            title: "Provider ID", binding: self.$draft.providerId, placeholder: "my-custom-provider")
+                        {
                             Text("Unique identifier for this provider")
                                 .foregroundColor(.secondary)
                         }
 
-                        FormField(title: "Display Name", binding: self.$name, placeholder: "My Custom Provider") {
+                        FormField(title: "Display Name", binding: self.$draft.name, placeholder: "My Custom Provider") {
                             Text("Friendly name shown in the UI")
                                 .foregroundColor(.secondary)
                         }
 
                         FormField(
                             title: "Description",
-                            binding: self.$description,
+                            binding: self.$draft.description,
                             placeholder: "Optional description")
                         {
                             Text("Brief description of this provider")
@@ -445,7 +398,7 @@ private struct ProviderConfigurationStepView: View {
                             Text("Provider Type")
                                 .font(.headline)
 
-                            Picker("Type", selection: self.$type) {
+                            Picker("Type", selection: self.$draft.type) {
                                 ForEach(
                                     Configuration.CustomProvider.ProviderType.allCases,
                                     id: \.self)
@@ -459,7 +412,7 @@ private struct ProviderConfigurationStepView: View {
 
                         FormField(
                             title: "Model ID",
-                            binding: self.$modelId,
+                            binding: self.$draft.modelId,
                             placeholder: "provider-model-id")
                         {
                             Text("Exact model identifier exposed by this endpoint")
@@ -468,17 +421,17 @@ private struct ProviderConfigurationStepView: View {
 
                         FormField(
                             title: "Base URL",
-                            binding: self.$baseURL,
+                            binding: self.$draft.baseURL,
                             placeholder: "https://api.provider.com/v1")
                         {
                             Text("API endpoint URL for this provider")
                                 .foregroundColor(.secondary)
                         }
 
-                        SecureFormField(
+                        FormField(
                             title: "API Key",
-                            binding: self.$apiKey,
-                            placeholder: "sk-... or ${API_KEY}")
+                            binding: self.$draft.apiKey,
+                            placeholder: "sk-... or ${API_KEY}", secure: true)
                         {
                             Text("Your API key or environment variable reference (use ${VAR})")
                                 .foregroundColor(.secondary)
@@ -490,7 +443,7 @@ private struct ProviderConfigurationStepView: View {
                     VStack(spacing: 16) {
                         FormField(
                             title: "Custom Headers",
-                            binding: self.$headers,
+                            binding: self.$draft.headers,
                             placeholder: "Authorization:Bearer token,X-Custom:value")
                         {
                             Text("Additional headers in key:value,key:value format")
@@ -533,9 +486,10 @@ private struct ProviderTestStepView: View {
 
                 if let result = self.testResult {
                     TestResultCard(result: result)
-                } else if self.isTestingConnection {
+                }
+                if self.isTestingConnection {
                     TestingCard()
-                } else {
+                } else if self.testResult?.isSuccess != true {
                     Button(action: self.testAction) {
                         Label("Test Connection", systemImage: "bolt.fill")
                             .font(.headline)
@@ -562,7 +516,6 @@ struct ProviderTemplateCard: View {
     var body: some View {
         Button(action: self.onTap) {
             VStack(spacing: 12) {
-                // Icon
                 ZStack {
                     Circle()
                         .fill(self.template.color.opacity(0.1))
@@ -573,7 +526,6 @@ struct ProviderTemplateCard: View {
                         .foregroundColor(self.template.color)
                 }
 
-                // Content
                 VStack(spacing: 4) {
                     Text(self.template.name)
                         .font(.headline)
@@ -604,7 +556,6 @@ struct ProviderPreviewCard: View {
 
     var body: some View {
         HStack(spacing: 16) {
-            // Icon
             ZStack {
                 Circle()
                     .fill(self.template.color.opacity(0.1))
@@ -615,7 +566,6 @@ struct ProviderPreviewCard: View {
                     .foregroundColor(self.template.color)
             }
 
-            // Info
             VStack(alignment: .leading, spacing: 4) {
                 Text(self.name)
                     .font(.headline)
@@ -643,7 +593,6 @@ struct SectionCard<Content: View>: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            // Section header
             HStack {
                 Image(systemName: self.icon)
                     .foregroundColor(.accentColor)
@@ -663,6 +612,7 @@ struct FormField<Help: View>: View {
     let title: String
     @Binding var binding: String
     let placeholder: String
+    var secure = false
     @ViewBuilder let help: Help
 
     var body: some View {
@@ -670,27 +620,14 @@ struct FormField<Help: View>: View {
             Text(self.title)
                 .font(.headline)
 
-            TextField(self.placeholder, text: self.$binding)
-                .textFieldStyle(.roundedBorder)
-
-            self.help
-        }
-    }
-}
-
-struct SecureFormField<Help: View>: View {
-    let title: String
-    @Binding var binding: String
-    let placeholder: String
-    @ViewBuilder let help: Help
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(self.title)
-                .font(.headline)
-
-            SecureField(self.placeholder, text: self.$binding)
-                .textFieldStyle(.roundedBorder)
+            Group {
+                if self.secure {
+                    SecureField(self.placeholder, text: self.$binding)
+                } else {
+                    TextField(self.placeholder, text: self.$binding)
+                }
+            }
+            .textFieldStyle(.roundedBorder)
 
             self.help
         }
@@ -705,7 +642,6 @@ struct ProviderSummaryCard: View {
 
     var body: some View {
         VStack(spacing: 16) {
-            // Header
             HStack(spacing: 16) {
                 ZStack {
                     Circle()
@@ -732,7 +668,6 @@ struct ProviderSummaryCard: View {
                 Spacer()
             }
 
-            // Details
             VStack(alignment: .leading, spacing: 12) {
                 HStack {
                     Image(systemName: "link")

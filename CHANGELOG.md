@@ -11,6 +11,8 @@
 - Retire the local background computer use qualification and multi-target certification tooling (scripts, `peekaboo-certification-controller`, its docs and tests); releases continue to publish only through the hosted release workflow.
 - Reject empty coordinate components in `peekaboo click --at` instead of clicking at an unintended position.
 - Stop foreground drags, moves, and scrolls on cancellation even with zero delay between events. Thanks @SebTardif! #1217.
+- Test the actual custom provider connection before enabling Add Provider in Mac settings, and show connection failures.
+- Show nested controls at Essential and Moderate detail in Inspector and keep parent links intact when assigning display IDs.
 
 ## 4.9.11 - 2026-12-05
 

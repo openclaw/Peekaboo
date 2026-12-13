@@ -4,7 +4,6 @@ import SwiftUI
 struct ScrollTestingView: View {
     @EnvironmentObject var actionLogger: ActionLogger
     @State private var scrollPosition: CGPoint = .zero
-    @State private var lastGesture = ""
     @State private var magnification: CGFloat = 1.0
     @State private var rotation: Angle = .zero
     @State private var lastVerticalOffset: CGFloat?
@@ -19,7 +18,6 @@ struct ScrollTestingView: View {
             SectionHeader(title: "Scroll & Gesture Testing", icon: "scroll")
 
             HStack(spacing: 20) {
-                // Vertical scroll
                 GroupBox("Vertical Scroll") {
                     ScrollViewReader { proxy in
                         ScrollView {
@@ -91,7 +89,6 @@ struct ScrollTestingView: View {
                     }
                 }
 
-                // Horizontal scroll
                 GroupBox("Horizontal Scroll") {
                     VStack {
                         ScrollView(.horizontal) {
@@ -151,10 +148,8 @@ struct ScrollTestingView: View {
                 .actionStepperValue,
                 value: String(self.actionValue))
 
-            // Gesture testing area
             GroupBox("Gesture Testing") {
                 HStack(spacing: 20) {
-                    // Swipe gestures
                     GestureArea(
                         title: "Swipe Area",
                         color: .green,
@@ -187,7 +182,6 @@ struct ScrollTestingView: View {
                                 }
                             })
 
-                    // Pinch/Zoom
                     GestureArea(
                         title: "Pinch/Zoom",
                         color: .orange,
@@ -212,7 +206,6 @@ struct ScrollTestingView: View {
                                 }
                             })
 
-                    // Rotation
                     GestureArea(
                         title: "Rotation",
                         color: .blue,
@@ -237,7 +230,6 @@ struct ScrollTestingView: View {
                                 }
                             })
 
-                    // Long press
                     GestureArea(
                         title: "Long Press",
                         color: .red,
@@ -255,7 +247,6 @@ struct ScrollTestingView: View {
                 }
             }
 
-            // Nested scroll views
             GroupBox("Nested Scroll Views") {
                 ScrollView {
                     VStack(spacing: 10) {
@@ -499,9 +490,7 @@ private struct AXScrollTargetOverlay: NSViewRepresentable {
             false
         }
 
-        override func draw(_ dirtyRect: NSRect) {
-            // transparent overlay
-        }
+        override func draw(_ dirtyRect: NSRect) {}
 
         override func hitTest(_ point: NSPoint) -> NSView? {
             nil

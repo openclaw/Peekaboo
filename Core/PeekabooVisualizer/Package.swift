@@ -29,7 +29,6 @@ let package = Package(
     dependencies: [
         .package(path: "../PeekabooFoundation"),
         .package(path: "../PeekabooProtocols"),
-        .package(url: "https://github.com/apple/swift-algorithms", from: "1.2.1"),
     ],
     targets: [
         .target(
@@ -37,7 +36,6 @@ let package = Package(
             dependencies: [
                 .product(name: "PeekabooFoundation", package: "PeekabooFoundation"),
                 .product(name: "PeekabooProtocols", package: "PeekabooProtocols"),
-                .product(name: "Algorithms", package: "swift-algorithms"),
             ],
             swiftSettings: visualizerTargetSettings),
         .testTarget(
