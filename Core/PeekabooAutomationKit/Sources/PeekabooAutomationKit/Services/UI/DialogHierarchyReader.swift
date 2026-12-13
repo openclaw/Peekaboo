@@ -15,11 +15,21 @@ enum DialogHierarchyReader {
     static func read(
         _ element: Element,
         owner: ApplicationProcessIdentity,
-        budget: DialogOperationDeadline) async throws -> DialogHierarchyNode
+        budget: DialogOperationDeadline,
+        columnContent: Bool = false) async throws -> DialogHierarchyNode
     {
         let identity = DialogAXReadIdentity(element: element.underlyingElement)
         let result = try await DialogAXReadRunner.run(owner: owner, budget: budget) {
-            try self.readBatchedNode(
+            func copyAttribute(_ name: String) -> AttributeRead {
+                var value: CFTypeRef?
+                let error = AXUIElementCopyAttributeValue(identity.element, name as CFString, &value)
+                return (value, error)
+            }
+            if columnContent {
+                // The normal batch requests AXChildren eagerly, materializing every filename.
+                return try self.readNode(budget: budget, columnContent: true, readAttribute: copyAttribute)
+            }
+            return try self.readBatchedNode(
                 budget: budget,
                 copyAttributes: { names in
                     var values: CFArray?
@@ -27,19 +37,48 @@ enum DialogHierarchyReader {
                         identity.element, names as CFArray, [], &values)
                     return (values, error)
                 },
-                copyAttribute: { name in
-                    var value: CFTypeRef?
-                    let error = AXUIElementCopyAttributeValue(identity.element, name as CFString, &value)
-                    return (value, error)
-                })
+                copyAttribute: copyAttribute)
         }
         var seen: Set<Element> = []
         let children = result.children.map { Element($0.element) }.filter { seen.insert($0).inserted }
         return DialogHierarchyNode(evidence: result.evidence, children: children)
     }
 
+    @MainActor
+    static func panelIdentifier(
+        _ element: Element,
+        owner: ApplicationProcessIdentity,
+        budget: DialogOperationDeadline) async throws -> String
+    {
+        let identity = DialogAXReadIdentity(element: element.underlyingElement)
+        return try await DialogAXReadRunner.run(owner: owner, budget: budget) {
+            var value: CFTypeRef?
+            let error = AXUIElementCopyAttributeValue(identity.element, kAXIdentifierAttribute as CFString, &value)
+            let identifier: String? = try self.attributeValue(value, error: error)
+            return identifier ?? ""
+        }
+    }
+
+    @MainActor
+    static func panelElements(
+        _ element: Element,
+        attribute: String,
+        owner: ApplicationProcessIdentity,
+        budget: DialogOperationDeadline) async throws -> [Element]
+    {
+        let identity = DialogAXReadIdentity(element: element.underlyingElement)
+        let result = try await DialogAXReadRunner.run(owner: owner, budget: budget) {
+            var value: CFTypeRef?
+            let error = AXUIElementCopyAttributeValue(identity.element, attribute as CFString, &value)
+            let elements: [AXUIElement]? = try self.attributeValue(value, error: error)
+            return (elements ?? []).map { DialogAXReadIdentity(element: $0) }
+        }
+        return result.map { Element($0.element) }
+    }
+
     static func readNode(
         budget: DialogOperationDeadline,
+        columnContent: Bool = false,
         readAttribute: (String) throws -> AttributeRead) throws -> RawNode
     {
         let role: String? = try self.attribute(kAXRoleAttribute, budget: budget, readAttribute: readAttribute)
@@ -66,10 +105,11 @@ enum DialogHierarchyReader {
                 isModal: modal)
         }
         let sheets: [AXUIElement]? = try self.attribute("AXSheets", budget: budget, readAttribute: readAttribute)
-        let children: [AXUIElement]? = try self.attribute(
-            kAXChildrenAttribute,
-            budget: budget,
-            readAttribute: readAttribute)
+        let children: [AXUIElement]? = if columnContent, role == "AXList", evidence.subrole.isEmpty {
+            nil
+        } else {
+            try self.attribute(kAXChildrenAttribute, budget: budget, readAttribute: readAttribute)
+        }
         return RawNode(
             evidence: evidence,
             children: ((sheets ?? []) + (children ?? [])).map { DialogAXReadIdentity(element: $0) })

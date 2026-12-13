@@ -4,6 +4,7 @@ import Foundation
 import PeekabooFoundation
 
 enum DialogMetadataReader {
+    typealias PanelChildren = [DialogAXReadIdentity: [DialogAXReadIdentity]]
     typealias AttributeCopy = @Sendable (AXUIElement, String) -> (error: AXError, value: CFTypeRef?)
 
     @MainActor
@@ -11,10 +12,11 @@ enum DialogMetadataReader {
         _ element: Element,
         owner: ApplicationProcessIdentity,
         budget: DialogOperationDeadline,
+        panelChildren: PanelChildren? = nil,
         copyAttribute: @escaping AttributeCopy = Self.copyAttribute) async throws -> DialogElements
     {
         let identity = DialogAXReadIdentity(element: element.underlyingElement)
-        let reader = Reader(budget: budget, copyAttribute: copyAttribute)
+        let reader = Reader(budget: budget, copyAttribute: copyAttribute, panelChildren: panelChildren)
         return try await DialogAXReadRunner.run(owner: owner, budget: budget) {
             try reader.metadata(for: identity)
         }
@@ -29,6 +31,7 @@ enum DialogMetadataReader {
     private struct Reader: Sendable {
         let budget: DialogOperationDeadline
         let copyAttribute: AttributeCopy
+        let panelChildren: PanelChildren?
 
         /// Preserve AXorcist's default child collection for legacy button/field metadata. Static text
         /// deliberately uses structural children only; neither path changes dialog candidate discovery.
@@ -106,6 +109,11 @@ enum DialogMetadataReader {
         }
 
         private func children(of element: DialogAXReadIdentity, strict: Bool) throws -> [DialogAXReadIdentity] {
+            // Use exactly the hierarchy proven during this listing. Navigation alternatives
+            // such as AXRows can reintroduce every filename outside the panel controls.
+            if let panelChildren {
+                return panelChildren[element] ?? []
+            }
             var result: [DialogAXReadIdentity] = []
             var visited: Set<DialogAXReadIdentity> = []
             func append(_ children: [DialogAXReadIdentity]) {

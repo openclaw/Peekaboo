@@ -28,7 +28,7 @@ final class DialogMetadataReaderTests: XCTestCase {
             operationName: "selected metadata caller")
         var observed: DialogOperationDeadline?
         var readers = DialogDiscoveryReaders()
-        readers.metadata = { element, identity, budget in
+        readers.metadata = { element, identity, budget, _ in
             observed = budget
             return try await DialogMetadataReader.read(element, owner: identity, budget: budget) { _, name in
                 let first = probe.update { state in
@@ -154,7 +154,7 @@ final class DialogMetadataReaderTests: XCTestCase {
                     role: "AXSheet", subrole: "", roleDescription: "", identifier: "", title: ""),
                 children: [])
         }
-        readers.metadata = { _, identity, budget in
+        readers.metadata = { _, identity, budget, _ in
             XCTAssertEqual(identity, owner)
             observed.append(budget)
             return Self.metadata()
@@ -178,7 +178,7 @@ final class DialogMetadataReaderTests: XCTestCase {
                 operationName: "inherited metadata deadline")
             var observed: DialogOperationDeadline?
             var readers = DialogDiscoveryReaders()
-            readers.metadata = { _, _, budget in
+            readers.metadata = { _, _, budget, _ in
                 observed = budget
                 if cancelling {
                     withUnsafeCurrentTask { $0?.cancel() }

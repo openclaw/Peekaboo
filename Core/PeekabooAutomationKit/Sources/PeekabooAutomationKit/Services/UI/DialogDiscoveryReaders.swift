@@ -49,6 +49,28 @@ struct DialogDiscoveryReaders {
         try await DialogHierarchyReader.read($0, owner: $1, budget: $2)
     }
 
+    var columnNode: @MainActor (
+        Element,
+        ApplicationProcessIdentity,
+        DialogOperationDeadline) async throws -> DialogHierarchyNode = {
+        try await DialogHierarchyReader.read($0, owner: $1, budget: $2, columnContent: true)
+    }
+
+    var panelIdentifier: @MainActor (
+        Element,
+        ApplicationProcessIdentity,
+        DialogOperationDeadline) async throws -> String = {
+        try await DialogHierarchyReader.panelIdentifier($0, owner: $1, budget: $2)
+    }
+
+    var panelElements: @MainActor (
+        Element,
+        String,
+        ApplicationProcessIdentity,
+        DialogOperationDeadline) async throws -> [Element] = {
+        try await DialogHierarchyReader.panelElements($0, attribute: $1, owner: $2, budget: $3)
+    }
+
     var fileSelection: @MainActor (
         Element,
         ApplicationProcessIdentity,
@@ -59,8 +81,9 @@ struct DialogDiscoveryReaders {
     var metadata: @MainActor (
         Element,
         ApplicationProcessIdentity,
-        DialogOperationDeadline) async throws -> DialogElements = {
-        try await DialogMetadataReader.read($0, owner: $1, budget: $2)
+        DialogOperationDeadline,
+        DialogMetadataReader.PanelChildren?) async throws -> DialogElements = {
+        try await DialogMetadataReader.read($0, owner: $1, budget: $2, panelChildren: $3)
     }
 
     var classificationReadable: @MainActor (Element) -> Bool = { element in

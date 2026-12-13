@@ -14,6 +14,7 @@ final class DialogPreparedActionStore {
         let resolvedButtonTitle: String
         let resolvedButtonIdentifier: String?
         let createdAt: Date
+        var nativePanel = false
     }
 
     private let capacity: Int

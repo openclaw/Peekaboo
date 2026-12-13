@@ -35,7 +35,8 @@ extension DialogService {
                     button: candidate.button,
                     resolvedButtonTitle: buttonTitle,
                     resolvedButtonIdentifier: buttonIdentifier,
-                    createdAt: Date()))
+                    createdAt: Date(),
+                    nativePanel: candidate.nativePanel))
                 return receipt
             }
         } catch is CancellationError {
@@ -171,7 +172,8 @@ extension DialogService {
             return try await self.readDialogMetadata(
                 for: selected.dialog,
                 owner: selected.target.identity.processIdentity,
-                resolvedTarget: resolvedTarget)
+                resolvedTarget: resolvedTarget,
+                panelChildren: selected.panel?.hierarchy)
         }
     }
 }
@@ -179,6 +181,7 @@ extension DialogService {
 @MainActor
 extension DialogService {
     enum DialogCandidateMembership: Equatable {
+        case preparedButton
         case structuralMutation
         case readOnlyCompatible
         case filePanel
@@ -189,6 +192,7 @@ extension DialogService {
         let resolvedTarget: ResolvedDialogTargetEvidence
         let window: Element
         let dialog: Element
+        var panel: DialogNativePanel?
     }
 
     struct PreparedActionCandidate {
@@ -198,6 +202,7 @@ extension DialogService {
         let dialog: Element
         let button: Element
         var discoveryProof: DialogDiscoverySelectionProof?
+        var nativePanel = false
     }
 
     enum DialogPresence: Equatable {
@@ -211,15 +216,18 @@ extension DialogService {
         let structural: [Element]
         let legacy: [Element]
         let evidence: [Element: DialogElementEvidence]
+        let panels: [Element: DialogNativePanel]
 
         init(
             structural: [Element],
             legacy: [Element],
-            evidence: [Element: DialogElementEvidence] = [:])
+            evidence: [Element: DialogElementEvidence] = [:],
+            panels: [Element: DialogNativePanel] = [:])
         {
             self.structural = structural
             self.legacy = legacy
             self.evidence = evidence
+            self.panels = panels
         }
     }
 
@@ -245,16 +253,17 @@ extension DialogService {
         }
         let dialogs = try await self.targetedDialogCandidates(
             target: request.target,
-            membership: .structuralMutation)
+            membership: .preparedButton)
         guard dialogs.count == 1, let candidate = dialogs.first else {
             throw self.dialogCandidateRefusal(target: request.target, candidates: dialogs)
         }
         let resolvedTarget = try self.resolvedTargetWithUniqueWindowProof(
             candidate,
             candidates: dialogs)
-        let matches = self.semanticButtons(in: candidate.dialog, request: request)
+        let buttons = candidate.panel?.buttons ?? self.collectButtons(from: candidate.dialog)
+        let matches = self.semanticButtons(in: buttons, request: request)
         guard matches.count == 1, let button = matches.first else {
-            let available = self.collectButtons(from: candidate.dialog).enumerated().map { index, button in
+            let available = buttons.enumerated().map { index, button in
                 let title = button.title() ?? "untitled"
                 return "\(index):\(title)"
             }.joined(separator: ", ")
@@ -273,7 +282,8 @@ extension DialogService {
             resolvedTarget: resolvedTarget,
             window: candidate.window,
             dialog: candidate.dialog,
-            button: button)]
+            button: button,
+            nativePanel: candidate.panel != nil)]
     }
 
     func targetedDialogCandidates(
@@ -341,7 +351,8 @@ extension DialogService {
             let freshDialogs = try await self.freshDialogElements(
                 in: handle.element,
                 owner: processIdentity,
-                budget: discoveryBudget)
+                budget: discoveryBudget,
+                inspectPanels: membership == .readOnlyCompatible || membership == .preparedButton)
             let selectedDialogs = membership == .filePanel
                 ? Self.filePanelElements(
                     in: freshDialogs,
@@ -354,7 +365,8 @@ extension DialogService {
                     target: exactWindow,
                     resolvedTarget: resolvedTarget,
                     window: handle.element,
-                    dialog: dialog))
+                    dialog: dialog,
+                    panel: freshDialogs.panels[dialog]))
             }
             if membership == .readOnlyCompatible {
                 for dialog in freshDialogs.legacy {
@@ -380,10 +392,13 @@ extension DialogService {
         return switch membership {
         case .structuralMutation, .filePanel:
             structuralCandidates
-        case .readOnlyCompatible:
-            DialogElementClassifier.preferredReadCandidates(
-                structural: structuralCandidates,
-                legacy: legacyCandidates)
+        case .preparedButton, .readOnlyCompatible:
+            Self.removingSheetAliases(
+                membership == .preparedButton ? structuralCandidates : DialogElementClassifier.preferredReadCandidates(
+                    structural: structuralCandidates,
+                    legacy: legacyCandidates),
+                window: { $0.window },
+                panel: { $0.panel?.root })
         }
     }
 
@@ -490,19 +505,23 @@ extension DialogService {
     func freshDialogElements(
         in window: Element,
         owner: ApplicationProcessIdentity,
-        budget suppliedBudget: DialogOperationDeadline? = nil) async throws -> FreshDialogElements
+        budget suppliedBudget: DialogOperationDeadline? = nil,
+        inspectPanels: Bool = false) async throws -> FreshDialogElements
     {
         let budget = try suppliedBudget ?? DialogOperationDeadline.resolve(operationName: "dialog hierarchy discovery")
         var structuralDialogs: [Element] = []
         var legacyDialogs: [Element] = []
         var dialogEvidence: [Element: DialogElementEvidence] = [:]
         var visited: Set<Element> = []
-        var stack = [window]
+        var panels: [Element: DialogNativePanel] = [:]
+        var stack: [(element: Element, parent: Element?, panel: DialogNativePanel?)] = [(window, nil, nil)]
 
-        while let element = stack.popLast() {
+        while let (element, parent, enclosingPanel) = stack.popLast() {
             try budget.check()
             guard visited.insert(element).inserted else { continue }
-            let node = try await self.discoveryReaders.hierarchyNode(element, owner, budget)
+            let read = enclosingPanel?.isColumnContent(element, parent: parent) == true
+                ? self.discoveryReaders.columnNode : self.discoveryReaders.hierarchyNode
+            let node = try await read(element, owner, budget)
             try budget.check()
             let evidence = node.evidence
             if DialogElementClassifier.isStructuralDialog(evidence) {
@@ -514,18 +533,36 @@ extension DialogService {
                 legacyDialogs.append(element)
                 dialogEvidence[element] = evidence
             }
-            stack.append(contentsOf: node.children.reversed())
+            var panel = enclosingPanel
+            if inspectPanels, DialogNativePanel.matches(evidence), element == window || evidence.role == "AXSheet" {
+                panel = DialogNativePanel(root: element)
+                panels[element] = panel
+            }
+            try await panel?.record(
+                element,
+                parent: parent,
+                node: node,
+                readers: self.discoveryReaders,
+                owner: owner,
+                budget: budget)
+            try budget.check()
+            stack.append(contentsOf: node.children.reversed().map { ($0, element, panel) })
+        }
+        if panels[window]?.hasActionPair == true, legacyDialogs.contains(window) {
+            legacyDialogs.removeAll { $0 == window }
+            structuralDialogs.append(window)
         }
         return FreshDialogElements(
             structural: DialogTraversal.preferredStructuralDialogs(
                 in: window,
                 candidates: structuralDialogs),
             legacy: legacyDialogs,
-            evidence: dialogEvidence)
+            evidence: dialogEvidence,
+            panels: panels)
     }
 
-    func semanticButtons(in dialog: Element, request: DialogActionPreparationRequest) -> [Element] {
-        let buttons = self.collectButtons(from: dialog).filter { button in
+    func semanticButtons(in candidates: [Element], request: DialogActionPreparationRequest) -> [Element] {
+        let buttons = candidates.filter { button in
             Self.isEligiblePreparedButton(button)
         }
         switch request.kind {
@@ -564,13 +601,15 @@ extension DialogService {
             try Task.checkCancellation()
             return
         }
-        try await self.revalidateDialogTarget(
+        let current = try await self.revalidateDialogTarget(
             target: entry.receipt.target,
             retainedWindow: entry.window,
             retainedDialog: entry.dialog,
-            operation: "AXPress")
+            operation: "AXPress",
+            membership: .preparedButton)
 
-        let buttons = self.semanticButtons(in: entry.dialog, request: entry.request)
+        let buttons = self.semanticButtons(
+            in: current.panel?.buttons ?? self.collectButtons(from: entry.dialog), request: entry.request)
         guard buttons.count == 1,
               let button = buttons.first,
               Self.sameElement(button, entry.button),
@@ -608,7 +647,8 @@ extension DialogService {
 
         let freshDialogs = try await self.freshDialogElements(
             in: currentWindow.element,
-            owner: expected.identity.processIdentity)
+            owner: expected.identity.processIdentity,
+            inspectPanels: membership == .preparedButton)
         let selectedDialogs = membership == .filePanel
             ? Self.filePanelElements(
                 in: freshDialogs,
@@ -641,7 +681,8 @@ extension DialogService {
                 application: application,
                 window: window),
             window: currentWindow.element,
-            dialog: selectedDialogs[0])
+            dialog: selectedDialogs[0],
+            panel: freshDialogs.panels[selectedDialogs[0]])
     }
 
     static func isValidDialogTargetRevalidation(
@@ -657,18 +698,30 @@ extension DialogService {
             observation.retainedDialogMatches
     }
 
+    static func disappearanceDeadline(
+        nativePanel: Bool,
+        now: ContinuousClock.Instant = .now,
+        budget: DialogOperationDeadline? = DialogOperationDeadline.current) -> ContinuousClock.Instant
+    {
+        // A remote file panel can lose its AX handle before its closing animation leaves WindowServer.
+        let delay: Duration = nativePanel ? .seconds(2) : .milliseconds(750)
+        let deadline = now.advanced(by: delay)
+        return min(deadline, budget?.deadline ?? deadline)
+    }
+
     func verifyPreparedDialogPresence(_ entry: DialogPreparedActionStore.Entry) async -> DialogPresence {
-        let deadline = Date().addingTimeInterval(0.75)
+        let deadline = Self.disappearanceDeadline(nativePanel: entry.nativePanel)
         var lastPresence = DialogPresence.unreadable
         repeat {
             lastPresence = self.preparedDialogPresence(entry)
             if lastPresence == .absent {
                 return .absent
             }
-            if Date() < deadline {
-                try? await Task.sleep(for: .milliseconds(25))
+            if ContinuousClock.now < deadline {
+                let next = ContinuousClock.now.advanced(by: .milliseconds(25))
+                try? await Task.sleep(until: min(deadline, next), clock: .continuous)
             }
-        } while Date() < deadline && !Task.isCancelled
+        } while ContinuousClock.now < deadline && !Task.isCancelled
         return lastPresence
     }
 
@@ -742,11 +795,12 @@ extension DialogService {
     func readDialogMetadata(
         for dialog: Element,
         owner: ApplicationProcessIdentity,
-        resolvedTarget: ResolvedDialogTargetEvidence? = nil) async throws -> DialogElements
+        resolvedTarget: ResolvedDialogTargetEvidence? = nil,
+        panelChildren: DialogMetadataReader.PanelChildren? = nil) async throws -> DialogElements
     {
         let budget = try DialogOperationDeadline.resolve(operationName: "dialog metadata extraction")
         try budget.check()
-        let metadata = try await self.discoveryReaders.metadata(dialog, owner, budget)
+        let metadata = try await self.discoveryReaders.metadata(dialog, owner, budget, panelChildren)
         try budget.check()
         return DialogElements(
             dialogInfo: metadata.dialogInfo,
