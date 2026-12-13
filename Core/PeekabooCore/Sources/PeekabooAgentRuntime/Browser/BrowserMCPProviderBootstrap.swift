@@ -20,7 +20,7 @@ enum BrowserMCPProviderBootstrap {
     }
     if (!root) throw new Error('Peekaboo: pinned Chrome DevTools MCP package missing');
     const metadata = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
-    if (metadata.name !== 'chrome-devtools-mcp' || metadata.version !== '1.15.0') {
+    if (metadata.name !== 'chrome-devtools-mcp' || metadata.version !== '1.16.0') {
       throw new Error('Peekaboo: unexpected Chrome DevTools MCP package');
     }
     // Ambient provider configuration must never change the owner's audited options or filesystem boundary.
@@ -52,19 +52,19 @@ enum BrowserMCPProviderBootstrap {
         if (url === transportTarget) {
           const source = Buffer.from(result.source);
           if (createHash('sha256').update(source).digest('hex') !==
-              '348c001337b4c3d5baa8de48f2124df1d7a06fc896e2eb3af914570e1c01ea06') {
+              '3bea07664a15b6bf2adc69353bae817818f4ba8b0615207e1c18d1702171131e') {
             throw new Error('Peekaboo: unaudited Chrome DevTools MCP browser dependencies');
           }
           let patched = replaceOnce(source.toString('utf8'),
-            'let a=new dQ(e,[],{followRedirects:!0,',
-            'let a=new dQ(e,[],{followRedirects:!1,');
+            'let a=new gQ(e,[],{followRedirects:!0,',
+            'let a=new gQ(e,[],{followRedirects:!1,');
           patched = replaceOnce(patched, 'handshakeTimeout:o.handshakeTimeout,', 'handshakeTimeout:60000,');
           return {...result, source: patched};
         }
         if (url === browserTarget) {
           const source = Buffer.from(result.source);
           if (createHash('sha256').update(source).digest('hex') !==
-              '8667fa36062c40feac71c7e9db1c3969ee8f56dd159a3e7040c5d3a44c8aa8b0') {
+              '3b6badbef24b3ea5f25e1fb7117bd794209bf0793ec9fb1bb939c0b983c124f4') {
             throw new Error('Peekaboo: unaudited Chrome DevTools MCP browser transport');
           }
           const before = 'const connectOptions = {';
@@ -80,7 +80,7 @@ enum BrowserMCPProviderBootstrap {
         if (url !== target) return result;
         const source = Buffer.from(result.source);
         if (createHash('sha256').update(source).digest('hex') !==
-            'fe299a8c2b33b4870f27298509b44e711a0a42ccfa38e69731e1983ef415c128') {
+            'd1831145d9356f58c84b3ad98e1004e87c28ef57c884bc681399956d5b90a943') {
           throw new Error('Peekaboo: unaudited Chrome DevTools MCP ToolHandler');
         }
         const before = 'const devToolsData = await context.getDevToolsData(page);\\n' +

@@ -768,8 +768,7 @@ final class BrowserMCPSessionManager: @unchecked Sendable {
                         expectedProviderSessionEpoch: expectedSessionBinding.providerSessionEpoch,
                         connectionPolicy: .requireExistingLiveReceipt)
                     let currentUIDs = BrowserMCPProviderSnapshotParser.providerUIDs(in: preflight.response)
-                    // chrome-devtools-mcp v1.15.0 preserves a UID only for the same per-page
-                    // loaderId/backendNodeId pair. The pinned dependency contract checks that identity rule.
+                    // The provider preserves a UID only for the same page-local loaderId/backendNodeId pair.
                     guard !preflight.response.isError,
                           preflight.actionFailure == nil,
                           currentUIDs.isSuperset(of: elementPreflight.providerUIDs)
