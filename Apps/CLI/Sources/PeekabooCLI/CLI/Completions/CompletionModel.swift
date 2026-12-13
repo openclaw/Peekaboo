@@ -2,10 +2,6 @@ import Commander
 import Foundation
 
 /// Shell-completion document rendered from Commander metadata.
-///
-/// `CompletionScriptDocument` is the single source of truth for completion
-/// generation. It is derived from `CommanderCommandDescriptor` values, which are
-/// already the canonical source for help output and command discovery.
 struct CompletionScriptDocument {
     let commandName: String
     let commands: [CompletionCommand]
@@ -77,7 +73,7 @@ struct CompletionCommand {
                 choices: CompletionValueCatalog.argumentChoices(for: path, index: index, label: argument.label)
             )
         }
-        self.options = Self.makeOptions(from: descriptor.metadata.signature, path: path)
+        self.options = Self.makeOptions(from: descriptor.metadata.signature)
         self.subcommands = descriptor.subcommands
             .filter { !$0.metadata.name.hasPrefix("_") }
             .sorted { $0.metadata.name < $1.metadata.name }
@@ -143,7 +139,7 @@ struct CompletionCommand {
         }
     }
 
-    private static func makeOptions(from signature: CommandSignature, path: [String]) -> [CompletionOption] {
+    private static func makeOptions(from signature: CommandSignature) -> [CompletionOption] {
         let flags = signature.flags.map { flag in
             CompletionOption.flag(
                 names: self.uniqueNames(flag.names.map(\.completionSpelling)),
@@ -158,7 +154,6 @@ struct CompletionCommand {
                 valueName: option.label,
                 help: option.help ?? "No description provided",
                 valueChoices: CompletionValueCatalog.optionChoices(
-                    for: path,
                     label: option.label,
                     names: names
                 )
@@ -204,10 +199,6 @@ struct CompletionOption {
     let valueName: String?
     let valueChoices: [CompletionChoice]
 
-    var takesValue: Bool {
-        self.valueName != nil
-    }
-
     static func flag(names: [String], help: String) -> CompletionOption {
         CompletionOption(names: names, help: help, valueName: nil, valueChoices: [])
     }
@@ -222,10 +213,6 @@ struct CompletionOption {
     }
 }
 
-/// A single suggested completion value with optional help text.
-///
-/// `CompletionChoice` is used for subcommands and curated value suggestions for
-/// positional arguments or option values.
 struct CompletionChoice {
     let value: String
     let help: String?
@@ -233,9 +220,6 @@ struct CompletionChoice {
 
 /// Central registry for curated completion values that cannot be inferred from
 /// Commander metadata alone.
-///
-/// Most command structure comes directly from descriptors. This catalog is only
-/// for constrained value sets such as `completions [shell]` or `--log-level`.
 enum CompletionValueCatalog {
     static func argumentChoices(for path: [String], index: Int, label: String) -> [CompletionChoice] {
         if path == ["completions"], index == 0, label == "shell" {
@@ -246,7 +230,7 @@ enum CompletionValueCatalog {
         return []
     }
 
-    static func optionChoices(for path: [String], label: String, names: [String]) -> [CompletionChoice] {
+    static func optionChoices(label: String, names: [String]) -> [CompletionChoice] {
         if names.contains("--log-level"), label == "logLevel" {
             return LogLevel.allCases.map { level in
                 CompletionChoice(value: level.cliValue, help: nil)
@@ -256,8 +240,6 @@ enum CompletionValueCatalog {
     }
 }
 
-/// Dispatches shell-completion rendering to the appropriate shell-specific
-/// renderer.
 enum CompletionScriptRenderer {
     static func render(document: CompletionScriptDocument, for targetShell: CompletionsCommand.Shell) -> String {
         switch targetShell {
@@ -269,10 +251,6 @@ enum CompletionScriptRenderer {
             FishCompletionRenderer().render(document: document)
         }
     }
-}
-
-protocol ShellCompletionRendering {
-    func render(document: CompletionScriptDocument) -> String
 }
 
 extension CommanderName {

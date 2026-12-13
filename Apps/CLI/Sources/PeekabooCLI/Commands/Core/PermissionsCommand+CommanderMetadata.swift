@@ -6,8 +6,7 @@ extension PermissionsCommand.StatusSubcommand: CommanderSignatureProviding {
             flags: [
                 .commandFlag(
                     "all-sources",
-                    help: "Show bridge and local permission status side by side",
-                    long: "all-sources"
+                    help: "Show bridge and local permission status side by side"
                 ),
             ]
         )

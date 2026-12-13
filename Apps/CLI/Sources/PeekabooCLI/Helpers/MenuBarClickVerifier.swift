@@ -125,7 +125,7 @@ struct MenuBarClickVerifier {
             } catch is CancellationError {
                 throw CancellationError()
             } catch {
-                try await Task.sleep(nanoseconds: 120_000_000)
+                try await Task.sleep(for: .milliseconds(120), clock: .suspending)
                 continue
             }
 
@@ -135,7 +135,7 @@ struct MenuBarClickVerifier {
                 ownerName: target.ownerName,
                 bundleIdentifier: target.bundleIdentifier
             ) {
-                try await Task.sleep(nanoseconds: 120_000_000)
+                try await Task.sleep(for: .milliseconds(120), clock: .suspending)
                 continue
             }
 
@@ -157,7 +157,7 @@ struct MenuBarClickVerifier {
                 )
             }
 
-            try await Task.sleep(nanoseconds: 120_000_000)
+            try await Task.sleep(for: .milliseconds(120), clock: .suspending)
         }
 
         return nil
@@ -232,7 +232,7 @@ struct MenuBarClickVerifier {
             } catch {
                 // Verification is best-effort; retry transient accessibility failures.
             }
-            try await Task.sleep(nanoseconds: 100_000_000)
+            try await Task.sleep(for: .milliseconds(100), clock: .suspending)
         }
         return false
     }
@@ -272,7 +272,7 @@ struct MenuBarClickVerifier {
                     )
                 }
             }
-            try await Task.sleep(nanoseconds: 100_000_000)
+            try await Task.sleep(for: .milliseconds(100), clock: .suspending)
         }
         return nil
     }
@@ -346,7 +346,7 @@ struct MenuBarClickVerifier {
 
             let candidates = snapshot.candidates
             if candidates.isEmpty {
-                try await Task.sleep(nanoseconds: 100_000_000)
+                try await Task.sleep(for: .milliseconds(100), clock: .suspending)
                 continue
             }
 
@@ -365,7 +365,7 @@ struct MenuBarClickVerifier {
                 return resolution
             }
 
-            try await Task.sleep(nanoseconds: 100_000_000)
+            try await Task.sleep(for: .milliseconds(100), clock: .suspending)
         }
 
         return nil

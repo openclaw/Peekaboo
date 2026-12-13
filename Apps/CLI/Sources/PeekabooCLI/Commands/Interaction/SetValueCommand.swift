@@ -8,13 +8,8 @@ import PeekabooFoundation
 @MainActor
 struct SetValueCommand: ConfirmedActionOutputFormattable, ErrorHandlingCommand, OutputFormattable,
 RuntimeBackedCommand {
-    @Argument(help: "Value to set")
     var value: String?
-
-    @Option(help: "Element ID or query to set")
     var on: String?
-
-    @Option(help: "Snapshot ID, or 'latest' (uses latest if not specified)")
     var snapshot: String?
 
     @OptionGroup var target: InteractionTargetOptions
@@ -36,7 +31,7 @@ RuntimeBackedCommand {
                 focusOptions: self.focusOptions
             ),
             prepare: {
-                try (self.requireTarget(), self.requireValue())
+                try (requiredElementTarget(self.on), self.requireValue())
             },
             operation: { automation, target, value, snapshotId in
                 try await AutomationServiceBridge.setValue(
@@ -61,13 +56,6 @@ RuntimeBackedCommand {
             },
             handleError: { self.handleError($0) }
         )
-    }
-
-    private func requireTarget() throws -> String {
-        guard let on = self.on?.trimmingCharacters(in: .whitespacesAndNewlines), !on.isEmpty else {
-            throw ValidationError("--on is required")
-        }
-        return on
     }
 
     private func requireValue() throws -> String {
@@ -103,7 +91,7 @@ extension SetValueCommand: PreRuntimeValidatingCommand {
         _ = try ElementActionCommandExecutor.validateRequest(
             snapshot: self.snapshot,
             target: self.target,
-            prepare: { try (self.requireTarget(), self.requireValue()) }
+            prepare: { try (requiredElementTarget(self.on), self.requireValue()) }
         )
     }
 }
@@ -130,14 +118,10 @@ extension SetValueCommand: CommanderSignatureProviding {
                 .commandOption("on", help: "Element ID or query to set", long: "on"),
                 .commandOption(
                     "snapshot",
-                    help: "Snapshot ID, or 'latest' (uses latest if not specified)",
-                    long: "snapshot"
+                    help: "Snapshot ID, or 'latest' (uses latest if not specified)"
                 ),
             ],
-            optionGroups: [
-                InteractionTargetOptions.commanderSignature(),
-                FocusCommandOptions.commanderSignature(),
-            ]
+            optionGroups: InteractionTargetOptions.withFocus()
         )
     }
 }
@@ -159,6 +143,13 @@ struct ElementActionCommandContext {
     let target: InteractionTargetOptions
     let focusOptions: FocusCommandOptions
     var requireExactWindow = false
+}
+
+func requiredElementTarget(_ target: String?) throws -> String {
+    guard let on = target?.trimmingCharacters(in: .whitespacesAndNewlines), !on.isEmpty else {
+        throw ValidationError("--on is required")
+    }
+    return on
 }
 
 @MainActor

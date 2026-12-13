@@ -254,12 +254,12 @@ struct SeeCommandTimeoutTests {
     func `parent cancellation remains cancellation`() async throws {
         let task = Task {
             try await SeeCommand.withWallClockTimeout(seconds: 5) {
-                try await Task.sleep(nanoseconds: 5_000_000_000)
+                try await Task.sleep(for: .seconds(5), clock: .suspending)
                 return "late"
             }
         }
 
-        try await Task.sleep(nanoseconds: 10_000_000)
+        try await Task.sleep(for: .milliseconds(10), clock: .suspending)
         task.cancel()
 
         await #expect(throws: CancellationError.self) {

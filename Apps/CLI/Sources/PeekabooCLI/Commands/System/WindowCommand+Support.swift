@@ -58,9 +58,7 @@ struct WindowIdentificationOptions: CommanderParsable, ApplicationResolvable {
         _ = try validatedMutationSelector(self.selector, allowMissingTarget: allowMissingTarget)
     }
 
-    /// Convert to WindowTarget for service layer
     func toWindowTarget() throws -> WindowTarget {
-        // Convert to WindowTarget for service layer
         if let windowId = self.windowId {
             return .windowId(windowId)
         }
@@ -72,7 +70,6 @@ struct WindowIdentificationOptions: CommanderParsable, ApplicationResolvable {
         } else if let index = windowIndex {
             return .index(app: appIdentifier, index: index)
         } else {
-            // Default to app's frontmost window
             return .application(appIdentifier)
         }
     }

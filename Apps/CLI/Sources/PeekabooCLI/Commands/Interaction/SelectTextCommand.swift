@@ -72,9 +72,7 @@ RuntimeBackedCommand {
     }
 
     func preparedRequest() throws -> (target: String, value: TextSelectionRequest) {
-        guard let on = self.on?.trimmingCharacters(in: .whitespacesAndNewlines), !on.isEmpty else {
-            throw ValidationError("--on is required")
-        }
+        let on = try requiredElementTarget(self.on)
         guard let text, !text.isEmpty else { throw ValidationError("Nonempty selection text is required") }
         guard let mode = TextSelectionType(rawValue: self.selectionType) else {
             throw ValidationError("--selection-type must be text, cursor_before, or cursor_after")
@@ -134,13 +132,11 @@ extension SelectTextCommand: CommanderSignatureProviding {
                 .commandOption("suffix", help: "Literal context immediately after the match", long: "suffix"),
                 .commandOption(
                     "selectionType",
-                    help: "text (default), cursor_before, or cursor_after",
-                    long: "selection-type"
+                    help: "text (default), cursor_before, or cursor_after"
                 ),
                 .commandOption(
                     "snapshot",
-                    help: "Fresh exact-window snapshot ID; latest when omitted",
-                    long: "snapshot"
+                    help: "Fresh exact-window snapshot ID; latest when omitted"
                 ),
             ],
             optionGroups: [InteractionTargetOptions.commanderSignature()]

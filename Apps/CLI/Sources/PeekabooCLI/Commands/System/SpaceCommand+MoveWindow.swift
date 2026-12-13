@@ -9,34 +9,14 @@ import PeekabooFoundation
 struct MoveWindowSubcommand: ActionOutputFormattable, ErrorHandlingCommand,
     OutputFormattable,
     InjectedRuntimeBackedCommand {
-    @Option(name: .long, help: "Target application name, bundle ID, or 'PID:12345'")
     var app: String?
-
-    @Option(name: .long, help: "Target application by process ID")
     var pid: Int32?
-
-    @Option(name: .long, help: "Target window by title (partial match supported)")
     var windowTitle: String?
-
-    @Option(name: .long, help: "Target window by index (0-based, frontmost is 0)")
     var windowIndex: Int?
-
-    @Option(
-        name: .long,
-        help: "Target window by CoreGraphics window id (window_id from `peekaboo window list --json`)"
-    )
     var windowId: Int?
-
-    @Option(name: .long, help: "Space number to move window to (1-based)")
     var to: Int?
-
-    @Flag(name: .long, help: "Move window to current Space")
     var toCurrent = false
-
-    @Flag(name: .long, help: "Switch to the target Space after moving")
     var follow = false
-
-    @Flag(name: .long, help: "Required explicit consent when --follow switches the visible Space")
     var foreground = false
     @RuntimeStorage var runtime: CommandRuntime?
 

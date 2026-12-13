@@ -1,10 +1,9 @@
 import Foundation
 import PeekabooCore
 
-@MainActor
-extension CaptureLiveCommand {
-    func buildOptions() throws -> CaptureOptions {
-        let duration = max(1, min(self.duration?.seconds ?? 60, 180))
+extension CaptureCommandSettings {
+    func buildOptions(duration requestedDuration: CLIDuration?) throws -> CaptureOptions {
+        let duration = max(1, min(requestedDuration?.seconds ?? 60, 180))
         let cadence = try CaptureCadence.validated(idleFps: self.idleFps, activeFps: self.activeFps)
         let threshold = min(max(self.threshold ?? 2.5, 0), 100)
         let heartbeat = max(self.heartbeat?.seconds ?? 5, 0)
@@ -30,6 +29,12 @@ extension CaptureLiveCommand {
             diffStrategy: diffStrategy,
             diffBudgetMs: diffBudgetMs
         )
+    }
+}
+
+extension CaptureLiveCommand {
+    func buildOptions() throws -> CaptureOptions {
+        try self.buildOptions(duration: self.duration)
     }
 
     func resolveOutputDirectory() throws -> URL {

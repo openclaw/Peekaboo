@@ -1,11 +1,10 @@
 import TauTUI
 
-/// Minimal loader component to keep chat rendering responsive without pulling in full spinner logic.
 @MainActor
 final class AgentChatLoader: Component {
     private var message: String
 
-    init(tui: TUI, message: String) {
+    init(message: String) {
         self.message = message
     }
 

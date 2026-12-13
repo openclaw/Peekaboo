@@ -39,17 +39,13 @@ extension ClipboardCommand {
 
         mutating func run(using runtime: CommandRuntime) async throws {
             self.runtime = runtime
-            self.logger.setJsonOutputMode(self.jsonOutput)
-            do {
+            try self.withClipboardErrorHandling {
                 let provider = try clipboardReadAccessProvider(self.services.clipboard)
                 let access = provider.readAccessStatus()
                 self.output(access) {
                     print("Clipboard policy (caller-local): \(access.policy.rawValue)")
                     print("Programmatic reads admitted: \(access.readAdmitted ? "yes" : "no"); contents not read")
                 }
-            } catch {
-                self.handleError(error)
-                throw ExitCode.failure
             }
         }
     }
@@ -72,9 +68,7 @@ extension ClipboardCommand {
 
         mutating func run(using runtime: CommandRuntime) async throws {
             self.runtime = runtime
-            self.logger.setJsonOutputMode(self.jsonOutput)
-
-            do {
+            try self.withClipboardErrorHandling {
                 let preferType = self.prefer.flatMap { UTType($0) }
                 guard let result = try readClipboard(
                     self.services.clipboard, prefer: preferType, allowPrompt: self.allowPrompt
@@ -121,9 +115,6 @@ extension ClipboardCommand {
                         )
                     }
                 }
-            } catch {
-                self.handleError(error)
-                throw ExitCode.failure
             }
         }
     }
@@ -161,9 +152,7 @@ extension ClipboardCommand {
 
         mutating func run(using runtime: CommandRuntime) async throws {
             self.runtime = runtime
-            self.logger.setJsonOutputMode(self.jsonOutput)
-
-            do {
+            try self.withClipboardErrorHandling {
                 guard !self.allowPrompt || self.verify else {
                     throw ValidationError("--allow-prompt requires --verify when setting the clipboard")
                 }
@@ -203,9 +192,6 @@ extension ClipboardCommand {
                     )
                     printClipboardVerificationSummary(verification)
                 }
-            } catch {
-                self.handleError(error)
-                throw ExitCode.failure
             }
         }
     }
@@ -218,9 +204,7 @@ extension ClipboardCommand {
 
         mutating func run(using runtime: CommandRuntime) async throws {
             self.runtime = runtime
-            self.logger.setJsonOutputMode(self.jsonOutput)
-
-            do {
+            try self.withClipboardErrorHandling {
                 self.resolvedRuntime.beginInteractionMutation()
                 let actionResult = try self.services.clipboard.clearResult()
                 let outcome = try ClipboardMutationResultSemantics.requireSuccessfulOutcome(
@@ -241,9 +225,6 @@ extension ClipboardCommand {
                 self.output(payload, outcome: outcome) {
                     print("🧹 Cleared clipboard")
                 }
-            } catch {
-                self.handleError(error)
-                throw ExitCode.failure
             }
         }
     }
@@ -266,9 +247,7 @@ extension ClipboardCommand {
 
         mutating func run(using runtime: CommandRuntime) async throws {
             self.runtime = runtime
-            self.logger.setJsonOutputMode(self.jsonOutput)
-
-            do {
+            try self.withClipboardErrorHandling {
                 let slotName = self.slot ?? "0"
                 if self.allowPrompt {
                     try clipboardReadAccessProvider(self.services.clipboard).save(slot: slotName, allowPrompt: true)
@@ -289,9 +268,6 @@ extension ClipboardCommand {
                 self.output(payload) {
                     print("💾 Saved clipboard to slot \"\(slotName)\"")
                 }
-            } catch {
-                self.handleError(error)
-                throw ExitCode.failure
             }
         }
     }
@@ -311,9 +287,7 @@ extension ClipboardCommand {
 
         mutating func run(using runtime: CommandRuntime) async throws {
             self.runtime = runtime
-            self.logger.setJsonOutputMode(self.jsonOutput)
-
-            do {
+            try self.withClipboardErrorHandling {
                 self.resolvedRuntime.beginInteractionMutation()
                 let slotName = self.slot ?? "0"
                 let actionResult = try self.services.clipboard.restoreResult(slot: slotName)
@@ -338,9 +312,6 @@ extension ClipboardCommand {
                             "(\(actionResult.payload.utiIdentifier), \(actionResult.payload.data.count) bytes)"
                     )
                 }
-            } catch {
-                self.handleError(error)
-                throw ExitCode.failure
             }
         }
     }
@@ -528,4 +499,16 @@ private func normalizedClipboardTextData(_ data: Data) -> Data? {
         .replacingOccurrences(of: "\r\n", with: "\n")
         .replacingOccurrences(of: "\r", with: "\n")
         .data(using: .utf8)
+}
+
+extension RuntimeBackedCommand where Self: ErrorHandlingCommand {
+    fileprivate func withClipboardErrorHandling(_ body: () throws -> Void) throws {
+        self.logger.setJsonOutputMode(self.jsonOutput)
+        do {
+            try body()
+        } catch {
+            self.handleError(error)
+            throw ExitCode.failure
+        }
+    }
 }

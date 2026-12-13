@@ -5,14 +5,35 @@ import PeekabooCore
 import PeekabooFoundation
 
 @MainActor
-protocol CaptureWindowSelectorProviding {
-    var app: String? { get }
-    var pid: Int32? { get }
-    var windowTitle: String? { get }
-    var windowIndex: Int? { get }
+protocol CaptureCommandSettings: InjectedRuntimeBackedCommand {
+    static var captureSubcommand: String { get }
+    var app: String? { get set }
+    var pid: Int32? { get set }
+    var mode: String? { get set }
+    var windowTitle: String? { get set }
+    var windowIndex: Int? { get set }
+    var screenIndex: Int? { get set }
+    var region: String? { get set }
+    var captureFocus: LiveCaptureFocus { get set }
+    var captureEngine: String? { get set }
+    var idleFps: Double? { get set }
+    var activeFps: Double? { get set }
+    var threshold: Double? { get set }
+    var heartbeat: CLIDuration? { get set }
+    var quiet: CLIDuration? { get set }
+    var highlightChanges: Bool { get set }
+    var maxFrames: Int? { get set }
+    var maxMb: Int? { get set }
+    var resolutionCap: Double? { get set }
+    var diffStrategy: String? { get set }
+    var diffBudget: CLIDuration? { get set }
+
+    var path: String? { get set }
+    var autoclean: CLIDuration? { get set }
+    var videoOut: String? { get set }
 }
 
-extension CaptureWindowSelectorProviding {
+extension CaptureCommandSettings {
     func validatedCaptureWindowSelector(allowMissingTarget: Bool = false) throws -> InteractionTargetSelector {
         try validatedMutationSelector(
             InteractionTargetSelector(
@@ -28,8 +49,13 @@ extension CaptureWindowSelectorProviding {
     }
 }
 
-extension CaptureLiveCommand: CaptureWindowSelectorProviding {}
-extension CaptureActionCommand: CaptureWindowSelectorProviding {}
+extension CaptureLiveCommand: CaptureCommandSettings {
+    static let captureSubcommand = "live"
+}
+
+extension CaptureActionCommand: CaptureCommandSettings {
+    static let captureSubcommand = "action"
+}
 
 @MainActor
 func resolveExactCaptureWindowReference(
@@ -125,8 +151,9 @@ extension CaptureLiveCommand {
             throw ValidationError("capture live does not support multi-mode captures")
         }
     }
+}
 
-    /// Exposed internally for tests.
+extension CaptureCommandSettings {
     func resolveMode() throws -> LiveCaptureMode {
         if let explicit = self.mode {
             let normalized = explicit.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
@@ -135,7 +162,7 @@ extension CaptureLiveCommand {
             }
             guard let mode = LiveCaptureMode(rawValue: normalized) else {
                 throw ValidationError(
-                    "Unsupported capture live mode '\(explicit)'. Use screen, window, frontmost, or area."
+                    "Unsupported capture \(Self.captureSubcommand) mode '\(explicit)'. Use screen, window, frontmost, or area."
                 )
             }
             return mode
@@ -173,7 +200,7 @@ extension CaptureLiveCommand {
         return CGRect(x: x, y: y, width: width, height: height)
     }
 
-    private func displayInfo(for index: Int?) async throws -> (index: Int, uuid: String)? {
+    func displayInfo(for index: Int?) async throws -> (index: Int, uuid: String)? {
         guard let index else { return nil }
         let screens = self.services.screens.listScreens()
         guard let match = screens.first(where: { $0.index == index }) else {

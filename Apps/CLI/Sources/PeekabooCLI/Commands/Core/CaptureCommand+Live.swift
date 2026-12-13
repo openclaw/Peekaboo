@@ -6,64 +6,32 @@ import PeekabooFoundation
 @MainActor
 struct CaptureLiveCommand: ApplicationResolvable, ErrorHandlingCommand, OutputFormattable, RuntimeOptionsConfigurable,
 InjectedRuntimeBackedCommand {
-    // Targeting
-    @Option(name: .long, help: "Target application name, bundle ID, or 'PID:12345'") var app: String?
-    @Option(name: .long, help: "Target application by process ID") var pid: Int32?
-    @Option(
-        name: .long,
-        help: "Capture mode (screen, window, frontmost, area; region alias accepted)"
-    ) var mode: String?
-    @Option(name: .long, help: "Capture window with specific title") var windowTitle: String?
-    @Option(name: .long, help: "Window index to capture") var windowIndex: Int?
-    @Option(name: .long, help: "Screen index for screen captures") var screenIndex: Int?
-    @Option(name: .long, help: "Region to capture as x,y,width,height (global display coordinates)") var region: String?
-    @Option(
-        name: .long,
-        help: "Focus behavior: background (default), foreground (activate target), " +
-            "or legacy auto"
-    ) var captureFocus: LiveCaptureFocus =
-        .background
-    @Option(
-        name: .long,
-        help: """
-        Capture engine: auto|modern|sckit|classic|cg (default: auto).
-        modern/sckit force ScreenCaptureKit; classic/cg force CGWindowList;
-        auto follows the selected host's capture policy.
-        Overrides stay caller-local unless --bridge-socket or PEEKABOO_BRIDGE_SOCKET selects a compatible host.
-        --no-remote always selects the caller.
-        """
-    ) var captureEngine: String?
+    var app: String?
+    var pid: Int32?
+    var mode: String?
+    var windowTitle: String?
+    var windowIndex: Int?
+    var screenIndex: Int?
+    var region: String?
+    var captureFocus: LiveCaptureFocus = .background
+    var captureEngine: String?
 
-    // Behavior
-    @Option(name: .long, help: "Duration (bare values are milliseconds; default 60s, max 180s)")
     var duration: CLIDuration?
-    @Option(name: .long, help: "Idle FPS during quiet periods (default 2, range 0.1...5)") var idleFps: Double?
-    @Option(name: .long, help: "Active FPS during motion (default 8, range 0.5...15; must be >= idle)")
+    var idleFps: Double?
     var activeFps: Double?
-    @Option(name: .long, help: "Whole-frame change percent to keep motion frames (default 2.5; 0 keeps all)")
     var threshold: Double?
-    @Option(
-        name: .customLong("heartbeat"),
-        help: "Heartbeat keyframe interval (default 5s, 0 disables)"
-    ) var heartbeat: CLIDuration?
-    @Option(name: .customLong("quiet"), help: "Calm period before returning to idle (default 1s)")
+    var heartbeat: CLIDuration?
     var quiet: CLIDuration?
-    @Flag(name: .long, help: "Overlay motion boxes on kept frames") var highlightChanges = false
-    @Option(name: .long, help: "Max frames before stopping (soft cap, default 800)") var maxFrames: Int?
-    @Option(name: .long, help: "Max megabytes before stopping (soft cap, optional)") var maxMb: Int?
-    @Option(name: .long, help: "Resolution cap (largest dimension, default 1440)") var resolutionCap: Double?
-    @Option(name: .long, help: "Diff strategy: fast|quality (default fast)") var diffStrategy: String?
-    @Option(
-        name: .customLong("diff-budget"),
-        help: "Diff time budget in milliseconds before falling back to fast " +
-            "(default 30 when quality)"
-    ) var diffBudget: CLIDuration?
+    var highlightChanges = false
+    var maxFrames: Int?
+    var maxMb: Int?
+    var resolutionCap: Double?
+    var diffStrategy: String?
+    var diffBudget: CLIDuration?
 
-    /// Output
-    @Option(name: .long, help: "Output directory (defaults to temp capture session)") var path: String?
-    @Option(name: .customLong("autoclean"), help: "Time before temp sessions auto-clean (default 7200s)")
+    var path: String?
     var autoclean: CLIDuration?
-    @Option(name: .long, help: "Optional MP4 output path (built from kept frames)") var videoOut: String?
+    var videoOut: String?
 
     @RuntimeStorage var runtime: CommandRuntime?
     var runtimeOptions = CommandRuntimeOptions()
