@@ -1,19 +1,12 @@
 ---
-summary: 'Review Grok 4 Implementation Guide for Peekaboo guidance'
+summary: 'Grok 4 provider integration and xAI API configuration'
 read_when:
-  - 'planning work related to grok 4 implementation guide for peekaboo'
-  - 'debugging or extending features described here'
+  - 'Configuring Grok or testing its tool calls'
 ---
 
 # Grok 4 Implementation Guide for Peekaboo
 
-## Implementation Status: IMPLEMENTED ✅
-
-**As of 2025-01-27, Grok models are now implemented in Peekaboo!** You can use Grok models by setting your xAI API key.
-
-## Overview
-
-This document outlines the implementation plan for integrating xAI's Grok 4 model into Peekaboo. Grok 4 is xAI's flagship reasoning model, designed to deliver truthful, insightful answers with native tool use and real-time search integration.
+Peekaboo supported Grok by 2025-01-27. Set your xAI API key to use it. The Grok 4 integration plan covers reasoning, native tool use and real-time search.
 
 ## API Information
 
@@ -570,7 +563,7 @@ extension ModelProvider {
 
 ### 4. Testing Implementation
 
-Create comprehensive tests:
+Test the provider:
 
 ```swift
 // File: Core/PeekabooCore/Tests/PeekabooTests/GrokModelTests.swift
@@ -667,6 +660,6 @@ PEEKABOO_AI_PROVIDERS="grok/grok-4.3" ./peekaboo analyze image.png "What is show
 
 1. Implement the GrokModel class with proper parameter filtering
 2. Add model registration to ModelProvider
-3. Write comprehensive tests
+3. Write provider tests
 4. Document usage in README and CLAUDE.md
 5. Consider adding support for Grok-specific features like native search integration

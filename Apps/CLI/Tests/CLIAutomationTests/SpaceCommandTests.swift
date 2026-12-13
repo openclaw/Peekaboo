@@ -638,12 +638,6 @@ private struct SpaceHarnessContext {
 
 // MARK: - Response types shared by tests
 
-private struct SpaceListResponse: Codable {
-    let success: Bool
-    let data: SpaceListData?
-    let error: String?
-}
-
 private struct SpaceListData: Codable {
     let spaces: [SpaceData]
 }

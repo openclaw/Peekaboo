@@ -1,21 +1,20 @@
 ---
-summary: 'Review Peekaboo 3.0 System Specification guidance'
+summary: 'Peekaboo 3.0 architecture for the CLI, Mac app, agent runtime and MCP'
 read_when:
-  - 'planning work related to peekaboo 3.0 system specification'
-  - 'debugging or extending features described here'
+  - 'Tracing responsibilities across the 3.0 modules'
 ---
 
 # Peekaboo 3.0 System Specification
 
 **Status:** Living document · **Last updated:** 2025-11-14
 
-Peekaboo 3.0 is the single automation stack powering the CLI, macOS app, agent runtime, and MCP integrations. This spec replaces older menu-bar-only drafts and captures the source-of-truth architecture reflected in the current codebase (`PeekabooAutomation`, `PeekabooAgentRuntime`, `PeekabooVisualizer`, CLI targets, and the Peekaboo.app bundle).
+This specification replaces the menu-bar-only drafts. It covers the CLI targets, Peekaboo.app, MCP integrations and their shared modules: `PeekabooAutomation`, `PeekabooAgentRuntime` and `PeekabooVisualizer`.
 
 ---
 
 ## 1. Vision & Scope
 
-Peekaboo’s mission is to make macOS GUI automation as deterministic—and debuggable—as modern web automation. Key principles:
+The design aims to make macOS GUI automation as predictable and debuggable as web automation:
 
 1. **CLI-first:** Every capability must be exposed through the `peekaboo` binary. Other surfaces (Peekaboo.app, agents, MCP) are thin shells over the same Swift services.
 2. **Semantic interaction:** Commands operate on accessibility metadata (roles, labels, element IDs) instead of raw coordinates wherever possible.

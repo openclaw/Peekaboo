@@ -1,24 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { buildDocsFixture } from './docs-site-fixture.mjs';
-
-function renderCode(t, language, source) {
-  const html = buildDocsFixture(t, {
-    'index.md': `# Fixture\n\n\`\`\`${language}\n${source}\n\`\`\`\n`,
-  }).readPage();
-  const code = html.match(/<pre><code[^>]*>([\s\S]*?)<\/code><\/pre>/)?.[1];
-  assert.ok(code !== undefined, 'missing rendered code block');
-  // Remove only exact span wrappers that this renderer owns. Literal source
-  // markup remains escaped until these wrappers have been removed.
-  let text = code.replaceAll('</span>', '');
-  for (const cls of ['hl-s', 'hl-c', 'hl-p', 'hl-f', 'hl-cmd', 'hl-n', 'hl-k', 'hl-m', 'hl-t']) {
-    text = text.replaceAll(`<span class="${cls}">`, '');
-  }
-  const copyable = text.replace(/&quot;/g, '"').replace(/&#39;/g, "'")
-    .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
-  assert.equal(copyable, source);
-  return code;
-}
+import { renderCode } from './docs-site-fixture.mjs';
 
 test('syntax highlighting preserves private-use characters in valid shell paths and YAML keys', (t) => {
   renderCode(t, 'bash', 'cat \ue000report\uf8ff.txt --lines 12');

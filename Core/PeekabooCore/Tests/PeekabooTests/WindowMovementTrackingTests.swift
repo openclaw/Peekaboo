@@ -100,17 +100,10 @@ struct WindowMovementTrackingTests {
         }
     }
 
-    private static func absentWindowID() throws -> CGWindowID {
-        // A tracker miss falls back to WindowServer, including off-Space windows.
-        let windows = CGWindowListCopyWindowInfo(.optionAll, kCGNullWindowID) as? [[String: Any]] ?? []
-        let liveIDs = Set(windows.compactMap { $0[kCGWindowNumber as String] as? CGWindowID })
-        return try #require((1...CGWindowID.max).reversed().first { !liveIDs.contains($0) })
-    }
-
     @Test
     @MainActor
     func `Returns stale when tracked window disappears`() async throws {
-        let windowID = try Self.absentWindowID()
+        let windowID = try AutomationTestFixtures.absentWindowID()
         let snapshot = UIAutomationSnapshot(
             applicationBundleId: "com.apple.TextEdit",
             windowTitle: "Notes",
@@ -135,7 +128,7 @@ struct WindowMovementTrackingTests {
     @Test
     @MainActor
     func `Returns stale when window without snapshot bounds disappears`() async throws {
-        let windowID = try Self.absentWindowID()
+        let windowID = try AutomationTestFixtures.absentWindowID()
         let snapshot = UIAutomationSnapshot(
             applicationProcessId: 321,
             windowID: windowID)

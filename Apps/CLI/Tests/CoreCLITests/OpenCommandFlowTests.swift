@@ -232,12 +232,17 @@ struct AppCommandLaunchFlowTests {
         #expect(applicationService.frontmostCallCount > 0)
     }
 
-    @Test
-    func `Switch verify rejects a different process with the same display name`() async throws {
+    @Test(arguments: [
+        (impostorBundle: "com.example.notes.helper", destination: "com.example.notes"),
+        ("com.example.notes", "PID:88"),
+    ])
+    func `Switch verify rejects a different process with the same name`(
+        impostorBundle: String, destination: String
+    ) async throws {
         let impostor = ServiceApplicationInfo(
             processIdentifier: 77,
             processStartIdentity: 7001,
-            bundleIdentifier: "com.example.notes.helper",
+            bundleIdentifier: impostorBundle,
             name: "Notes"
         )
         let target = ServiceApplicationInfo(
@@ -248,35 +253,7 @@ struct AppCommandLaunchFlowTests {
         )
         let applicationService = RecordingApplicationService(applications: [impostor, target])
         var command = AppCommand.SwitchSubcommand()
-        command.to = "com.example.notes"
-        command.foreground = true
-        command.verify = true
-
-        await #expect(throws: ExitCode.self) {
-            try await command.run(using: self.makeRuntime(applicationService: applicationService))
-        }
-
-        #expect(applicationService.activateCalls == ["PID:88"])
-        #expect(applicationService.frontmostCallCount > 0)
-    }
-
-    @Test
-    func `Switch verify rejects another process of the same bundle`() async throws {
-        let impostor = ServiceApplicationInfo(
-            processIdentifier: 77,
-            processStartIdentity: 7001,
-            bundleIdentifier: "com.example.notes",
-            name: "Notes"
-        )
-        let target = ServiceApplicationInfo(
-            processIdentifier: 88,
-            processStartIdentity: 8001,
-            bundleIdentifier: "com.example.notes",
-            name: "Notes"
-        )
-        let applicationService = RecordingApplicationService(applications: [impostor, target])
-        var command = AppCommand.SwitchSubcommand()
-        command.to = "PID:88"
+        command.to = destination
         command.foreground = true
         command.verify = true
 
@@ -877,8 +854,8 @@ private struct MenuConsentFixture {
 }
 
 @MainActor
-private final class ServicesWithApplicationStub: PeekabooServiceProviding {
-    private let base = PeekabooServices(snapshotManager: InMemorySnapshotManager())
+private final class ServicesWithApplicationStub: ForwardingTestServices {
+    let base = PeekabooServices(snapshotManager: InMemorySnapshotManager())
     private let stubApplications: any ApplicationServiceProtocol
     private let stubAutomation: any UIAutomationServiceProtocol
     private let stubScreenCapture: any ScreenCaptureServiceProtocol
@@ -899,14 +876,6 @@ private final class ServicesWithApplicationStub: PeekabooServiceProviding {
         self.stubMenu = menu ?? self.base.menu
     }
 
-    func ensureVisualizerConnection() {
-        self.base.ensureVisualizerConnection()
-    }
-
-    var logging: any LoggingServiceProtocol {
-        self.base.logging
-    }
-
     var screenCapture: any ScreenCaptureServiceProtocol {
         self.stubScreenCapture
     }
@@ -919,56 +888,12 @@ private final class ServicesWithApplicationStub: PeekabooServiceProviding {
         self.stubAutomation
     }
 
-    var windows: any WindowManagementServiceProtocol {
-        self.base.windows
-    }
-
     var menu: any MenuServiceProtocol {
         self.stubMenu
     }
 
-    var dock: any DockServiceProtocol {
-        self.base.dock
-    }
-
-    var dialogs: any DialogServiceProtocol {
-        self.base.dialogs
-    }
-
     var snapshots: any SnapshotManagerProtocol {
         self.stubSnapshots
-    }
-
-    var files: any FileServiceProtocol {
-        self.base.files
-    }
-
-    var clipboard: any ClipboardServiceProtocol {
-        self.base.clipboard
-    }
-
-    var configuration: PeekabooCore.ConfigurationManager {
-        self.base.configuration
-    }
-
-    var permissions: PermissionsService {
-        self.base.permissions
-    }
-
-    var audioInput: AudioInputService {
-        self.base.audioInput
-    }
-
-    var screens: any ScreenServiceProtocol {
-        self.base.screens
-    }
-
-    var browser: any BrowserMCPClientProviding {
-        self.base.browser
-    }
-
-    var agent: (any AgentServiceProtocol)? {
-        self.base.agent
     }
 }
 
@@ -1402,44 +1327,5 @@ private final class RecordingMenuConsentService: MenuServiceGenerationPinnedActi
             throw PeekabooError.serviceUnavailable("Missing fixture process identity")
         }
         return try DesktopTargetIdentity(processIdentity: identity)
-    }
-}
-
-@MainActor
-private final class DeniedScreenCaptureService: ScreenCaptureServiceProtocol {
-    func captureScreen(
-        displayIndex _: Int?,
-        visualizerMode _: CaptureVisualizerMode,
-        scale _: CaptureScalePreference
-    ) async throws -> CaptureResult {
-        throw CaptureError.screenRecordingPermissionDenied
-    }
-
-    func captureWindow(
-        appIdentifier _: String,
-        windowIndex _: Int?,
-        visualizerMode _: CaptureVisualizerMode,
-        scale _: CaptureScalePreference
-    ) async throws -> CaptureResult {
-        throw CaptureError.screenRecordingPermissionDenied
-    }
-
-    func captureFrontmost(
-        visualizerMode _: CaptureVisualizerMode,
-        scale _: CaptureScalePreference
-    ) async throws -> CaptureResult {
-        throw CaptureError.screenRecordingPermissionDenied
-    }
-
-    func captureArea(
-        _: CGRect,
-        visualizerMode _: CaptureVisualizerMode,
-        scale _: CaptureScalePreference
-    ) async throws -> CaptureResult {
-        throw CaptureError.screenRecordingPermissionDenied
-    }
-
-    func hasScreenRecordingPermission() async -> Bool {
-        false
     }
 }

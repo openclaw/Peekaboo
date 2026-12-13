@@ -10,19 +10,8 @@ SIGN_IDENTITY="${SIGN_IDENTITY:-}"
 CODESIGN_TIMESTAMP="${CODESIGN_TIMESTAMP:-auto}"
 CODESIGN_TIMESTAMP_URL="${CODESIGN_TIMESTAMP_URL:-http://timestamp.apple.com/ts01}"
 
-if command -v xcbeautify >/dev/null 2>&1; then
-    USE_XCBEAUTIFY=1
-else
-    USE_XCBEAUTIFY=0
-fi
-
-pipe_build_output() {
-    if [[ "$USE_XCBEAUTIFY" -eq 1 ]]; then
-        xcbeautify "$@"
-    else
-        cat
-    fi
-}
+# shellcheck source=scripts/build-output.sh
+source "$PROJECT_ROOT/scripts/build-output.sh"
 
 select_identity() {
     local preferred available first
@@ -73,41 +62,14 @@ resolve_timestamp_arg() {
     esac
 }
 
-set_plist_value() {
-    local plist="$1"
-    local key="$2"
-    local value="$3"
-    /usr/libexec/PlistBuddy -c "Delete :$key" "$plist" >/dev/null 2>&1 || true
-    /usr/libexec/PlistBuddy -c "Add :$key string" "$plist" >/dev/null 2>&1
-    /usr/libexec/PlistBuddy -c "Set :$key '$value'" "$plist"
-}
+# shellcheck source=scripts/cli-info-plist.sh
+source "$PROJECT_ROOT/scripts/cli-info-plist.sh"
 
-generate_info_plist() {
-    local template="$SWIFT_PROJECT_PATH/Sources/Resources/Info.plist"
-    local output="$SWIFT_PROJECT_PATH/.generated/PeekabooCLI-Info.plist"
-    mkdir -p "$SWIFT_PROJECT_PATH/.generated"
-    cp "$template" "$output"
-
-    local display="Peekaboo $VERSION"
-    set_plist_value "$output" "CFBundleShortVersionString" "$VERSION"
-    set_plist_value "$output" "CFBundleVersion" "$VERSION"
-    set_plist_value "$output" "PeekabooVersionDisplayString" "$display"
-    set_plist_value "$output" "PeekabooGitCommit" "$GIT_COMMIT_SHORT$GIT_DIRTY"
-    set_plist_value "$output" "PeekabooSourceCommit" "$SOURCE_COMMIT"
-    set_plist_value "$output" "PeekabooGitCommitDate" "$GIT_COMMIT_DATE"
-    set_plist_value "$output" "PeekabooGitBranch" "$GIT_BRANCH"
-    set_plist_value "$output" "PeekabooBuildDate" "$BUILD_DATE"
-
-    export PEEKABOO_CLI_INFO_PLIST_PATH="$output"
-}
-
-# Parse arguments
 CLEAN_BUILD=false
 if [[ "$1" == "--clean" ]]; then
     CLEAN_BUILD=true
 fi
 
-# Only clean if requested
 python3 "$PROJECT_ROOT/scripts/setup-swift-workspace.py" setup
 if [[ "$CLEAN_BUILD" == "true" ]]; then
     echo "🧹 Cleaning previous build artifacts..."
@@ -118,8 +80,6 @@ fi
 echo "📦 Reading version from version.json..."
 VERSION=$(node -p "require('$PROJECT_ROOT/version.json').version" 2>/dev/null || echo "3.0.0-dev")
 
-# Get git information. Keep the historical short value for human display while
-# certification consumes the separate immutable full source commit.
 SOURCE_COMMIT=$(peekaboo_debug_source_commit "$PROJECT_ROOT")
 HUMAN_SOURCE_COMMIT=$(peekaboo_source_commit_from_repo "$PROJECT_ROOT")
 GIT_COMMIT_SHORT=$(peekaboo_short_source_commit "$HUMAN_SOURCE_COMMIT")
@@ -139,6 +99,7 @@ fi
 
 (
     cd "$SWIFT_PROJECT_PATH"
+    # shellcheck disable=SC2119 # No formatter arguments.
     python3 "$PROJECT_ROOT/scripts/setup-swift-workspace.py" run -- swift build 2>&1 | pipe_build_output
 )
 if peekaboo_is_exact_source_commit "$SOURCE_COMMIT"; then
@@ -153,6 +114,7 @@ ENTITLEMENTS_PATH="$SWIFT_PROJECT_PATH/Sources/Resources/peekaboo.entitlements"
 resolve_signing_identity
 resolve_timestamp_arg
 if [[ -f "$ENTITLEMENTS_PATH" ]]; then
+    # shellcheck disable=SC2086 # Preserve timestamp argument splitting.
     "$PROJECT_ROOT/scripts/codesign-with-retry.sh" --force --sign "$SIGN_IDENTITY" \
         --options runtime \
         $TIMESTAMP_ARG \
@@ -162,6 +124,7 @@ if [[ -f "$ENTITLEMENTS_PATH" ]]; then
     echo "✅ Debug binary signed with entitlements"
 else
     echo "⚠️  Entitlements file not found, signing without entitlements"
+    # shellcheck disable=SC2086 # Preserve timestamp argument splitting.
     "$PROJECT_ROOT/scripts/codesign-with-retry.sh" --force --sign "$SIGN_IDENTITY" \
         --options runtime \
         $TIMESTAMP_ARG \

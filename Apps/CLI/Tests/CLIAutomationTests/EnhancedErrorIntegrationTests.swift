@@ -10,9 +10,6 @@ import Testing
     .enabled(if: CLITestEnvironment.runAutomationActions)
 )
 struct EnhancedErrorIntegrationTests {
-    // These tests run against the actual services to verify error messages
-    // They are marked with a condition to only run when explicitly enabled
-
     @Test(
         .enabled(if: ProcessInfo.processInfo.environment["RUN_INTEGRATION_TESTS"] != nil)
     )
@@ -23,7 +20,6 @@ struct EnhancedErrorIntegrationTests {
             return
         }
 
-        // Test non-existent command
         let delegate = TestEventDelegate()
         _ = try await agent.executeTask(
             "Run shell command 'nonexistentcommand123 --help'",
@@ -33,7 +29,6 @@ struct EnhancedErrorIntegrationTests {
             eventDelegate: delegate
         )
 
-        // Check that error was displayed with details
         let events = delegate.getEvents()
         let errorEvent = events.first { event in
             if case let .toolCallCompleted(name, result) = event,
@@ -177,7 +172,6 @@ struct EnhancedErrorIntegrationTests {
 
 // MARK: - Test Event Delegate
 
-/// @available not needed for test helpers
 @MainActor
 final class TestEventDelegate: AgentEventDelegate {
     private var events: [AgentEvent] = []
@@ -190,28 +184,6 @@ final class TestEventDelegate: AgentEventDelegate {
 
     func getEvents() -> [AgentEvent] {
         self.events
-    }
-
-    func findToolResult(toolName: String) -> String? {
-        for event in self.events {
-            if case let .toolCallCompleted(name, result) = event,
-               name == toolName {
-                return result
-            }
-        }
-        return nil
-    }
-
-    func hasErrorContaining(_ text: String) -> Bool {
-        self.events.contains { event in
-            if case let .toolCallCompleted(_, result) = event {
-                return result.contains(text)
-            }
-            if case let .error(message) = event {
-                return message.contains(text)
-            }
-            return false
-        }
     }
 }
 #endif

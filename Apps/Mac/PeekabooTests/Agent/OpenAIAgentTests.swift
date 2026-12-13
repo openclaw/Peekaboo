@@ -6,19 +6,21 @@ import Testing
 @Suite(.tags(.ai, .unit), .disabled("Uses full PeekabooServices which may hang"))
 @MainActor
 struct PeekabooAgentServiceTests {
-    var agentService: PeekabooAgentService!
-    var settings: PeekabooSettings!
-    var sessionStore: SessionStore!
-    var agent: PeekabooAgent!
+    let agentService: PeekabooAgentService
+    let settings: PeekabooSettings
+    let sessionStore: SessionStore
+    let agent: PeekabooAgent
 
-    mutating func setup() {
-        let services = PeekabooServices()
-        do {
-            self.agentService = try PeekabooAgentService(services: services)
-        } catch {
-            Issue.record("Failed to initialize PeekabooAgentService: \\(error)")
-            self.agentService = nil
+    init() throws {
+        try self.init {
+            let services = PeekabooServices()
+            return try (services, PeekabooAgentService(services: services))
         }
+    }
+
+    init(makeServices: () throws -> (PeekabooServices, PeekabooAgentService)) throws {
+        let (services, agentService) = try makeServices()
+        self.agentService = agentService
         self.settings = makeTestSettings()
         self.settings.connectServices(services)
         self.sessionStore = SessionStore()
@@ -29,26 +31,22 @@ struct PeekabooAgentServiceTests {
     }
 
     @Test
-    mutating func `Agent service initializes correctly`() {
-        self.setup()
-        #expect(self.agentService != nil)
+    static func `Agent service initializes correctly`() throws {
+        _ = try Self()
     }
 
     @Test
-    mutating func `Agent creates a valid set of tools`() {
-        self.setup()
+    func `Agent creates a valid set of tools`() {
         let tools = self.agentService.createAgentTools()
         #expect(!tools.isEmpty)
 
-        // Check for a few expected tools
         #expect(tools.contains { $0.name == "see" })
         #expect(tools.contains { $0.name == "click" })
         #expect(tools.contains { $0.name == "type" })
     }
 
     @Test
-    mutating func `Task execution requires a valid API key`() async {
-        self.setup()
+    func `Task execution requires a valid API key`() async {
         self.settings.openAIAPIKey = ""
 
         await #expect(throws: AgentError.serviceUnavailable) {
@@ -57,16 +55,23 @@ struct PeekabooAgentServiceTests {
     }
 
     @Test
-    mutating func `Dry run mode returns successfully without execution`() async throws {
-        self.setup()
-        self.settings.openAIAPIKey = "sk-test-key" // Needs a dummy key
+    func `Dry run mode returns successfully without execution`() async throws {
+        self.settings.openAIAPIKey = "sk-test-key"
 
         _ = try await self.agent.executeTask("Test task")
 
-        // Dry run should create a session and a user message, but not execute
         let sessions = self.sessionStore.sessions
         #expect(sessions.count == 1)
         #expect(sessions.first?.messages.count == 1)
         #expect(sessions.first?.messages.first?.role == .user)
+    }
+}
+
+@Test
+@MainActor
+func `agent service setup propagates failure`() {
+    enum SetupError: Error { case expected }
+    #expect(throws: SetupError.expected) {
+        _ = try PeekabooAgentServiceTests { throw SetupError.expected }
     }
 }

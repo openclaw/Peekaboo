@@ -192,7 +192,7 @@ extension DesktopObservationServiceTests {
             screenCapture: capture,
             automation: RecordingUIAutomationService(),
             applications: RecordingApplicationService(applications: [application], windows: [window]),
-            exactWindowMetadataProvider: StableExactWindowMetadataProvider())
+            exactWindowMetadataProvider: StableExactWindowMetadataProvider(expectedID: 42))
 
         let result = try await service.observe(DesktopObservationRequest(
             target: .frontmost,
@@ -207,6 +207,7 @@ extension DesktopObservationServiceTests {
     }
 
     func testReusedPIDAndWindowIDFailWhenCaptureReceiptDisagrees() async throws {
+        let absentID = try AutomationTestFixtures.absentWindowID()
         let oldApplication = ServiceApplicationInfo(
             processIdentifier: 123,
             processStartIdentity: 100,
@@ -214,7 +215,7 @@ extension DesktopObservationServiceTests {
             name: "Fixture",
             windowCount: 1)
         let oldWindow = Self.window(
-            id: 42,
+            id: Int(absentID),
             title: "Original",
             bounds: CGRect(x: 100, y: 100, width: 400, height: 300))
         let applications = RecordingApplicationService(applications: [oldApplication], windows: [oldWindow])
@@ -224,24 +225,23 @@ extension DesktopObservationServiceTests {
             screenCapture: capture,
             automation: RecordingUIAutomationService(),
             applications: applications,
-            exactWindowMetadataProvider: ReusedExactWindowMetadataProvider())
+            exactWindowMetadataProvider: ReusedExactWindowMetadataProvider(expectedID: absentID))
 
         do {
             _ = try await service.observe(DesktopObservationRequest(
-                target: .pid(123, window: .id(42)),
+                target: .pid(123, window: .id(absentID)),
                 detection: DesktopDetectionOptions(mode: .none)))
             XCTFail("Expected reused PID/window ID to fail closed")
-        } catch is DesktopObservationError {
-            // Expected.
-        }
+        } catch is DesktopObservationError {}
 
         XCTAssertEqual(capture.operations, [
-            .windowID(42, .logical1x, .auto),
-            .windowID(42, .logical1x, .auto),
+            .windowID(Int(absentID), .logical1x, .auto),
+            .windowID(Int(absentID), .logical1x, .auto),
         ])
     }
 
     func testExactPIDObservationBindsCaptureAppMetadataWithoutInventory() async throws {
+        let absentID = try AutomationTestFixtures.absentWindowID()
         let application = ServiceApplicationInfo(
             processIdentifier: 123,
             processStartIdentity: 700,
@@ -249,11 +249,11 @@ extension DesktopObservationServiceTests {
             name: "Fixture",
             windowCount: 1)
         let window = Self.window(
-            id: 42,
+            id: Int(absentID),
             title: "Captured",
             bounds: CGRect(x: 100, y: 100, width: 400, height: 300),
             mutationIdentity: WindowMutationIdentity(
-                windowID: 42,
+                windowID: Int(absentID),
                 ownerProcessIdentifier: application.processIdentifier,
                 ownerProcessStartIdentity: 700,
                 capturedBounds: CGRect(x: 100, y: 100, width: 400, height: 300)))
@@ -263,10 +263,10 @@ extension DesktopObservationServiceTests {
                 result: Self.captureResult(app: application, window: window)),
             automation: RecordingUIAutomationService(),
             applications: applications,
-            exactWindowMetadataProvider: StableExactWindowMetadataProvider())
+            exactWindowMetadataProvider: StableExactWindowMetadataProvider(expectedID: absentID))
 
         let result = try await service.observe(DesktopObservationRequest(
-            target: .pid(application.processIdentifier, window: .id(42)),
+            target: .pid(application.processIdentifier, window: .id(absentID)),
             capture: DesktopCaptureOptions(engine: .legacy),
             detection: DesktopDetectionOptions(mode: .none)))
 
@@ -278,6 +278,7 @@ extension DesktopObservationServiceTests {
     }
 
     func testGenerationlessRemoteExactObservationStaysReadOnly() async throws {
+        let absentID = try AutomationTestFixtures.absentWindowID()
         struct RemoteWindowMetadata: ExactWindowMetadataProviding {
             func metadata(for _: CGWindowID) -> ExactWindowObservationMetadata? {
                 nil
@@ -290,7 +291,7 @@ extension DesktopObservationServiceTests {
             name: "Fixture",
             windowCount: 1)
         let legacyWindow = Self.window(
-            id: 42,
+            id: Int(absentID),
             title: "Legacy",
             bounds: CGRect(x: 100, y: 100, width: 400, height: 300))
         let applications = RecordingApplicationService(
@@ -306,15 +307,16 @@ extension DesktopObservationServiceTests {
             exactWindowMetadataProvider: RemoteWindowMetadata())
 
         let result = try await service.observe(DesktopObservationRequest(
-            target: .pid(123, window: .id(42)),
+            target: .pid(123, window: .id(absentID)),
             detection: DesktopDetectionOptions(mode: .accessibility)))
 
-        XCTAssertEqual(capture.operations, [.windowID(42, .logical1x, .auto)])
+        XCTAssertEqual(capture.operations, [.windowID(Int(absentID), .logical1x, .auto)])
         XCTAssertNil(result.target.detectionContext?.windowMutationIdentity)
         XCTAssertNil(automation.lastWindowContext?.windowMutationIdentity)
     }
 
     func testCaptureWithoutMatchingReceiptFailsInsteadOfRetargeting() async throws {
+        let absentID = try AutomationTestFixtures.absentWindowID()
         let application = ServiceApplicationInfo(
             processIdentifier: 123,
             processStartIdentity: 700,
@@ -322,7 +324,7 @@ extension DesktopObservationServiceTests {
             name: "Fixture",
             windowCount: 1)
         let window = Self.window(
-            id: 42,
+            id: Int(absentID),
             title: "Captured",
             bounds: CGRect(x: 100, y: 100, width: 400, height: 300))
         let applications = RecordingApplicationService(applications: [application], windows: [window])
@@ -339,11 +341,11 @@ extension DesktopObservationServiceTests {
             screenCapture: capture,
             automation: automation,
             applications: applications,
-            exactWindowMetadataProvider: StableExactWindowMetadataProvider())
+            exactWindowMetadataProvider: StableExactWindowMetadataProvider(expectedID: absentID))
 
         do {
             _ = try await service.observe(DesktopObservationRequest(
-                target: .pid(123, window: .id(42)),
+                target: .pid(123, window: .id(absentID)),
                 detection: DesktopDetectionOptions(mode: .accessibility)))
             XCTFail("Expected capture metadata from a replacement process to fail closed")
         } catch let error as DesktopObservationError {
@@ -354,8 +356,8 @@ extension DesktopObservationServiceTests {
         }
 
         XCTAssertEqual(capture.operations, [
-            .windowID(42, .logical1x, .auto),
-            .windowID(42, .logical1x, .auto),
+            .windowID(Int(absentID), .logical1x, .auto),
+            .windowID(Int(absentID), .logical1x, .auto),
         ])
         XCTAssertNil(automation.lastWindowContext?.windowMutationIdentity)
     }
@@ -1282,7 +1284,7 @@ extension DesktopObservationServiceTests {
             screenCapture: RecordingScreenCaptureService(result: Self.captureResult(app: app, window: window)),
             automation: RecordingUIAutomationService(),
             applications: RecordingApplicationService(applications: [app], windows: [window]),
-            exactWindowMetadataProvider: StableExactWindowMetadataProvider(),
+            exactWindowMetadataProvider: StableExactWindowMetadataProvider(expectedID: 42),
             processStartIdentityProvider: { _ in process.processStartIdentity },
             windowMutationIdentityProvider: { _ in identity })
 
@@ -1518,8 +1520,10 @@ func makeOCRObservationServiceForTesting(_ recognizer: any OCRRecognizing) -> De
 }
 
 private struct ReusedExactWindowMetadataProvider: ExactWindowMetadataProviding {
+    let expectedID: CGWindowID
+
     func metadata(for windowID: CGWindowID) -> ExactWindowObservationMetadata? {
-        guard windowID == 42 else { return nil }
+        guard windowID == self.expectedID else { return nil }
         return ExactWindowObservationMetadata(
             ownerProcessIdentifier: 123,
             ownerProcessStartIdentity: 200,
@@ -1534,8 +1538,10 @@ private struct ReusedExactWindowMetadataProvider: ExactWindowMetadataProviding {
 }
 
 private struct StableExactWindowMetadataProvider: ExactWindowMetadataProviding {
+    let expectedID: CGWindowID
+
     func metadata(for windowID: CGWindowID) -> ExactWindowObservationMetadata? {
-        guard windowID == 42 else { return nil }
+        guard windowID == self.expectedID else { return nil }
         return ExactWindowObservationMetadata(
             ownerProcessIdentifier: 123,
             ownerProcessStartIdentity: 700,

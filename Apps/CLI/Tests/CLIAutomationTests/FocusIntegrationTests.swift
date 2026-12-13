@@ -16,7 +16,6 @@ private enum FocusIntegrationTestConfig {
     .enabled(if: CLITestEnvironment.runAutomationActions && FocusIntegrationTestConfig.enabled())
 )
 struct FocusIntegrationTests {
-    /// Helper function to run peekaboo commands
     private func runPeekabooCommand(
         _ arguments: [String],
         allowedExitStatuses: Set<Int32> = [0]
@@ -32,7 +31,6 @@ struct FocusIntegrationTests {
 
     @Test
     func `click with snapshot auto-focuses window`() async throws {
-        // Create a snapshot with Finder
         let seeOutput = try await runPeekabooCommand([
             "see",
             "--app", "Finder",
@@ -46,7 +44,6 @@ struct FocusIntegrationTests {
             throw ProcessError.message("Failed to create snapshot")
         }
 
-        // Click should auto-focus the Finder window
         let clickOutput = try await runPeekabooCommand([
             "click", "button",
             "--snapshot", snapshotId,
@@ -54,13 +51,11 @@ struct FocusIntegrationTests {
         ])
 
         let clickData = try JSONDecoder().decode(ClickResponse.self, from: Data(clickOutput.utf8))
-        // Should either click successfully (with auto-focus) or fail gracefully
         #expect(clickData.success == true || clickData.error != nil)
     }
 
     @Test
     func `type with snapshot auto-focuses window`() async throws {
-        // Create a snapshot with a text editor if available
         let apps = ["TextEdit", "Notes", "Stickies"]
         var snapshotId: String?
 
@@ -79,11 +74,9 @@ struct FocusIntegrationTests {
         }
 
         guard let snapshot = snapshotId else {
-            // Skip test if no text editor is available
             return
         }
 
-        // Type should auto-focus the window
         let typeOutput = try await runPeekabooCommand([
             "type", "test",
             "--snapshot", snapshot,
@@ -98,7 +91,6 @@ struct FocusIntegrationTests {
 
     @Test
     func `menu command auto-focuses application`() async throws {
-        // Menu command should auto-focus the app
         let output = try await runPeekabooCommand([
             "menu", "View",
             "--app", "Finder",
@@ -106,7 +98,6 @@ struct FocusIntegrationTests {
         ])
 
         let data = try JSONDecoder().decode(MenuResponse.self, from: Data(output.utf8))
-        // Should either show menu (with auto-focus) or fail gracefully
         #expect(data.success == true || data.error != nil)
     }
 
@@ -114,7 +105,6 @@ struct FocusIntegrationTests {
 
     @Test
     func `click respects no-auto-focus flag`() async throws {
-        // Create snapshot
         let seeOutput = try await runPeekabooCommand([
             "see",
             "--app", "Finder",
@@ -128,7 +118,6 @@ struct FocusIntegrationTests {
             throw ProcessError.message("Failed to create snapshot")
         }
 
-        // Click with auto-focus disabled
         let clickOutput = try await runPeekabooCommand([
             "click", "button",
             "--snapshot", snapshotId,
@@ -137,13 +126,11 @@ struct FocusIntegrationTests {
         ])
 
         let clickData = try JSONDecoder().decode(ClickResponse.self, from: Data(clickOutput.utf8))
-        // Command should be accepted (may fail if window not focused)
         #expect(clickData.success == true || clickData.error != nil)
     }
 
     @Test
     func `type with custom focus timeout`() async throws {
-        // Type with very short timeout
         let output = try await runPeekabooCommand([
             "type", "test",
             "--focus-timeout", "0.1",
@@ -151,7 +138,6 @@ struct FocusIntegrationTests {
         ])
 
         let data = try JSONDecoder().decode(TypeResponse.self, from: Data(output.utf8))
-        // Should handle timeout gracefully
         #expect(data.success == true || data.error != nil)
     }
 
@@ -165,41 +151,8 @@ struct FocusIntegrationTests {
         ])
 
         let data = try JSONDecoder().decode(MenuResponse.self, from: Data(output.utf8))
-        // Should respect retry count
         #expect(data.success == true || data.error != nil)
     }
-
-    // MARK: - Window Focus with Space Integration
-
-    @Test
-    func `window focus switches Space if needed`() async throws {
-        // This test would ideally create a window on another Space
-        // For now, test that the option is accepted
-        let output = try await runPeekabooCommand([
-            "window", "focus",
-            "--app", "Safari",
-            "--space-switch",
-            "--json"
-        ])
-
-        let data = try JSONDecoder().decode(WindowActionResponse.self, from: Data(output.utf8))
-        #expect(data.success == true || data.error != nil)
-    }
-
-    @Test
-    func `window focus moves window to current Space`() async throws {
-        let output = try await runPeekabooCommand([
-            "window", "focus",
-            "--app", "TextEdit",
-            "--move-here",
-            "--json"
-        ])
-
-        let data = try JSONDecoder().decode(WindowActionResponse.self, from: Data(output.utf8))
-        #expect(data.success == true || data.error != nil)
-    }
-
-    // MARK: - Error Handling Tests
 
     @Test
     func `focus non-existent application`() async throws {
@@ -227,7 +180,6 @@ struct FocusIntegrationTests {
         ])
 
         let data = try JSONDecoder().decode(WindowActionResponse.self, from: Data(output.utf8))
-        // Should either find no match or use frontmost window
         #expect(data.success == true || data.error != nil)
     }
 }

@@ -3,12 +3,6 @@ import Foundation
 import Testing
 @_spi(Testing) import PeekabooAutomationKit
 
-/// Regression coverage for `ScreenCapturePlanner.matchDisplay` — the helper that maps a window's
-/// global desktop rectangle to one of the enumerated displays. Introduced to resolve issue #143,
-/// where window-mode capture failed on a multi-display Mac Mini even though `peekaboo window list`
-/// reported the same window as on-screen. The previous code used `SCDisplay.frame.intersects(window.frame)`
-/// directly and threw on `nil`, which left no recovery path for degenerate window frames or partial
-/// display enumeration. The new helper degrades gracefully to a desktop-independent capture filter.
 struct ScreenCapturePlannerMatchDisplayTests {
     // MARK: - Single-display happy paths
 
@@ -26,10 +20,6 @@ struct ScreenCapturePlannerMatchDisplayTests {
 
     @Test
     func `window matching the reporter's exact bounds maps to the primary display`() {
-        // From issue #143: Telegram window reported at (0, 30, 1920, 960) on a Mac Mini.
-        // The current `.intersects` test would also succeed for this geometry against the
-        // primary display, but we lock the behavior in so any future refactor that drops
-        // primary-display matching gets caught.
         let displays = [
             CGRect(x: 0, y: 0, width: 1920, height: 1080),
             CGRect(x: 1920, y: 0, width: 1920, height: 1080),
@@ -46,54 +36,39 @@ struct ScreenCapturePlannerMatchDisplayTests {
 
     // MARK: - Multi-display geometries
 
-    @Test
-    func `window centered on the secondary right-hand display maps to index 1`() {
-        let displays = [
+    @Test(arguments: [
+        ("right", [
             CGRect(x: 0, y: 0, width: 1920, height: 1080),
             CGRect(x: 1920, y: 0, width: 2560, height: 1440),
-        ]
-        let window = CGRect(x: 2500, y: 200, width: 1200, height: 800)
-
-        let match = ScreenCapturePlanner.matchDisplay(
-            windowFrame: window,
-            displayFrames: displays)
-
-        #expect(match == .mapped(displayIndex: 1))
-    }
-
-    @Test
-    func `window on a display stacked above the primary (negative Y origin) maps correctly`() {
-        let displays = [
+        ], CGRect(x: 2500, y: 200, width: 1200, height: 800), 1),
+        ("above", [
             CGRect(x: 0, y: 0, width: 1920, height: 1080),
             CGRect(x: 0, y: -1080, width: 1920, height: 1080),
-        ]
-        let window = CGRect(x: 200, y: -500, width: 600, height: 400)
-
-        let match = ScreenCapturePlanner.matchDisplay(
-            windowFrame: window,
-            displayFrames: displays)
-
-        #expect(match == .mapped(displayIndex: 1))
-    }
-
-    @Test
-    func `window on a display to the left of primary (negative X origin) maps correctly`() {
-        let displays = [
+        ], CGRect(x: 200, y: -500, width: 600, height: 400), 1),
+        ("left", [
             CGRect(x: 0, y: 0, width: 1920, height: 1080),
             CGRect(x: -3008, y: 0, width: 3008, height: 1692),
-        ]
-        let window = CGRect(x: -2000, y: 100, width: 800, height: 600)
-
-        let match = ScreenCapturePlanner.matchDisplay(
-            windowFrame: window,
-            displayFrames: displays)
-
-        #expect(match == .mapped(displayIndex: 1))
+        ], CGRect(x: -2000, y: 100, width: 800, height: 600), 1),
+        ("straddling center", [
+            CGRect(x: 0, y: 0, width: 1920, height: 1080),
+            CGRect(x: 1920, y: 0, width: 1920, height: 1080),
+        ], CGRect(x: 1800, y: 100, width: 400, height: 300), 1),
+        ("gap, tied overlap favors first", [
+            CGRect(x: 0, y: 0, width: 100, height: 100),
+            CGRect(x: 200, y: 0, width: 100, height: 100),
+        ], CGRect(x: 50, y: 0, width: 200, height: 100), 0),
+        ("gap, strictly greater overlap", [
+            CGRect(x: 0, y: 0, width: 100, height: 100),
+            CGRect(x: 200, y: 0, width: 100, height: 100),
+        ], CGRect(x: 70, y: 0, width: 140, height: 100), 0),
+    ])
+    func `maps windows across two displays`(layout _: String, displays: [CGRect], window: CGRect, expectedIndex: Int) {
+        let match = ScreenCapturePlanner.matchDisplay(windowFrame: window, displayFrames: displays)
+        #expect(match == .mapped(displayIndex: expectedIndex))
     }
 
     @Test
     func `three-display L-shape Mac Mini configuration resolves a centered window deterministically`() {
-        // Approximates the reporter's Mac Mini: primary + right + above-primary.
         let displays = [
             CGRect(x: 0, y: 0, width: 1920, height: 1080),
             CGRect(x: 1920, y: 0, width: 1920, height: 1080),
@@ -116,57 +91,6 @@ struct ScreenCapturePlannerMatchDisplayTests {
     }
 
     // MARK: - Straddling and ambiguous geometry
-
-    @Test
-    func `window straddling two displays maps to whichever contains the center point`() {
-        let displays = [
-            CGRect(x: 0, y: 0, width: 1920, height: 1080),
-            CGRect(x: 1920, y: 0, width: 1920, height: 1080),
-        ]
-        // Window spans (1800..2200) horizontally — midX = 2000 sits on the second display.
-        let window = CGRect(x: 1800, y: 100, width: 400, height: 300)
-
-        let match = ScreenCapturePlanner.matchDisplay(
-            windowFrame: window,
-            displayFrames: displays)
-
-        #expect(match == .mapped(displayIndex: 1))
-    }
-
-    @Test
-    func `window with no center hit falls back to the display with the largest overlap area`() {
-        // Place displays with a gap so that no display contains the center, but one has more overlap.
-        let displays = [
-            CGRect(x: 0, y: 0, width: 100, height: 100),
-            CGRect(x: 200, y: 0, width: 100, height: 100),
-        ]
-        // Window spans both displays plus the 100px gap; center (150, 50) is in neither.
-        // Overlap with display 0: (50, 0, 50, 100) = 5000. Overlap with display 1: (200, 0, 50, 100) = 5000.
-        // Tie-breaker is iteration order, so the earlier index wins.
-        let window = CGRect(x: 50, y: 0, width: 200, height: 100)
-
-        let match = ScreenCapturePlanner.matchDisplay(
-            windowFrame: window,
-            displayFrames: displays)
-
-        #expect(match == .mapped(displayIndex: 0))
-    }
-
-    @Test
-    func `window with no center hit picks the display with strictly larger overlap`() {
-        let displays = [
-            CGRect(x: 0, y: 0, width: 100, height: 100),
-            CGRect(x: 200, y: 0, width: 100, height: 100),
-        ]
-        // Center is in the gap. Display 0 has 30 px of overlap; display 1 has 10 px.
-        let window = CGRect(x: 70, y: 0, width: 140, height: 100)
-
-        let match = ScreenCapturePlanner.matchDisplay(
-            windowFrame: window,
-            displayFrames: displays)
-
-        #expect(match == .mapped(displayIndex: 0))
-    }
 
     @Test
     func `capture pixel size never returns zero dimensions for degenerate window frames`() {
@@ -254,7 +178,6 @@ struct ScreenCapturePlannerMatchDisplayTests {
             CGRect(x: 0, y: 0, width: 1920, height: 1080),
             CGRect(x: 1920, y: 0, width: 1920, height: 1080),
         ]
-        // Window far below any display.
         let window = CGRect(x: 100, y: 5000, width: 400, height: 300)
 
         let match = ScreenCapturePlanner.matchDisplay(
@@ -271,9 +194,6 @@ struct ScreenCapturePlannerMatchDisplayTests {
         let displays = [
             CGRect(x: 0, y: 0, width: 1920, height: 1080),
         ]
-        // Reproduces the suspected Mac Mini failure: SCWindow.frame reports degenerate bounds on
-        // certain multi-display setups, which makes the old `.intersects` test return false for
-        // every display.
         let window = CGRect.zero
 
         let match = ScreenCapturePlanner.matchDisplay(
