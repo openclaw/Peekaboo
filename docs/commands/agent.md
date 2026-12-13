@@ -233,6 +233,10 @@ For automation flows that cannot attach to a TTY, use `agent chat` with standard
 # Let the agent sign into Slack using GPT-5.6 with verbose tracing
 peekaboo agent "Check Slack mentions" --model gpt-5.6 --verbose
 
+# Select GPT-6.3 or GPT-6.2 Astra with or without the provider prefix
+peekaboo agent "Check the current window" --model gpt-6.3-astra
+peekaboo agent "Check the current window" --model openai/gpt-6.2-astra
+
 # Use GPT-6 Astra, Sol, or Luna (the gpt-6 shortcut selects Astra)
 peekaboo agent "Check the current window" --model gpt-6-astra
 peekaboo agent "Check the current window" --model gpt-6-sol

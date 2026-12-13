@@ -63,14 +63,11 @@ struct PeekabooSettingsTests {
             let settings = PeekabooSettings(credentialCoordinator: credentialCoordinator)
             settings.selectedProvider = "openai"
 
-            // Empty key should be invalid
             #expect(!settings.hasValidAPIKey)
 
-            // Set a key
             settings.openAIAPIKey = "sk-test123"
             #expect(settings.hasValidAPIKey)
 
-            // Clear the key
             settings.openAIAPIKey = ""
             #expect(!settings.hasValidAPIKey)
         }
@@ -135,15 +132,12 @@ struct PeekabooSettingsTests {
             for (keyPath, _) in toggles {
                 let originalValue = settings[keyPath: keyPath]
 
-                // Toggle on
                 settings[keyPath: keyPath] = true
                 #expect(settings[keyPath: keyPath] == true)
 
-                // Toggle off
                 settings[keyPath: keyPath] = false
                 #expect(settings[keyPath: keyPath] == false)
 
-                // Restore original
                 settings[keyPath: keyPath] = originalValue
             }
         }
@@ -861,6 +855,10 @@ struct PeekabooSettingsConfigHydrationTests {
 
     @Test
     func `Built-in model picker includes current frontier models in tier order`() throws {
+        #expect(AgentSettingsView.builtinName(forModelId: "gpt-6.3-astra") == "GPT-6.3 Astra")
+        #expect(AgentSettingsView.builtinName(forModelId: "gpt-6.2-astra") == "GPT-6.2 Astra")
+        #expect(formatModelName("gpt-6.3-astra") == "GPT-6.3 Astra")
+        #expect(formatModelName("gpt-6.2-astra") == "GPT-6.2 Astra")
         #expect(AgentSettingsView.builtinName(forModelId: "gpt-5.6-sol") == "GPT-5.6 Sol")
         #expect(AgentSettingsView.builtinName(forModelId: "gpt-5.6-terra") == "GPT-5.6 Terra")
         #expect(AgentSettingsView.builtinName(forModelId: "gpt-5.6-luna") == "GPT-5.6 Luna")

@@ -5,6 +5,8 @@ import SwiftUI
 // MARK: - Helper Functions
 
 private let modelDisplayNames = [
+    "gpt-6.3-astra": "GPT-6.3 Astra",
+    "gpt-6.2-astra": "GPT-6.2 Astra",
     "gpt-5.6": "GPT-5.6",
     "gpt-5.6-sol": "GPT-5.6 Sol",
     "gpt-5.6-terra": "GPT-5.6 Terra",
@@ -71,7 +73,6 @@ struct SessionDurationText: View {
 
 extension String {
     func extractImageData() -> Data? {
-        // Try to extract base64 image data from result
         if let data = self.data(using: .utf8),
            let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
            let screenshotData = json["screenshot_data"] as? String,

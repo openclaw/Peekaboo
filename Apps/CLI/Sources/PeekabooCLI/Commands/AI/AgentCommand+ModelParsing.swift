@@ -234,6 +234,8 @@ extension AgentCommand {
     }
 
     private static let supportedOpenAIInputs: Set<LanguageModel.OpenAI> = [
+        .gpt63Astra,
+        .gpt62Astra,
         .gpt61Sol,
         .gpt6Astra,
         .gpt6Sol,
