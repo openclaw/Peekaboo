@@ -202,9 +202,8 @@ dependency does not replace that consumer contract or weaken Agent argument vali
 
 ## Shared CodeQL build graph
 
-The workspace's `CodeQL` scheme builds the CLI, certification controller, Mac app, Playground, and Inspector
-in one graph so shared dependencies are analyzed without separate builds. Its CLI scheme references select
-the public SwiftPM products `peekaboo` and `peekaboo-certification-controller`.
+The workspace's `CodeQL` scheme builds the `peekaboo` SwiftPM product, Mac app, Playground, and Inspector
+in one graph so shared dependencies are analyzed without separate builds.
 
 The CLI package's internal project name is `PeekabooCLIPackage`, and the `peekaboo` product uses the
 `PeekabooExec` entry target in `Sources/PeekabooExec`. Keep both internal names distinct from the Mac app's

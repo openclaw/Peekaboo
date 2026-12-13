@@ -30,20 +30,6 @@
             buildForAnalyzing = "YES">
             <BuildableReference
                BuildableIdentifier = "primary"
-               BlueprintIdentifier = "peekaboo-certification-controller"
-               BuildableName = "peekaboo-certification-controller"
-               BlueprintName = "peekaboo-certification-controller"
-               ReferencedContainer = "container:CLI">
-            </BuildableReference>
-         </BuildActionEntry>
-         <BuildActionEntry
-            buildForTesting = "YES"
-            buildForRunning = "YES"
-            buildForProfiling = "YES"
-            buildForArchiving = "YES"
-            buildForAnalyzing = "YES">
-            <BuildableReference
-               BuildableIdentifier = "primary"
                BlueprintIdentifier = "7814F1052E1BD4C8000995F8"
                BuildableName = "Peekaboo.app"
                BlueprintName = "Peekaboo"
