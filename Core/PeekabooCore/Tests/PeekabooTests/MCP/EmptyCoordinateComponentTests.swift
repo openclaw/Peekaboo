@@ -1,4 +1,5 @@
 import CoreGraphics
+import PeekabooAutomationKit
 import TachikomaMCP
 import Testing
 @testable import PeekabooAgentRuntime
@@ -60,7 +61,49 @@ struct EmptyCoordinateComponentTests {
         #expect(response.isError)
         #expect(message.contains("Invalid coordinates"))
         #expect(message.contains("x,y"))
+        #expect(response.meta?.objectValue?["refusal_reason"] == .string("invalid_request"))
         let moved = await MainActor.run { automation.lastMoveTarget }
         #expect(moved == nil)
+    }
+
+    @Test
+    func `center move without a display is not a coordinate error`() async throws {
+        let automation = await MainActor.run { MockAutomationService(accessibilityGranted: true) }
+        let screens = await MainActor.run { EmptyPrimaryScreenService() }
+        let context = await MCPToolTestHelpers.makeContext(automation: automation, screens: screens)
+        let response = try await MoveTool(context: context).execute(arguments: ToolArguments(raw: [
+            "center": true,
+            "foreground": true,
+        ]))
+
+        guard case let .text(message, _, _) = response.content.first else {
+            Issue.record("Move response had no text")
+            return
+        }
+        #expect(response.isError)
+        #expect(message.contains("main screen"))
+        #expect(!message.contains("Invalid coordinates"))
+        #expect(response.meta?.objectValue?["refusal_reason"] == .string("target_unavailable"))
+        let moved = await MainActor.run { automation.lastMoveTarget }
+        #expect(moved == nil)
+    }
+}
+
+@MainActor
+private final class EmptyPrimaryScreenService: ScreenServiceProtocol {
+    func listScreens() -> [ScreenInfo] {
+        []
+    }
+
+    func screenContainingWindow(bounds _: CGRect) -> ScreenInfo? {
+        nil
+    }
+
+    func screen(at _: Int) -> ScreenInfo? {
+        nil
+    }
+
+    var primaryScreen: ScreenInfo? {
+        nil
     }
 }
