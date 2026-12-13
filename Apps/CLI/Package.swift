@@ -54,14 +54,6 @@ var targets: [Target] = [
                 "-Xlinker", "-random_uuid",
             ]),
         ]),
-    .executableTarget(
-        name: "DesktopLaneCLI",
-        dependencies: [
-            "PeekabooCLI",
-            .product(name: "DesktopLaneTestSupport", package: "PeekabooAutomationKit"),
-        ],
-        path: "Tests/Support/DesktopLaneCLI",
-        swiftSettings: cliConcurrencySettings),
     .testTarget(
         name: "CoreCLITests",
         dependencies: [
@@ -85,7 +77,6 @@ var targets: [Target] = [
     .testTarget(
         name: "CLIRuntimeTests",
         dependencies: [
-            "DesktopLaneCLI",
             "PeekabooCLI",
             .product(name: "PeekabooBridgeTestSupport", package: "PeekabooCore"),
             .product(name: "PeekabooFoundation", package: "PeekabooFoundation"),

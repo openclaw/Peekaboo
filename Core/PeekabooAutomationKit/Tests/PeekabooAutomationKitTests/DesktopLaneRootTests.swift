@@ -22,6 +22,21 @@ struct DesktopLaneRootTests {
         }
     }
 
+    #if DEBUG
+    @Test
+    func `only installed runners can request command isolation`() {
+        let developer = "/Applications/Xcode.app/Contents/Developer"
+        let toolchain = "\(developer)/Toolchains/XcodeDefault.xctoolchain/usr"
+        let driver = "\(toolchain)/bin/swift-test"
+        let helper = "libexec/swift/pm/swiftpm-testing-helper"
+        #expect(DesktopOperationLaneCoordinator.isTestRunner("\(toolchain)/\(helper)", driver: driver))
+        #expect(DesktopOperationLaneCoordinator.isTestRunner("\(developer)/usr/bin/xctest", driver: driver))
+        #expect(!DesktopOperationLaneCoordinator.isTestRunner("/tmp/swiftpm-testing-helper", driver: driver))
+        #expect(!DesktopOperationLaneCoordinator.isTestRunner("/tmp/Other.xctest/Contents/MacOS/Other", driver: driver))
+        #expect(!DesktopOperationLaneCoordinator.isTestRunner("/Applications/XcodeFake.app/\(helper)", driver: driver))
+    }
+    #endif
+
     @Test
     func `injected root takes precedence`() async throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)

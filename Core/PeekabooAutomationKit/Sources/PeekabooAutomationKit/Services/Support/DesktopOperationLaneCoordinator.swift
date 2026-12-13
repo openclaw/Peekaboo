@@ -85,6 +85,12 @@ public actor DesktopOperationLaneCoordinator {
     private let retrySleep: @Sendable () async throws -> Void
 
     public init() {
+        #if DEBUG
+        if Self.isIsolatedTestCommand {
+            self.init(coordinationRootURL: Self.testCommandRoot)
+            return
+        }
+        #endif
         // Only test bundles and their helper executables link this provider.
         let provider = NSClassFromString("PeekabooDesktopLaneTestRoot") as? any DesktopLaneRootProviding.Type
         self.init(coordinationRootURL: provider?.directory ?? DesktopCoordinationRuntimeRoot.defaultURL)

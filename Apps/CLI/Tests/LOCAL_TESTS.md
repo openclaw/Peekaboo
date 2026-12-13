@@ -29,21 +29,21 @@ Run the repository-owned local automation entry point from the repository root:
 pnpm run test:automation:local
 ```
 
-The runner builds the `DesktopLaneCLI` fixture around the current CLI entry point, exports its exact path through `PEEKABOO_CLI_PATH`, includes the automation test target, and enables both local read and action suites. To run only the Playground-backed `see` test manually:
+The runner builds the current CLI, exports its exact path through `PEEKABOO_CLI_PATH`, includes the automation test target, and enables both local read and action suites. To run only the Playground-backed `see` test manually:
 
 ```bash
 cli_bin_dir="$(swift build --package-path Apps/CLI --show-bin-path)"
-swift build --package-path Apps/CLI --product DesktopLaneCLI
+swift build --package-path Apps/CLI --product peekaboo
 PEEKABOO_INCLUDE_AUTOMATION_TESTS=true RUN_LOCAL_TESTS=true \
-  PEEKABOO_CLI_PATH="$cli_bin_dir/DesktopLaneCLI" \
+  PEEKABOO_CLI_PATH="$cli_bin_dir/peekaboo" \
   swift test --package-path Apps/CLI --filter SeeCommandPlaygroundTests
 ```
 
-SwiftPM test bundles and the desktop command and window fixtures link `DesktopLaneTestSupport`.
-It gives default and shared lane coordinators one temporary directory per process and removes it on exit.
-Use the fixture for out-of-process desktop commands. The shipping CLI always coordinates in the physical
-account home, even with an isolated configuration directory. This test hook covers lane files only.
-Ambient-state gates for the mutation journal and other desktop state still apply.
+SwiftPM test bundles and the window fixture link `DesktopLaneTestSupport`. They use one temporary
+lane directory per process. The CLI subprocess helpers invoke a debug-only test entry point that also
+creates a private temporary directory and cleans it up on exit. Use a debug build with Xcode’s SwiftPM driver and its bundled test runner for command tests.
+Shipping binary probes explicitly skip the test entry point. Configuration and home environment variables
+never redirect desktop lanes. Ambient-state gates for the mutation journal and other desktop state still apply.
 
 If LaunchServices cannot resolve `Playground` by name, also set `PEEKABOO_PLAYGROUND_APP` to an absolute, team-signed `Playground.app` path. The test launches its own instance and cleans up only the returned PID/process generation.
 

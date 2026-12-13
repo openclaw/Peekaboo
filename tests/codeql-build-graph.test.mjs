@@ -198,12 +198,9 @@ test('public executable products retain their exact internal entry targets and c
   const targets = cliExecutableTargets();
   assert.deepEqual(targets.map(({ name, path }) => ({ name, path })), [
     { name: 'PeekabooExec', path: 'Sources/PeekabooExec' },
-    { name: 'DesktopLaneCLI', path: 'Tests/Support/DesktopLaneCLI' },
   ]);
   assert.match(targets[0].body, /dependencies: \[\s*"PeekabooCLI",?\s*\]/);
-  assert.match(targets[1].body, /"DesktopLaneTestSupport"/);
-  for (const { target } of products) {
-    const { body } = targets.find(({ name }) => name === target);
+  for (const { body } of targets) {
     assert.doesNotMatch(body, /\b(?:exclude|sources):/, 'Do not silently narrow executable source coverage');
     assert.match(body, /"__TEXT"[\s\S]*"__info_plist"[\s\S]*infoPlistPath/);
     assert.match(body, /"-random_uuid"/);

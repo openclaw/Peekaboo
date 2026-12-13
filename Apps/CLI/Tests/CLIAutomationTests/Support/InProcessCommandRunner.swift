@@ -393,7 +393,7 @@ enum ExternalCommandRunner {
         let process = Process()
         process.currentDirectoryURL = URL(fileURLWithPath: FileManager.default.currentDirectoryPath)
         process.executableURL = URL(fileURLWithPath: executablePath)
-        process.arguments = arguments
+        process.arguments = ["_desktop-lane-test"] + arguments
         process.environment = environment
 
         let stdoutPipe = Pipe()

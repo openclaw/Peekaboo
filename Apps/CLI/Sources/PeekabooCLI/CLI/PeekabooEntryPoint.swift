@@ -2,14 +2,20 @@ import Commander
 import CoreGraphics
 import Darwin
 import Foundation
-import PeekabooAutomationKit
+@_spi(Testing) import PeekabooAutomationKit
 import PeekabooCore
 import PeekabooFoundation
 
 /// Shared entry point used by the executable target.
 @MainActor
 public func runPeekabooCLI() async {
-    let status = await executePeekabooCLI(arguments: CommandLine.arguments)
+    var arguments = CommandLine.arguments
+    #if DEBUG
+    if DesktopOperationLaneCoordinator.isIsolatedTestCommand {
+        arguments.remove(at: 1)
+    }
+    #endif
+    let status = await executePeekabooCLI(arguments: arguments)
     Darwin.exit(status)
 }
 

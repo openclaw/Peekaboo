@@ -27,7 +27,8 @@ enum TestChildProcess {
         standardInput: String? = nil,
         isolateFromRemoteHosts: Bool = true
     ) async throws -> Result {
-        let binaryURL = try Self.peekabooBinaryURL(executable)
+        let binaryURL = try Self.peekabooBinaryURL()
+        let arguments = executable == .desktopFixture ? ["_desktop-lane-test"] + arguments : arguments
         var environmentOverrides: [Environment.Key: String?] = [:]
 
         // Keep CLI runtime smoke tests deterministic: avoid opportunistically switching to
@@ -85,9 +86,8 @@ enum TestChildProcess {
         )
     }
 
-    static func peekabooBinaryURL(_ executable: Executable = .shipping) throws -> URL {
-        if executable == .shipping, let override = ProcessInfo.processInfo.environment["PEEKABOO_CLI_BINARY"],
-           !override.isEmpty {
+    static func peekabooBinaryURL() throws -> URL {
+        if let override = ProcessInfo.processInfo.environment["PEEKABOO_CLI_BINARY"], !override.isEmpty {
             return URL(fileURLWithPath: override)
         }
 
@@ -98,18 +98,12 @@ enum TestChildProcess {
             packageRoot.appendingPathComponent(Self.fallbackArchitectureBuildPath)
         ]
 
-        let binaries = potentialPaths.map { url in
-            switch executable {
-            case .desktopFixture: url.deletingLastPathComponent().appendingPathComponent("DesktopLaneCLI")
-            case .shipping: url
-            }
-        }
-        if let match = binaries.first(where: { FileManager.default.isExecutableFile(atPath: $0.path) }) {
+        if let match = potentialPaths.first(where: { FileManager.default.isExecutableFile(atPath: $0.path) }) {
             return match
         }
 
         throw RuntimeError(
-            "Unable to locate peekaboo binary. Checked: \n\(binaries.map(\.path).joined(separator: "\n"))"
+            "Unable to locate peekaboo binary. Checked: \n\(potentialPaths.map(\.path).joined(separator: "\n"))"
         )
     }
 
