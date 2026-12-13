@@ -1,13 +1,10 @@
 ---
-summary: 'Review Model Context Protocol (MCP) in Peekaboo guidance'
+summary: 'Peekaboo MCP server setup, tool access and lifecycle'
 read_when:
-  - 'planning work related to model context protocol (mcp) in peekaboo'
-  - 'debugging or extending features described here'
+  - 'Configuring an MCP client to launch Peekaboo over stdio'
 ---
 
 # Model Context Protocol (MCP) in Peekaboo
-
-This document explains how Peekaboo exposes its automation tools as an MCP server and how to install it in MCP clients.
 
 ## Overview
 

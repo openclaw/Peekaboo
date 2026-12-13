@@ -6,7 +6,6 @@ const docsRoot = path.resolve('docs');
 const failures = [];
 const extraMarkdownFiles = [path.resolve('README.md')];
 const skillMarkdownFiles = [path.resolve('skills/peekaboo/SKILL.md')];
-const sourceCliDocsFiles = [];
 const staleCliPatterns = [
   [/peekaboo capture --output\b/, 'use `peekaboo see --no-elements --path` or `peekaboo capture live --path`'],
   [/peekaboo capture --window-focused\b/, 'use `peekaboo see --no-elements --mode frontmost`'],
@@ -158,18 +157,8 @@ function shouldCheckCurrentCliExamples(file) {
     'docs/focus.md',
     'docs/testing/tools.md',
   ].includes(relative)) return true;
-  if (relative === 'docs/commands/README.md') return true;
   if (relative.startsWith('docs/commands/') && relative.endsWith('.md')) return true;
   return false;
-}
-
-async function checkSourceCliDocsFile(file) {
-  const text = await fs.readFile(file, 'utf8');
-  for (const [pattern, replacement] of staleCliPatterns) {
-    if (pattern.test(text)) {
-      failures.push(`${file}: stale generated CLI docs ${pattern}; ${replacement}`);
-    }
-  }
 }
 
 function shouldCheckCurrentDocsDrift(file) {
@@ -214,9 +203,6 @@ for (const file of extraMarkdownFiles) {
 }
 for (const file of skillMarkdownFiles) {
   await checkSkillFile(file);
-}
-for (const file of sourceCliDocsFiles) {
-  await checkSourceCliDocsFile(file);
 }
 
 if (failures.length) {

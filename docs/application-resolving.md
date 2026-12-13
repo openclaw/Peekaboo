@@ -1,13 +1,10 @@
 ---
-summary: 'Review Application Resolution in Peekaboo guidance'
+summary: 'Application lookup by name, bundle ID or process ID'
 read_when:
-  - 'planning work related to application resolution in peekaboo'
-  - 'debugging or extending features described here'
+  - 'Diagnosing an ambiguous application match'
 ---
 
 # Application Resolution in Peekaboo
-
-This document explains how Peekaboo resolves applications across commands that accept an application parameter.
 
 ## Overview
 
