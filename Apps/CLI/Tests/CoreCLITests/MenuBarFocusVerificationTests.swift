@@ -26,7 +26,7 @@ struct MenuBarFocusVerificationTests {
 
         // The first popover poll sleeps for 100 ms. Cancel during the following
         // focused-window poll, which historically converted cancellation to nil.
-        try await Task.sleep(nanoseconds: 150_000_000)
+        try await Task.sleep(for: .milliseconds(150), clock: .suspending)
         let cancelledAt = Date()
         task.cancel()
 

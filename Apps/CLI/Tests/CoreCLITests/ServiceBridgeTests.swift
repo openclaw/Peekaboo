@@ -662,7 +662,7 @@ final class CancellableWindowService: WindowManagementServiceProtocol {
             self.closeStarted = true
         }
         do {
-            try await Task.sleep(nanoseconds: 30_000_000_000)
+            try await Task.sleep(for: .seconds(30), clock: .suspending)
         } catch is CancellationError {
             await MainActor.run {
                 self.observedCancellation = true

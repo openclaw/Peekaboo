@@ -16,14 +16,11 @@ struct ScreenshotValidationTests {
     @Test(.tags(.imageAnalysis))
     @MainActor
     func `Validate screenshot contains expected content`() async throws {
-        // Create a temporary test window with known content
         let testWindow = self.createTestWindow(withContent: .text("PEEKABOO_TEST_12345"))
         defer { testWindow.close() }
 
-        // Give window time to render
-        try await Task.sleep(nanoseconds: 500_000_000) // 0.5 seconds
+        try await Task.sleep(for: .milliseconds(500), clock: .suspending)
 
-        // Capture the window
         let windowID = CGWindowID(testWindow.windowNumber)
 
         let outputPath = "/tmp/peekaboo-content-test.png"
@@ -31,32 +28,27 @@ struct ScreenshotValidationTests {
 
         _ = try await self.captureWindowToFile(windowID: windowID, path: outputPath, format: .png)
 
-        // Load and analyze the image
         guard let image = NSImage(contentsOfFile: outputPath) else {
             Issue.record("Failed to load captured image")
             return
         }
 
-        // Verify image properties
         #expect(image.size.width > 0)
         #expect(image.size.height > 0)
 
-        // In a real test, we could use OCR or pixel analysis to verify content
         print("Captured image size: \(image.size)")
     }
 
     @Test(.tags(.regression))
     @MainActor
     func `Compare screenshots for visual regression`() async throws {
-        // Create test window with specific visual pattern
         let testWindow = self.createTestWindow(withContent: .grid)
         defer { testWindow.close() }
 
-        try await Task.sleep(nanoseconds: 500_000_000) // 0.5 seconds
+        try await Task.sleep(for: .milliseconds(500), clock: .suspending)
 
         let windowID = CGWindowID(testWindow.windowNumber)
 
-        // Capture baseline
         let baselinePath = "/tmp/peekaboo-baseline.png"
         let currentPath = "/tmp/peekaboo-current.png"
         defer {
@@ -66,20 +58,16 @@ struct ScreenshotValidationTests {
 
         _ = try await self.captureWindowToFile(windowID: windowID, path: baselinePath, format: .png)
 
-        // Make a small change (in real tests, this would be application state change)
-        try await Task.sleep(nanoseconds: 100_000_000) // 0.1 seconds
+        try await Task.sleep(for: .milliseconds(100), clock: .suspending)
 
-        // Capture current
         _ = try await self.captureWindowToFile(windowID: windowID, path: currentPath, format: .png)
 
-        // Compare images
         let baselineImage = NSImage(contentsOfFile: baselinePath)
         let currentImage = NSImage(contentsOfFile: currentPath)
 
         #expect(baselineImage != nil)
         #expect(currentImage != nil)
 
-        // In practice, we'd use image diff algorithms here
         #expect(baselineImage?.size == currentImage!.size)
     }
 
@@ -89,7 +77,7 @@ struct ScreenshotValidationTests {
         let testWindow = self.createTestWindow(withContent: .gradient)
         defer { testWindow.close() }
 
-        try await Task.sleep(nanoseconds: 500_000_000) // 0.5 seconds
+        try await Task.sleep(for: .milliseconds(500), clock: .suspending)
 
         let windowID = CGWindowID(testWindow.windowNumber)
 
@@ -103,14 +91,12 @@ struct ScreenshotValidationTests {
 
             #expect(FileManager.default.fileExists(atPath: path))
 
-            // Verify file size makes sense for format
             let attributes = try FileManager.default.attributesOfItem(atPath: path)
             let fileSize = attributes[.size] as? Int64 ?? 0
 
             print("Format \(format.rawValue): \(fileSize) bytes")
             #expect(fileSize > 0)
 
-            // PNG should typically be larger than JPG for photos
             if format == .jpg {
                 #expect(fileSize < 500_000) // JPG should be reasonably compressed
             }
@@ -134,23 +120,14 @@ struct ScreenshotValidationTests {
 
                 #expect(FileManager.default.fileExists(atPath: outputPath))
 
-                // Verify captured dimensions are reasonable
                 if let image = NSImage(contentsOfFile: outputPath) {
-                    // The actual captured image dimensions depend on:
-                    // 1. The physical pixel dimensions of the display
-                    // 2. How macOS reports display information
-                    // 3. Whether the display is Retina or not
-                    //
-                    // Instead of trying to match exact dimensions, verify:
-                    // - The image has reasonable dimensions
-                    // - The aspect ratio is preserved
+                    // Retina scaling can change pixel dimensions without changing the aspect ratio.
 
                     #expect(image.size.width > 0)
                     #expect(image.size.height > 0)
                     #expect(image.size.width <= 8192) // Max reasonable display width
                     #expect(image.size.height <= 8192) // Max reasonable display height
 
-                    // Verify aspect ratio is reasonable (between 1:3 and 3:1)
                     let aspectRatio = image.size.width / image.size.height
                     #expect(aspectRatio > 0.33)
                     #expect(aspectRatio < 3.0)
@@ -174,7 +151,7 @@ struct ScreenshotValidationTests {
         let testWindow = self.createTestWindow(withContent: .solid(.white))
         defer { testWindow.close() }
 
-        try await Task.sleep(nanoseconds: 500_000_000) // 0.5 seconds
+        try await Task.sleep(for: .milliseconds(500), clock: .suspending)
 
         let windowID = CGWindowID(testWindow.windowNumber)
 
@@ -197,20 +174,8 @@ struct ScreenshotValidationTests {
 
         print("Capture performance: avg=\(averageTime * 1000)ms, max=\(maxTime * 1000)ms")
 
-        // Performance expectations
-        // Note: Screen capture performance varies based on:
-        // - Display resolution (4K/5K displays take longer)
-        // - Number of displays
-        // - System load
-        // - Whether screen recording permission dialogs appear
         #expect(averageTime < 1.5) // Average should be under 1.5 seconds
         #expect(maxTime < 3.0) // Max should be under 3 seconds
-
-        // Performance benchmarks on typical hardware:
-        // - Single 1080p display: ~100-200ms
-        // - Single 4K display: ~300-500ms
-        // - Multiple 4K displays: ~500-1500ms per capture
-        // - First capture after permission grant: up to 3s
     }
 
     // MARK: - Helper Functions
@@ -252,7 +217,6 @@ struct ScreenshotValidationTests {
             contentView.addSubview(textField)
         case .grid:
             contentView.layer?.backgroundColor = NSColor.white.cgColor
-            // Grid pattern would be drawn here
         }
 
         window.contentView = contentView
@@ -266,33 +230,26 @@ struct ScreenshotValidationTests {
         path: String,
         format: ImageFormat
     ) async throws {
-        // Use modern ScreenCaptureKit API instead of deprecated CGWindowListCreateImage
         let image = try await captureWindowWithScreenCaptureKit(windowID: windowID)
 
-        // Save to file
         let nsImage = NSImage(cgImage: image, size: NSSize(width: image.width, height: image.height))
         try self.saveImage(nsImage, to: path, format: format)
     }
 
     private func captureWindowWithScreenCaptureKit(windowID: CGWindowID) async throws -> CGImage {
-        // Get available content
         let availableContent = try await SCShareableContent.current
 
-        // Find the window by ID
         guard let scWindow = availableContent.windows.first(where: { $0.windowID == windowID }) else {
             throw CaptureError.windowNotFound
         }
 
-        // Create content filter for the specific window
         let filter = SCContentFilter(desktopIndependentWindow: scWindow)
 
-        // Configure capture settings
         let configuration = SCStreamConfiguration()
         configuration.backgroundColor = .clear
         configuration.shouldBeOpaque = true
         configuration.showsCursor = false
 
-        // Capture the image
         return try await SCScreenshotManager.captureImage(
             contentFilter: filter,
             configuration: configuration

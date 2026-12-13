@@ -9,6 +9,7 @@
 - Prevent crashes when calculating step delays for very long foreground drags and moves. Thanks @SebTardif! #1216.
 - Fresh `see` captures now accept window titles from en-GB Google Chrome with several profiles. Thanks @bojanx100! #1207, fixes #1206.
 - Retire the local background computer use qualification and multi-target certification tooling (scripts, `peekaboo-certification-controller`, its docs and tests); releases continue to publish only through the hosted release workflow.
+- Reject empty coordinate components in `peekaboo click --at` instead of clicking at an unintended position.
 
 ## 4.9.11 - 2026-12-05
 

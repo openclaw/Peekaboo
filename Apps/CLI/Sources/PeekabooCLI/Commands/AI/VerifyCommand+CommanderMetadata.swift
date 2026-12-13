@@ -9,8 +9,7 @@ extension VerifyCommand: CommanderSignatureProviding {
                 .commandOption("valueEquals", help: "Expected element value", long: "value-equals"),
                 .commandOption(
                     "timeout",
-                    help: "Polling timeout; bare values are milliseconds, or use ms/s suffixes",
-                    long: "timeout"
+                    help: "Polling timeout; bare values are milliseconds, or use ms/s suffixes"
                 ),
                 .commandOption("stableSamples", help: "Required stable samples (default: 2)", long: "stable-samples"),
                 .commandOption("screenshot", help: "Save the final exact-window screenshot", long: "screenshot"),

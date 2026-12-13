@@ -19,21 +19,17 @@ struct AnnotationIntegrationTests {
     )
     @MainActor
     func `Annotated screenshot generation with window bounds`() async throws {
-        // Create a test window at a known position
         let testWindow = self.createTestWindow(at: CGPoint(x: 200, y: 300))
         defer {
             testWindow.close()
         }
 
-        // Allow window to appear
-        try await Task.sleep(nanoseconds: 500_000_000) // 0.5 seconds
+        try await Task.sleep(for: .milliseconds(500), clock: .suspending)
 
-        // Capture the window using SeeCommand
         let sessionId = String(ProcessInfo.processInfo.processIdentifier)
         let outputPath = "/tmp/test-annotation-\(sessionId).png"
         let annotatedPath = "/tmp/test-annotation-\(sessionId)-annotated.png"
 
-        // Simulate see command execution
         let captureResult = CaptureResult(
             outputPath: outputPath,
             applicationName: "AnnotationTest",
@@ -42,12 +38,10 @@ struct AnnotationIntegrationTests {
             windowBounds: CGRect(x: 200, y: 300, width: 600, height: 400)
         )
 
-        // Verify window bounds are captured
         #expect(captureResult.windowBounds != nil)
         #expect(captureResult.windowBounds?.origin.x == 200)
         #expect(captureResult.windowBounds?.origin.y == 300)
 
-        // Clean up
         try? FileManager.default.removeItem(atPath: outputPath)
         try? FileManager.default.removeItem(atPath: annotatedPath)
     }
@@ -58,25 +52,20 @@ struct AnnotationIntegrationTests {
     )
     @MainActor
     func `Coordinate transformation in real window`() async throws {
-        // Create window with button at known position
         let window = self.createTestWindowWithButton()
         defer {
             window.close()
         }
 
-        try await Task.sleep(nanoseconds: 500_000_000)
+        try await Task.sleep(for: .milliseconds(500), clock: .suspending)
 
-        // Get window bounds
         let windowBounds = window.frame
 
-        // Get button frame (in window coordinates)
         let button = window.contentView?.subviews.first
         let buttonFrame = button?.frame ?? .zero
 
-        // Convert to screen coordinates (what accessibility API returns)
         let screenFrame = window.convertToScreen(buttonFrame)
 
-        // Test transformation back to window coordinates
         let transformedX = screenFrame.origin.x - windowBounds.origin.x
         let transformedY = screenFrame.origin.y - windowBounds.origin.y
 
@@ -105,7 +94,6 @@ struct AnnotationIntegrationTests {
     private func createTestWindowWithButton() -> NSWindow {
         let window = self.createTestWindow(at: CGPoint(x: 300, y: 400))
 
-        // Add a button at a known position
         let button = NSButton(frame: NSRect(x: 50, y: 50, width: 100, height: 30))
         button.title = "Test Button"
         button.bezelStyle = .rounded
@@ -119,11 +107,9 @@ struct AnnotationIntegrationTests {
         let image = NSImage(size: size)
         image.lockFocus()
 
-        // Fill with white background
         NSColor.white.setFill()
         NSRect(origin: .zero, size: size).fill()
 
-        // Draw some test content
         NSColor.lightGray.setFill()
         NSRect(x: 0, y: size.height - 50, width: size.width, height: 50).fill()
 

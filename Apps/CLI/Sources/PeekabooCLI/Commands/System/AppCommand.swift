@@ -3,7 +3,6 @@ import Foundation
 import PeekabooCore
 import PeekabooFoundation
 
-/// Control macOS applications
 @MainActor
 struct AppCommand: ParsableCommand {
     static let commandDescription = CommandDescription(
@@ -58,14 +57,10 @@ struct AppCommand: ParsableCommand {
             abstract: "Hide an application"
         )
 
-        @Option(help: "Application to hide")
         var app: String?
-
-        @Option(name: .long, help: "Target application by process ID")
         var pid: Int32?
         @RuntimeStorage var runtime: CommandRuntime?
 
-        /// Hide the specified application and emit confirmation in either text or JSON form.
         @MainActor
 
         mutating func run(using runtime: CommandRuntime) async throws {
@@ -134,17 +129,11 @@ struct AppCommand: ParsableCommand {
             abstract: "Unhide and activate an application with explicit foreground consent"
         )
 
-        @Option(help: "Application to unhide")
         var app: String?
-
-        @Option(name: .long, help: "Target application by process ID")
         var pid: Int32?
-
-        @Flag(help: "Required explicit foreground consent for unhide")
         var activate = false
         @RuntimeStorage var runtime: CommandRuntime?
 
-        /// Unhide and activate the target application's main window.
         @MainActor
 
         mutating func run(using runtime: CommandRuntime) async throws {
@@ -203,20 +192,12 @@ struct AppCommand: ParsableCommand {
             abstract: "Switch to another application"
         )
 
-        @Option(help: "Switch to this application")
         var to: String?
-
-        @Flag(help: "Cycle to next app (Cmd+Tab)")
         var cycle = false
-
-        @Flag(help: "Verify the target app becomes frontmost")
         var verify = false
-
-        @Flag(help: "Required explicit foreground consent for switching applications")
         var foreground = false
         @RuntimeStorage var runtime: CommandRuntime?
 
-        /// Switch focus either by cycling (Cmd+Tab) or by activating a specific application.
         @MainActor
 
         mutating func run(using runtime: CommandRuntime) async throws {
@@ -381,7 +362,7 @@ struct AppCommand: ParsableCommand {
                 if self.matches(frontmost: frontmost, expected: expected) {
                     return
                 }
-                try await Task.sleep(nanoseconds: 120_000_000)
+                try await Task.sleep(for: .milliseconds(120), clock: .suspending)
             }
 
             let frontmost = try await self.services.applications.getFrontmostApplication()
@@ -417,13 +398,8 @@ struct AppCommand: ParsableCommand {
             abstract: "Activate and focus an application"
         )
 
-        @Option(help: "Application to focus")
         var app: String?
-
-        @Option(name: .long, help: "Target application by process ID")
         var pid: Int32?
-
-        @Flag(help: "Required explicit foreground consent for focusing an application")
         var foreground = false
 
         @RuntimeStorage var runtime: CommandRuntime?
