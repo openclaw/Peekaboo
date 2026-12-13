@@ -146,6 +146,15 @@ public final class GestureService {
         return .milliseconds(durationMilliseconds) / (steps - 1)
     }
 
+    static func pauseBetweenSteps(for delay: Duration) async throws {
+        if delay > .zero {
+            try await Task.sleep(for: delay)
+        } else {
+            await Task.yield()
+            try Task.checkCancellation()
+        }
+    }
+
     private func performSwipe(
         path: HumanMousePath,
         start: CGPoint,
@@ -230,8 +239,8 @@ public final class GestureService {
         let delay = Self.stepDelay(durationMilliseconds: duration, steps: points.count)
         for (index, point) in points.enumerated() {
             try InputDriver.move(to: point)
-            if delay > .zero, index < points.count - 1 {
-                try await Task.sleep(for: delay)
+            if index < points.count - 1 {
+                try await Self.pauseBetweenSteps(for: delay)
             }
         }
     }
@@ -280,8 +289,8 @@ public final class GestureService {
             }
             dragEvent.post(tap: .cghidEventTap)
             lastPoint = point
-            if delay > .zero, index < points.count - 1 {
-                try await Task.sleep(for: delay)
+            if index < points.count - 1 {
+                try await Self.pauseBetweenSteps(for: delay)
             }
         }
     }
