@@ -13,7 +13,6 @@ struct SnapshotManagerTests {
 
     @Test
     func `Create and retrieve snapshot`() async throws {
-        // Create a snapshot
         let snapshotId = try await snapshotManager.createSnapshot()
         #expect(SnapshotReference(rawValue: snapshotId)?.rawValue == snapshotId)
         #expect(snapshotId.hasPrefix("ps1_"))
@@ -23,21 +22,17 @@ struct SnapshotManagerTests {
         })
         #expect(try await self.snapshotManager.ownsSnapshot(snapshotId: snapshotId))
 
-        // Verify it shows up in the list
         let snapshots = try await snapshotManager.listSnapshots()
         #expect(snapshots.contains { $0.id == snapshotId })
 
-        // Clean up
         try await self.snapshotManager.cleanSnapshot(snapshotId: snapshotId)
         #expect(try await !self.snapshotManager.ownsSnapshot(snapshotId: snapshotId))
     }
 
     @Test
     func `Store and retrieve detection result`() async throws {
-        // Create a snapshot
         let snapshotId = try await snapshotManager.createSnapshot()
 
-        // Create a mock detection result
         let element = DetectedElement(
             id: "B1",
             type: .button,
@@ -56,17 +51,14 @@ struct SnapshotManagerTests {
             elements: elements,
             metadata: metadata)
 
-        // Store the result
         try await snapshotManager.storeDetectionResult(snapshotId: snapshotId, result: result)
 
-        // Retrieve it
         let retrieved = try await snapshotManager.getDetectionResult(snapshotId: snapshotId)
         #expect(retrieved != nil)
         #expect(retrieved?.elements.buttons.count == 1)
         #expect(retrieved?.elements.buttons.first?.id == "B1")
         #expect(retrieved?.elements.buttons.first?.label == "Test Button")
 
-        // Clean up
         try await self.snapshotManager.cleanSnapshot(snapshotId: snapshotId)
     }
 
@@ -168,10 +160,8 @@ struct SnapshotManagerTests {
 
     @Test
     func `Find elements by query`() async throws {
-        // Create a snapshot
         let snapshotId = try await snapshotManager.createSnapshot()
 
-        // Create mock detection elements
         let element1 = DetectedElement(
             id: "B1",
             type: .button,
@@ -196,51 +186,41 @@ struct SnapshotManagerTests {
             elements: elements,
             metadata: metadata)
 
-        // Store the detection result which will create the UI map
         try await snapshotManager.storeDetectionResult(snapshotId: snapshotId, result: result)
 
-        // Now find elements by query
         let foundElements = try await snapshotManager.findElements(snapshotId: snapshotId, matching: "save")
         #expect(foundElements.count == 1)
         #expect(foundElements.first?.label?.lowercased().contains("save") == true)
 
-        // Find by partial match
         let cancelElements = try await snapshotManager.findElements(snapshotId: snapshotId, matching: "cancel")
         #expect(cancelElements.count == 1)
         #expect(cancelElements.first?.label?.lowercased().contains("cancel") == true)
 
-        // Clean up
         try await self.snapshotManager.cleanSnapshot(snapshotId: snapshotId)
     }
 
     @Test
     func `Get most recent snapshot`() async throws {
-        // Create two snapshots with a delay
         let snapshot1 = try await snapshotManager.createSnapshot()
-        try await Task.sleep(nanoseconds: 100_000_000) // 100ms
+        try await Task.sleep(for: .milliseconds(100))
         let snapshot2 = try await snapshotManager.createSnapshot()
 
-        // The most recent should be snapshot2
         let mostRecent = await snapshotManager.getMostRecentSnapshot()
         #expect(mostRecent == snapshot2)
 
-        // Clean up
         try await self.snapshotManager.cleanSnapshot(snapshotId: snapshot1)
         try await self.snapshotManager.cleanSnapshot(snapshotId: snapshot2)
     }
 
     @Test
     func `Snapshot cleanup`() async throws {
-        // Create multiple snapshots
         let snapshot1 = try await snapshotManager.createSnapshot()
         let snapshot2 = try await snapshotManager.createSnapshot()
         let snapshot3 = try await snapshotManager.createSnapshot()
 
-        // Clean all snapshots
         let cleanedCount = try await snapshotManager.cleanAllSnapshots()
         #expect(cleanedCount >= 3)
 
-        // Verify they're gone
         let snapshots = try await snapshotManager.listSnapshots()
         #expect(!snapshots.contains { $0.id == snapshot1 })
         #expect(!snapshots.contains { $0.id == snapshot2 })

@@ -3254,7 +3254,7 @@ struct BrowserMCPSessionManagerTests {
     @Test
     func `browser included remote Agent execution toolset refuses a legacy shared root`() async throws {
         let root = AgentLegacyRemoteBrowserRoot()
-        let services = AgentRemoteBrowserServices(base: Self.services(browser: root))
+        let services = AgentTestServices(executionHost: .remote, base: Self.services(browser: root))
         let agent = try AuthorityTestSupport.agent(services: services)
         let filters = ToolFiltering.filters(
             config: Configuration(tools: .init(allow: ["browser"])),
@@ -3324,7 +3324,7 @@ struct BrowserMCPSessionManagerTests {
     func `remote Agent refuses a browser root without scoped session support`() async throws {
         let root = AgentLegacyRemoteBrowserRoot()
         let services = Self.services(browser: root)
-        let agent = try AuthorityTestSupport.agent(services: AgentRemoteBrowserServices(base: services))
+        let agent = try AuthorityTestSupport.agent(services: AgentTestServices(executionHost: .remote, base: services))
 
         await #expect(throws: BrowserMCPConnectionError.receiptBindingUnsupported) {
             _ = try await agent.browserClient(forAgentSessionID: "must-not-borrow-root")
@@ -6094,90 +6094,6 @@ private final class AgentLegacyRemoteBrowserRoot: BrowserMCPClientProviding, @un
         self.executeCount += 1
         return .text("shared root")
     }
-}
-
-@MainActor
-private final class AgentRemoteBrowserServices: PeekabooServiceProviding {
-    let executionHost: PeekabooServiceExecutionHost = .remote
-    private let base: PeekabooServices
-
-    init(base: PeekabooServices) {
-        self.base = base
-    }
-
-    var logging: any LoggingServiceProtocol {
-        self.base.logging
-    }
-
-    var desktopObservation: any DesktopObservationServiceProtocol {
-        self.base.desktopObservation
-    }
-
-    var screenCapture: any ScreenCaptureServiceProtocol {
-        self.base.screenCapture
-    }
-
-    var applications: any ApplicationServiceProtocol {
-        self.base.applications
-    }
-
-    var automation: any UIAutomationServiceProtocol {
-        self.base.automation
-    }
-
-    var windows: any WindowManagementServiceProtocol {
-        self.base.windows
-    }
-
-    var menu: any MenuServiceProtocol {
-        self.base.menu
-    }
-
-    var dock: any DockServiceProtocol {
-        self.base.dock
-    }
-
-    var dialogs: any DialogServiceProtocol {
-        self.base.dialogs
-    }
-
-    var snapshots: any SnapshotManagerProtocol {
-        self.base.snapshots
-    }
-
-    var files: any FileServiceProtocol {
-        self.base.files
-    }
-
-    var clipboard: any ClipboardServiceProtocol {
-        self.base.clipboard
-    }
-
-    var configuration: ConfigurationManager {
-        self.base.configuration
-    }
-
-    var permissions: PermissionsService {
-        self.base.permissions
-    }
-
-    var audioInput: AudioInputService {
-        self.base.audioInput
-    }
-
-    var screens: any ScreenServiceProtocol {
-        self.base.screens
-    }
-
-    var browser: any BrowserMCPClientProviding {
-        self.base.browser
-    }
-
-    var agent: (any AgentServiceProtocol)? {
-        self.base.agent
-    }
-
-    func ensureVisualizerConnection() {}
 }
 
 @MainActor

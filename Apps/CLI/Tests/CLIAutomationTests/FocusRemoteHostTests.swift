@@ -1,5 +1,6 @@
 import Commander
 import CoreGraphics
+import Foundation
 import PeekabooAutomation
 import PeekabooCore
 import PeekabooFoundation
@@ -9,12 +10,39 @@ import Testing
 @Suite(.tags(.safe))
 @MainActor
 struct FocusRemoteHostTests {
+    @Test(arguments: [("Safari", ["--space-switch"]), ("TextEdit", ["--bring-to-current-space"]), ("Finder", [])])
+    func `window focus accepts Space options and dispatches the pinned window`(
+        app: String,
+        flags: [String]
+    ) async throws {
+        struct Response: Decodable {
+            let success: Bool
+        }
+        let application = ServiceApplicationInfo(
+            processIdentifier: 42, processStartIdentity: 9001, bundleIdentifier: "com.apple.\(app)", name: app
+        )
+        let windows = RemoteFocusWindowService(windowsByApp: [app: [Self.window]])
+        let services = RemoteSelectedHostServices(base: TestServicesFactory.makePeekabooServices(
+            applications: StubApplicationService(applications: [application]),
+            windows: windows
+        ))
+        let result = try await InProcessCommandRunner.run(
+            ["window", "focus", "--app", app, "--json"] + flags,
+            services: services
+        )
+        #expect(result.exitStatus == 0, "\(result.combinedOutput)")
+        let response = try JSONDecoder().decode(Response.self, from: Data(result.stdout.utf8))
+        #expect(response.success)
+        #expect(windows.pinnedFocusCalls.map(\.target.description) == ["windowId(77)"])
+        #expect(windows.unpinnedFocusCallCount == 0)
+    }
+
     @Test
     func `remote focus executes only on selected host and retains target`() async throws {
         let expectedIdentity = try #require(Self.window.mutationIdentity)
         let applications = StubApplicationService(applications: [Self.application])
         let windows = RemoteFocusWindowService(windowsByApp: ["Safari": [Self.window]])
-        let services = RemoteFocusTestServices(base: TestServicesFactory.makePeekabooServices(
+        let services = RemoteSelectedHostServices(base: TestServicesFactory.makePeekabooServices(
             applications: applications,
             windows: windows
         ))
@@ -43,7 +71,7 @@ struct FocusRemoteHostTests {
         let applications = StubApplicationService(applications: [Self.application])
         let windows = RemoteFocusWindowService(windowsByApp: ["Safari": [Self.window]])
         windows.rejectPinnedFocusAsReused = true
-        let services = RemoteFocusTestServices(base: TestServicesFactory.makePeekabooServices(
+        let services = RemoteSelectedHostServices(base: TestServicesFactory.makePeekabooServices(
             applications: applications,
             windows: windows
         ))
@@ -67,7 +95,7 @@ struct FocusRemoteHostTests {
     func `remote broad selection forwards selected exact receipt`() async throws {
         let expectedIdentity = try #require(Self.window.mutationIdentity)
         let windows = RemoteFocusWindowService(windowsByApp: ["Safari": [Self.window]])
-        let services = RemoteFocusTestServices(base: TestServicesFactory.makePeekabooServices(
+        let services = RemoteSelectedHostServices(base: TestServicesFactory.makePeekabooServices(
             applications: StubApplicationService(applications: [Self.application]),
             windows: windows
         ))
@@ -110,7 +138,7 @@ struct FocusRemoteHostTests {
             "Safari": [Self.window],
             "Other": [otherWindow],
         ])
-        let services = RemoteFocusTestServices(base: TestServicesFactory.makePeekabooServices(
+        let services = RemoteSelectedHostServices(base: TestServicesFactory.makePeekabooServices(
             applications: applications,
             windows: windows
         ))
@@ -147,7 +175,7 @@ struct FocusRemoteHostTests {
             listCallCount += 1
             return listCallCount == 1 ? [Self.window] : [replacement]
         }
-        let services = RemoteFocusTestServices(base: TestServicesFactory.makePeekabooServices(
+        let services = RemoteSelectedHostServices(base: TestServicesFactory.makePeekabooServices(
             applications: applications,
             windows: windows
         ))
@@ -197,7 +225,7 @@ struct FocusRemoteHostTests {
             let applications = StubApplicationService(applications: [Self.application])
             let windows = RemoteFocusWindowService(windowsByApp: ["Safari": [Self.window]])
             windows.focusOutcome = outcome
-            let services = RemoteFocusTestServices(base: TestServicesFactory.makePeekabooServices(
+            let services = RemoteSelectedHostServices(base: TestServicesFactory.makePeekabooServices(
                 applications: applications,
                 windows: windows
             ))
@@ -346,88 +374,4 @@ private final class RemoteFocusWindowService: StubWindowService, WindowManagemen
         }
         return try await super.listWindows(target: target)
     }
-}
-
-@MainActor
-private final class RemoteFocusTestServices: PeekabooServiceProviding {
-    let executionHost: PeekabooServiceExecutionHost = .remote
-    private let base: PeekabooServices
-
-    init(base: PeekabooServices) {
-        self.base = base
-    }
-
-    var logging: any LoggingServiceProtocol {
-        self.base.logging
-    }
-
-    var desktopObservation: any DesktopObservationServiceProtocol {
-        self.base.desktopObservation
-    }
-
-    var screenCapture: any ScreenCaptureServiceProtocol {
-        self.base.screenCapture
-    }
-
-    var applications: any ApplicationServiceProtocol {
-        self.base.applications
-    }
-
-    var automation: any UIAutomationServiceProtocol {
-        self.base.automation
-    }
-
-    var windows: any WindowManagementServiceProtocol {
-        self.base.windows
-    }
-
-    var menu: any MenuServiceProtocol {
-        self.base.menu
-    }
-
-    var dock: any DockServiceProtocol {
-        self.base.dock
-    }
-
-    var dialogs: any DialogServiceProtocol {
-        self.base.dialogs
-    }
-
-    var snapshots: any SnapshotManagerProtocol {
-        self.base.snapshots
-    }
-
-    var files: any FileServiceProtocol {
-        self.base.files
-    }
-
-    var clipboard: any ClipboardServiceProtocol {
-        self.base.clipboard
-    }
-
-    var configuration: PeekabooAutomation.ConfigurationManager {
-        self.base.configuration
-    }
-
-    var permissions: PermissionsService {
-        self.base.permissions
-    }
-
-    var audioInput: AudioInputService {
-        self.base.audioInput
-    }
-
-    var screens: any ScreenServiceProtocol {
-        self.base.screens
-    }
-
-    var browser: any BrowserMCPClientProviding {
-        self.base.browser
-    }
-
-    var agent: (any AgentServiceProtocol)? {
-        self.base.agent
-    }
-
-    func ensureVisualizerConnection() {}
 }

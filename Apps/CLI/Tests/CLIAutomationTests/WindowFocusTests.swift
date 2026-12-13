@@ -1,6 +1,51 @@
 import Foundation
+import PeekabooCore
+import PeekabooFoundation
 import Testing
 @testable import PeekabooCLI
+
+@MainActor
+@Suite(.tags(.safe))
+struct WindowFocusOptionsTests {
+    @Test
+    func `window focus command help includes Space options`() async throws {
+        let output = try await InProcessCommandRunner.runShared(["window", "focus", "--help"]).combinedOutput
+
+        #expect(output.contains("Bring a window to the foreground"))
+        #expect(output.contains("--space-switch"))
+        #expect(!output.contains("--no-space-switch"))
+        #expect(output.contains("--bring-to-current-space"))
+        #expect(output.contains("Switch to the window's Space if on a different Space"))
+        #expect(output.contains("Bring window to current Space instead of switching"))
+    }
+
+    @Test(arguments: [[], ["--space-switch"], ["--bring-to-current-space"]])
+    func `Window focus forwards opt-in Space options`(flags: [String]) async throws {
+        let command = try WindowCommand.FocusSubcommand.parse(["--app", "Finder"] + flags)
+        let window = ServiceWindowInfo(
+            windowID: 77,
+            title: "Fixture",
+            bounds: CGRect(x: 0, y: 0, width: 300, height: 200)
+        )
+        .withMutationIdentityForTesting(ownerProcessIdentifier: 42, ownerProcessStartIdentity: 7)
+        let result = try await ensureFocused(
+            preparedWindow: window,
+            applicationName: "Finder",
+            options: command.focusOptions.asFocusOptions,
+            services: TestServicesFactory.makePeekabooServices(),
+            focusResultProvider: { windowID, options, _ in
+                #expect(windowID == 77)
+                #expect(options.switchSpace == flags.contains("--space-switch"))
+                #expect(options.bringToCurrentSpace == flags.contains("--bring-to-current-space"))
+                return .dispatchedUnverified(
+                    delivery: .init(mechanism: .composite, mode: .foreground),
+                    evidence: .deliveryAccepted
+                )
+            }
+        )
+        #expect(result.outcome != nil)
+    }
+}
 
 #if !PEEKABOO_SKIP_AUTOMATION
 private enum WindowFocusTestConfig {
@@ -16,7 +61,6 @@ private enum WindowFocusTestConfig {
     .enabled(if: CLITestEnvironment.runAutomationActions && WindowFocusTestConfig.enabled())
 )
 struct WindowFocusTests {
-    /// Helper function to run peekaboo commands
     private func runPeekabooCommand(
         _ arguments: [String],
         allowedExitStatuses: Set<Int32> = [0]
@@ -27,71 +71,6 @@ struct WindowFocusTests {
         )
         return result.combinedOutput
     }
-
-    // MARK: - Window Focus Command Tests
-
-    @Test
-    func `window focus command help includes Space options`() async throws {
-        let output = try await runPeekabooCommand(["window", "focus", "--help"])
-
-        #expect(output.contains("Focus a window"))
-        #expect(output.contains("--space-switch"))
-        #expect(output.contains("--no-space-switch"))
-        #expect(output.contains("--move-here"))
-        #expect(output.contains("Switch to window's Space if on different Space"))
-        #expect(output.contains("Move window to current Space instead of switching"))
-    }
-
-    @Test
-    func `window focus with Space switch option`() async throws {
-        let output = try await runPeekabooCommand([
-            "window", "focus",
-            "--app", "Safari",
-            "--space-switch",
-            "--json"
-        ])
-
-        let data = try JSONDecoder().decode(JSONResponse.self, from: Data(output.utf8))
-        if data.success {
-            // Command succeeded
-            #expect(Bool(true))
-        } else {
-            // It's OK if Safari isn't running
-            #expect(data.error != nil)
-        }
-    }
-
-    @Test
-    func `window focus with move-here option`() async throws {
-        let output = try await runPeekabooCommand([
-            "window", "focus",
-            "--app", "TextEdit",
-            "--move-here",
-            "--json"
-        ])
-
-        let data = try JSONDecoder().decode(JSONResponse.self, from: Data(output.utf8))
-        // Verify command parses correctly - actual behavior depends on TextEdit being open
-        #expect(data.success == true || data.error != nil)
-    }
-
-    @Test
-    func `window focus with disabled Space switch`() async throws {
-        let output = try await runPeekabooCommand([
-            "window", "focus",
-            "--app", "Finder",
-            "--no-space-switch",
-            "--json"
-        ])
-
-        let data = try JSONDecoder().decode(JSONResponse.self, from: Data(output.utf8))
-        // Finder should always be running
-        if data.success {
-            #expect(Bool(true))
-        }
-    }
-
-    // MARK: - FocusOptions Integration Tests
 
     @Test
     func `click command has focus options`() async throws {
@@ -129,13 +108,6 @@ struct WindowFocusTests {
 
     // MARK: - Focus Options Behavior Tests
 
-    @Test(.disabled("JSONResponse data field is Empty type, not dictionary"))
-    func `click with disabled auto-focus`() {
-        // This test needs to be rewritten since JSONResponse.data is now of type Empty
-        // and cannot contain snapshot_id data
-        #expect(Bool(true)) // Placeholder to avoid test failure
-    }
-
     @Test
     func `type with custom focus timeout`() async throws {
         let output = try await runPeekabooCommand([
@@ -145,7 +117,6 @@ struct WindowFocusTests {
         ])
 
         let data = try JSONDecoder().decode(JSONResponse.self, from: Data(output.utf8))
-        // Verify command accepts custom timeout
         #expect(data.success == true || data.error != nil)
     }
 
@@ -159,7 +130,6 @@ struct WindowFocusTests {
         ])
 
         let data = try JSONDecoder().decode(JSONResponse.self, from: Data(output.utf8))
-        // Verify command accepts retry count
         #expect(data.success == true || data.error != nil)
     }
 }
@@ -169,10 +139,5 @@ struct WindowFocusTests {
 private struct JSONResponse: Codable {
     let success: Bool
     let error: String?
-}
-
-private enum ProcessError: Error {
-    case message(String)
-    case binaryMissing
 }
 #endif

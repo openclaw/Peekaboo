@@ -16,19 +16,15 @@ struct SeeCommandAnnotationTests {
 
     @Test
     func `Annotation creates annotated file with correct naming`() {
-        // Given an original path
         let originalPath = "/tmp/screenshot.png"
 
-        // When creating annotated path
         let annotatedPath = (originalPath as NSString).deletingPathExtension + "_annotated.png"
 
-        // Then the path should follow the naming convention
         #expect(annotatedPath == "/tmp/screenshot_annotated.png")
     }
 
     @Test
     func `Element bounds are transformed correctly for annotations`() {
-        // Given elements in screen coordinates
         let screenElement = DetectedElement(
             id: "B1",
             type: .button,
@@ -40,15 +36,12 @@ struct SeeCommandAnnotationTests {
             attributes: [:]
         )
 
-        // And a window bounds
         let windowBounds = CGRect(x: 400, y: 200, width: 800, height: 600)
 
-        // When transforming to window-relative coordinates (as done in UIAutomationServiceEnhanced)
         var transformedBounds = screenElement.bounds
         transformedBounds.origin.x -= windowBounds.origin.x
         transformedBounds.origin.y -= windowBounds.origin.y
 
-        // Then the bounds should be relative to window
         #expect(transformedBounds.origin.x == 100) // 500 - 400
         #expect(transformedBounds.origin.y == 100) // 300 - 200
         #expect(transformedBounds.size.width == 100) // unchanged
@@ -129,18 +122,6 @@ struct SeeCommandAnnotationTests {
 
     @Test
     func `Annotation is disabled for screen mode captures`() {
-        // This test documents that annotation should be disabled for full screen captures
-        // due to performance constraints
-
-        // When attempting to annotate a screen capture
-        // The see command should log a warning and continue without annotation
-
-        // Expected behavior:
-        // 1. User requests: peekaboo see --mode screen --annotate
-        // 2. System logs: "Annotation is disabled for full screen captures due to performance constraints"
-        // 3. Capture proceeds without annotation
-        // 4. No annotated file is created
-
         #expect(Bool(true)) // Documentation-only test; use Bool(true) to avoid warning
     }
 
@@ -273,11 +254,9 @@ struct SeeCommandAnnotationTests {
 
     @Test
     func `Coordinate system conversion for NSGraphicsContext`() {
-        // Given a window-relative element bounds with top-left origin
         let elementBounds = CGRect(x: 100, y: 100, width: 80, height: 40)
         let imageHeight: CGFloat = 600
 
-        // When converting to NSGraphicsContext coordinates (bottom-left origin)
         let flippedY = imageHeight - elementBounds.origin.y - elementBounds.height
         let drawingRect = NSRect(
             x: elementBounds.origin.x,
@@ -286,7 +265,6 @@ struct SeeCommandAnnotationTests {
             height: elementBounds.height
         )
 
-        // Then Y coordinate should be flipped correctly
         #expect(drawingRect.origin.x == 100)
         #expect(drawingRect.origin.y == 460) // 600 - 100 - 40
         #expect(drawingRect.size.width == 80)
@@ -295,7 +273,6 @@ struct SeeCommandAnnotationTests {
 
     @Test
     func `Detection metadata includes window context`() {
-        // Given capture metadata with window info
         let windowInfo = WindowInfo(
             window_title: "Test Window",
             window_id: 12345,
@@ -325,13 +302,11 @@ struct SeeCommandAnnotationTests {
                     width: windowInfo.bounds?.width ?? 0,
                     height: windowInfo.bounds?.height ?? 0
                 ),
-                // Remove isOnScreen - it's not part of ServiceWindowInfo
             ),
             displayInfo: nil,
             timestamp: Date()
         )
 
-        // When creating detection metadata (as in SeeCommand)
         let detectionMetadata = DetectionMetadata(
             detectionTime: 0.5,
             elementCount: 10,
@@ -339,12 +314,10 @@ struct SeeCommandAnnotationTests {
             warnings: []
         )
 
-        // Then metadata should contain basic detection info
         #expect(detectionMetadata.detectionTime == 0.5)
         #expect(detectionMetadata.elementCount == 10)
         #expect(detectionMetadata.method == "AXorcist")
 
-        // Window context would be available from captureMetadata
         #expect(captureMetadata.applicationInfo?.name == "TestApp")
         #expect(captureMetadata.windowInfo?.title == "Test Window")
     }
@@ -471,7 +444,6 @@ struct SeeCommandAnnotationTests {
 
     @Test
     func `Annotation excludes disabled elements`() {
-        // Given a mix of enabled and disabled elements
         let elements = DetectedElements(
             buttons: [
                 DetectedElement(
@@ -505,17 +477,14 @@ struct SeeCommandAnnotationTests {
             other: []
         )
 
-        // When filtering for annotation (as done in generateAnnotatedScreenshot)
         let annotatedElements = elements.all.filter(\.isEnabled)
 
-        // Then only enabled elements should be included
         #expect(annotatedElements.count == 1)
         #expect(annotatedElements.first?.id == "B1")
     }
 
     @Test
     func `Role-based colors are assigned correctly`() throws {
-        // Define expected colors (from SeeCommand)
         let roleColors: [ElementType: (r: CGFloat, g: CGFloat, b: CGFloat)] = [
             .button: (0, 0.48, 1.0), // #007AFF
             .textField: (0.204, 0.78, 0.349), // #34C759
@@ -525,7 +494,6 @@ struct SeeCommandAnnotationTests {
             .menu: (0, 0.48, 1.0), // #007AFF
         ]
 
-        // Test each element type gets correct color
         for (elementType, expectedColor) in roleColors {
             let element = DetectedElement(
                 id: "test",
@@ -538,7 +506,6 @@ struct SeeCommandAnnotationTests {
                 attributes: [:]
             )
 
-            // In actual implementation, this would be done in generateAnnotatedScreenshot
             let color = try #require(roleColors[element.type])
             #expect(color.r == expectedColor.r)
             #expect(color.g == expectedColor.g)
@@ -660,12 +627,4 @@ extension SeeCommandAnnotationTests {
             isMainWindow: true
         )
     }
-}
-
-// MARK: - Mock Classes for Testing
-
-struct MockDetectionContext {
-    var applicationName: String?
-    var windowTitle: String?
-    var windowBounds: CGRect?
 }

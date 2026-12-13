@@ -1,5 +1,6 @@
 import AppKit
 import CoreGraphics
+import PeekabooAutomationKitTestSupport
 import Testing
 @testable import PeekabooAgentRuntime
 @testable import PeekabooAutomation
@@ -14,38 +15,39 @@ struct WindowIdentityUtilitiesTests {
     @MainActor
     func `WindowIdentityService initialization`() {
         _ = WindowIdentityService()
-        // Should initialize without crashing
-        // Service is non-optional, so it will always be created
     }
 
     @Test
     @MainActor
-    func `getWindowInfo with invalid ID returns nil`() {
+    func `getWindowInfo with invalid ID returns nil`() throws {
+        let absentID = try AutomationTestFixtures.absentWindowID()
         let service = WindowIdentityService()
 
         #expect(service.getWindowInfo(windowID: 0) == nil)
-        #expect(service.getWindowInfo(windowID: 999_999_999) == nil)
+        #expect(service.getWindowInfo(windowID: absentID) == nil)
     }
 
     @Test
     @MainActor
-    func `windowExists with invalid ID`() {
+    func `windowExists with invalid ID`() throws {
+        let absentID = try AutomationTestFixtures.absentWindowID()
         let service = WindowIdentityService()
 
         #expect(service.windowExists(windowID: 0) == false)
-        #expect(service.windowExists(windowID: 999_999_999) == false)
+        #expect(service.windowExists(windowID: absentID) == false)
     }
 
     @Test
     @MainActor
-    func `isWindowOnScreen with invalid ID`() {
+    func `isWindowOnScreen with invalid ID`() throws {
+        let absentID = try AutomationTestFixtures.absentWindowID()
         let service = WindowIdentityService()
 
         let zero = service.isWindowOnScreen(windowID: 0)
-        let absurd = service.isWindowOnScreen(windowID: 999_999_999)
+        let absent = service.isWindowOnScreen(windowID: absentID)
 
         // We only require consistency between calls so we can detect regressions without depending on OS internals.
-        #expect(zero == absurd)
+        #expect(zero == absent)
     }
 
     @Test
@@ -53,7 +55,6 @@ struct WindowIdentityUtilitiesTests {
     func `getWindows for Finder`() {
         let service = WindowIdentityService()
 
-        // Find Finder app
         let runningApps = NSWorkspace.shared.runningApplications
         guard let finder = runningApps.first(where: { $0.bundleIdentifier == "com.apple.finder" }) else {
             Issue.record("Finder not found")
@@ -62,7 +63,6 @@ struct WindowIdentityUtilitiesTests {
 
         let windows = service.getWindows(for: finder)
 
-        // Finder might have windows open
         for window in windows {
             #expect(window.windowID > 0)
             #expect(window.ownerPID == finder.processIdentifier)
@@ -73,13 +73,14 @@ struct WindowIdentityUtilitiesTests {
 
     @Test
     @MainActor
-    func `invalid windows do not surface public identity info`() {
+    func `invalid windows do not surface public identity info`() throws {
+        let absentID = try AutomationTestFixtures.absentWindowID()
         let service = WindowIdentityService()
 
         #expect(service.windowExists(windowID: 0) == false)
         #expect(service.getWindowInfo(windowID: 0) == nil)
-        #expect(service.windowExists(windowID: 999_999_999) == false)
-        #expect(service.getWindowInfo(windowID: 999_999_999) == nil)
+        #expect(service.windowExists(windowID: absentID) == false)
+        #expect(service.getWindowInfo(windowID: absentID) == nil)
     }
 
     // MARK: - WindowIdentityInfo Tests
@@ -190,7 +191,6 @@ struct WindowIdentityUtilitiesTests {
         let identityService = WindowIdentityService()
         let windowService = WindowManagementService()
 
-        // Try to find any window
         let windows = try await windowService.listWindows(
             target: .frontmost)
 
@@ -216,7 +216,6 @@ struct WindowIdentityUtilitiesTests {
                         Comment(rawValue: mismatchMessage))
                 }
                 #expect(info.ownerPID > 0)
-                // Other fields depend on the actual window
             }
         }
     }
@@ -226,14 +225,12 @@ struct WindowIdentityUtilitiesTests {
     func `getWindows can round trip through public identity info`() {
         let service = WindowIdentityService()
 
-        // Find Finder app
         let runningApps = NSWorkspace.shared.runningApplications
         guard let finder = runningApps.first(where: { $0.bundleIdentifier == "com.apple.finder" }) else {
             Issue.record("Finder not found")
             return
         }
 
-        // Get Finder windows
         let windows = service.getWindows(for: finder)
 
         if let firstWindow = windows.first {

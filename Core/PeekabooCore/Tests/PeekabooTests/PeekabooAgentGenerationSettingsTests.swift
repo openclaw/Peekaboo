@@ -154,13 +154,18 @@ struct PeekabooAgentGenerationSettingsTests {
             }
     }
 
-    @Test
+    @Test(arguments: [
+        ("gpt-5.5", "local-openai/gpt-5.5"),
+        ("openai/gpt-5.5", "local-openai/openai/gpt-5.5"),
+    ])
     @MainActor
-    func `Configured custom OpenAI GPT 5 provider omits unsupported temperature`() throws {
+    func `Configured custom OpenAI GPT 5 provider omits unsupported temperature`(
+        key: String, expectedID: String) throws
+    {
         try self.withTemporaryConfig(
             """
             {
-              "aiProviders": { "providers": "local-openai/gpt-5.5" },
+              "aiProviders": { "providers": "local-openai/\(key)" },
               "agent": { "temperature": 0.7 },
               "customProviders": {
                 "local-openai": {
@@ -172,7 +177,7 @@ struct PeekabooAgentGenerationSettingsTests {
                     "apiKey": "test-key"
                   },
                   "models": {
-                    "gpt-5.5": {
+                    "\(key)": {
                       "name": "GPT-5.5",
                       "supportsTools": true
                     }
@@ -187,45 +192,7 @@ struct PeekabooAgentGenerationSettingsTests {
                 let model = try #require(aiService.availableModels().first)
                 let agentService = try PeekabooAgentService(services: PeekabooServices())
 
-                #expect(model.modelId == "local-openai/gpt-5.5")
-                #expect(agentService.generationSettings(for: model).temperature == nil)
-            }
-    }
-
-    @Test
-    @MainActor
-    func `Configured custom OpenAI provider-qualified GPT 5 model omits unsupported temperature`() throws {
-        try self.withTemporaryConfig(
-            """
-            {
-              "aiProviders": { "providers": "local-openai/openai/gpt-5.5" },
-              "agent": { "temperature": 0.7 },
-              "customProviders": {
-                "local-openai": {
-                  "name": "Local OpenAI",
-                  "type": "openai",
-                  "enabled": true,
-                  "options": {
-                    "baseURL": "https://openai-compatible.example",
-                    "apiKey": "test-key"
-                  },
-                  "models": {
-                    "openai/gpt-5.5": {
-                      "name": "GPT-5.5",
-                      "supportsTools": true
-                    }
-                  }
-                }
-              }
-            }
-            """) {
-                let configuration = ConfigurationManager.shared
-                _ = configuration.loadConfiguration()
-                let aiService = PeekabooAIService(configuration: configuration)
-                let model = try #require(aiService.availableModels().first)
-                let agentService = try PeekabooAgentService(services: PeekabooServices())
-
-                #expect(model.modelId == "local-openai/openai/gpt-5.5")
+                #expect(model.modelId == expectedID)
                 #expect(agentService.generationSettings(for: model).temperature == nil)
             }
     }
