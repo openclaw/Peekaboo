@@ -704,7 +704,8 @@ extension DialogService {
         budget: DialogOperationDeadline? = DialogOperationDeadline.current) -> ContinuousClock.Instant
     {
         // A remote file panel can lose its AX handle before its closing animation leaves WindowServer.
-        let deadline = now.advanced(by: nativePanel ? .seconds(2) : .milliseconds(750))
+        let delay: Duration = nativePanel ? .seconds(2) : .milliseconds(750)
+        let deadline = now.advanced(by: delay)
         return min(deadline, budget?.deadline ?? deadline)
     }
 
@@ -717,7 +718,8 @@ extension DialogService {
                 return .absent
             }
             if ContinuousClock.now < deadline {
-                try? await Task.sleep(until: min(deadline, .now.advanced(by: .milliseconds(25))), clock: .continuous)
+                let next = ContinuousClock.now.advanced(by: .milliseconds(25))
+                try? await Task.sleep(until: min(deadline, next), clock: .continuous)
             }
         } while ContinuousClock.now < deadline && !Task.isCancelled
         return lastPresence
