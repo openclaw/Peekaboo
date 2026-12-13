@@ -49,9 +49,8 @@ let package = Package(
             swiftSettings: kitTargetSettings),
         .target(
             name: "DesktopLaneTestSupport",
-            dependencies: ["PeekabooAutomationKit"],
             path: "Tests/Support/DesktopLaneTestSupport",
-            swiftSettings: approachableConcurrencySettings),
+            publicHeadersPath: "."),
         .target(
             name: "PeekabooAutomationKitTestSupport",
             dependencies: [
@@ -67,7 +66,7 @@ let package = Package(
             publicHeadersPath: "include"),
         .executableTarget(
             name: "HostWindowCloseFixture",
-            dependencies: ["PeekabooAutomationKit", "DesktopLaneTestSupport"],
+            dependencies: ["PeekabooAutomationKit"],
             path: "Tests/Support/HostWindowCloseFixture",
             swiftSettings: approachableConcurrencySettings),
         .testTarget(

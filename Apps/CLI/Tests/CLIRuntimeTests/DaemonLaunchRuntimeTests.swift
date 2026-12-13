@@ -52,7 +52,6 @@ struct DaemonLaunchRuntimeTests {
                     // Exercise executable resolution, not a five-second native startup deadline.
                     "--wait", "30s",
                 ],
-                executable: .shipping,
                 environment: environment,
                 executablePathOverride: "peekaboo",
                 workingDirectory: workingDirectory
@@ -65,7 +64,6 @@ struct DaemonLaunchRuntimeTests {
 
             let status = try await TestChildProcess.runPeekaboo(
                 ["daemon", "status", "--bridge-socket", socketPath],
-                executable: .shipping,
                 environment: environment,
                 workingDirectory: workingDirectory
             )
@@ -79,7 +77,6 @@ struct DaemonLaunchRuntimeTests {
 
             let stop = try await TestChildProcess.runPeekaboo(
                 Self.stopArguments(socketPath: socketPath),
-                executable: .shipping,
                 environment: environment,
                 workingDirectory: workingDirectory
             )
@@ -98,7 +95,6 @@ struct DaemonLaunchRuntimeTests {
         } catch {
             _ = try? await TestChildProcess.runPeekaboo(
                 Self.stopArguments(socketPath: socketPath),
-                executable: .shipping,
                 environment: environment,
                 workingDirectory: workingDirectory
             )

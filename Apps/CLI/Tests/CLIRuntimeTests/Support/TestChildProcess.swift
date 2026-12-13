@@ -7,11 +7,6 @@ import SystemPackage
 #endif
 
 enum TestChildProcess {
-    enum Executable {
-        case desktopFixture
-        case shipping
-    }
-
     struct Result {
         let standardOutput: String
         let standardError: String
@@ -20,7 +15,6 @@ enum TestChildProcess {
 
     static func runPeekaboo(
         _ arguments: [String],
-        executable: Executable = .desktopFixture,
         environment extraEnvironment: [String: String] = [:],
         executablePathOverride: String? = nil,
         workingDirectory: URL? = nil,
@@ -28,7 +22,6 @@ enum TestChildProcess {
         isolateFromRemoteHosts: Bool = true
     ) async throws -> Result {
         let binaryURL = try Self.peekabooBinaryURL()
-        let arguments = executable == .desktopFixture ? ["_desktop-lane-test"] + arguments : arguments
         var environmentOverrides: [Environment.Key: String?] = [:]
 
         // Keep CLI runtime smoke tests deterministic: avoid opportunistically switching to

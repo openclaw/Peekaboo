@@ -11,31 +11,23 @@ struct DesktopLaneRootTests {
             .appendingPathComponent(".peekaboo", isDirectory: true).standardizedFileURL
         #expect(DesktopCoordinationRuntimeRoot.defaultURL == physical)
 
-        let root = DesktopOperationLaneCoordinator.shared.coordinationRootURL
+        let path = try #require(ProcessInfo.processInfo.environment["PEEKABOO_DESKTOP_LANE_ROOT_FOR_TESTS"])
+        #if DEBUG
+        #expect(DesktopCoordinationRuntimeRoot.laneURL(testRoot: nil) == physical)
+        #expect(DesktopCoordinationRuntimeRoot.laneURL(testRoot: "relative") == physical)
+        let root = URL(fileURLWithPath: path, isDirectory: true).standardizedFileURL
         try #require(root != physical)
-        #expect(root.deletingLastPathComponent().standardizedFileURL == FileManager.default.temporaryDirectory
-            .standardizedFileURL)
+        try #require(DesktopOperationLaneCoordinator.shared.coordinationRootURL == root)
         #expect(DesktopOperationLaneCoordinator().coordinationRootURL == root)
         let process = ApplicationProcessIdentity(processIdentifier: 101, processStartIdentity: 1001)
         try await DesktopOperationLaneCoordinator.shared.run(scope: .process(process), access: .write) {
             #expect(FileManager.default.fileExists(atPath: root.appendingPathComponent("process-101-1001.lock").path))
         }
+        #else
+        #expect(path != physical.path)
+        #expect(DesktopOperationLaneCoordinator().coordinationRootURL == physical)
+        #endif
     }
-
-    #if DEBUG
-    @Test
-    func `only installed runners can request command isolation`() {
-        let developer = "/Applications/Xcode.app/Contents/Developer"
-        let toolchain = "\(developer)/Toolchains/XcodeDefault.xctoolchain/usr"
-        let driver = "\(toolchain)/bin/swift-test"
-        let helper = "libexec/swift/pm/swiftpm-testing-helper"
-        #expect(DesktopOperationLaneCoordinator.isTestRunner("\(toolchain)/\(helper)", driver: driver))
-        #expect(DesktopOperationLaneCoordinator.isTestRunner("\(developer)/usr/bin/xctest", driver: driver))
-        #expect(!DesktopOperationLaneCoordinator.isTestRunner("/tmp/swiftpm-testing-helper", driver: driver))
-        #expect(!DesktopOperationLaneCoordinator.isTestRunner("/tmp/Other.xctest/Contents/MacOS/Other", driver: driver))
-        #expect(!DesktopOperationLaneCoordinator.isTestRunner("/Applications/XcodeFake.app/\(helper)", driver: driver))
-    }
-    #endif
 
     @Test
     func `injected root takes precedence`() async throws {

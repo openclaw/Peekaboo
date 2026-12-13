@@ -87,14 +87,13 @@ public actor DesktopOperationLaneCoordinator {
 
     public init() {
         #if DEBUG
-        if Self.isIsolatedTestCommand {
-            self.init(coordinationRootURL: Self.testCommandRoot, prune: true)
-            return
-        }
+        // Test children share a temporary lane root. Release hosts must always coordinate in the physical home.
+        let root = DesktopCoordinationRuntimeRoot.laneURL(testRoot: ProcessInfo.processInfo
+            .environment["PEEKABOO_DESKTOP_LANE_ROOT_FOR_TESTS"])
+        #else
+        let root = DesktopCoordinationRuntimeRoot.defaultURL
         #endif
-        // Only test bundles and their helper executables link this provider.
-        let provider = NSClassFromString("PeekabooDesktopLaneTestRoot") as? any DesktopLaneRootProviding.Type
-        self.init(coordinationRootURL: provider?.directory ?? DesktopCoordinationRuntimeRoot.defaultURL, prune: true)
+        self.init(coordinationRootURL: root, prune: true)
     }
 
     init(
@@ -346,11 +345,14 @@ public actor DesktopOperationLaneCoordinator {
     }
 }
 
-package protocol DesktopLaneRootProviding {
-    static var directory: URL { get }
-}
-
 enum DesktopCoordinationRuntimeRoot {
+    #if DEBUG
+    static func laneURL(testRoot: String?) -> URL {
+        guard let testRoot, testRoot.hasPrefix("/") else { return self.defaultURL }
+        return URL(fileURLWithPath: testRoot, isDirectory: true)
+    }
+    #endif
+
     static var defaultURL: URL {
         // Keep the legacy default journal location so already-running pre-lane hosts and new
         // processes share watermark/pending records. Unlike the legacy resolver, this physical

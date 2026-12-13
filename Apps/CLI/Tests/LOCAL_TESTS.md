@@ -39,11 +39,9 @@ PEEKABOO_INCLUDE_AUTOMATION_TESTS=true RUN_LOCAL_TESTS=true \
   swift test --package-path Apps/CLI --filter SeeCommandPlaygroundTests
 ```
 
-SwiftPM test bundles and the window fixture link `DesktopLaneTestSupport`. They use one temporary
-lane directory per process. The CLI subprocess helpers invoke a debug-only test entry point that also
-creates a private temporary directory and cleans it up on exit. Use a debug build with Xcode’s SwiftPM driver and its bundled test runner for command tests.
-Shipping binary probes explicitly skip the test entry point. Configuration and home environment variables
-never redirect desktop lanes. Ambient-state gates for the mutation journal and other desktop state still apply.
+Test bundles set `PEEKABOO_DESKTOP_LANE_ROOT_FOR_TESTS` to a private temporary directory before tests start.
+Child commands inherit the same directory. Only debug builds honor this absolute path, so use the debug CLI for
+desktop tests. The mutation journal and ambient-state gates are unchanged.
 
 If LaunchServices cannot resolve `Playground` by name, also set `PEEKABOO_PLAYGROUND_APP` to an absolute, team-signed `Playground.app` path. The test launches its own instance and cleans up only the returned PID/process generation.
 

@@ -110,6 +110,7 @@ struct BridgeCaptureStatusCLITests {
                     "PATH": "/usr/bin:/bin:/usr/sbin:/sbin",
                     "LANG": "en_US.UTF-8",
                     "PEEKABOO_CONFIG_DIR": directory.path,
+                    "PEEKABOO_DESKTOP_LANE_ROOT_FOR_TESTS": directory.appendingPathComponent("lanes").path,
                     "PEEKABOO_CONFIG_DISABLE_MIGRATION": "1",
                     "PEEKABOO_CONFIG_NONINTERACTIVE": "1",
                     "PEEKABOO_VISUAL_FEEDBACK": "false",
