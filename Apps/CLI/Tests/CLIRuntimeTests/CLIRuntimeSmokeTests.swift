@@ -64,10 +64,18 @@ struct CLIRuntimeSmokeTests {
         let environment = ["PATH": "\(temporaryDirectory.path):\(inheritedPath)"]
 
         try Self.writeFakeGit(to: fakeGit, identity: "first")
-        let first = try await TestChildProcess.runPeekaboo(["--version"], environment: environment)
+        let first = try await TestChildProcess.runPeekaboo(
+            ["--version"],
+            executable: .shipping,
+            environment: environment
+        )
         try await Task.sleep(for: .seconds(1.1))
         try Self.writeFakeGit(to: fakeGit, identity: "second")
-        let second = try await TestChildProcess.runPeekaboo(["--version"], environment: environment)
+        let second = try await TestChildProcess.runPeekaboo(
+            ["--version"],
+            executable: .shipping,
+            environment: environment
+        )
 
         #expect(first.status == .exited(0))
         #expect(second.status == .exited(0))
@@ -97,7 +105,7 @@ struct CLIRuntimeSmokeTests {
     @Test
     func `version JSON exposes one explicit source commit`() async throws {
         guard Self.ensureLocalRuntimeAvailable() else { return }
-        let result = try await TestChildProcess.runPeekaboo(["--version", "--json"])
+        let result = try await TestChildProcess.runPeekaboo(["--version", "--json"], executable: .shipping)
 
         #expect(result.status == .exited(0))
         #expect(result.standardError.isEmpty)

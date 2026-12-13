@@ -78,14 +78,16 @@ public actor DesktopOperationLaneCoordinator {
 
     static let maximumLockWait: Duration = .seconds(15)
 
-    private nonisolated let coordinationRootURL: URL
+    nonisolated let coordinationRootURL: URL
     private nonisolated let coordinationDomain: String
     private nonisolated let lockWait: Duration
     private nonisolated let now: @Sendable () -> ContinuousClock.Instant
     private let retrySleep: @Sendable () async throws -> Void
 
     public init() {
-        self.init(coordinationRootURL: DesktopCoordinationRuntimeRoot.defaultURL)
+        // Only test bundles and their helper executables link this provider.
+        let provider = NSClassFromString("PeekabooDesktopLaneTestRoot") as? any DesktopLaneRootProviding.Type
+        self.init(coordinationRootURL: provider?.directory ?? DesktopCoordinationRuntimeRoot.defaultURL)
     }
 
     init(
@@ -328,6 +330,10 @@ public actor DesktopOperationLaneCoordinator {
     private static func turnstileFileName(for laneFileName: String) -> String {
         laneFileName.replacingOccurrences(of: ".lock", with: ".turnstile.lock")
     }
+}
+
+package protocol DesktopLaneRootProviding {
+    static var directory: URL { get }
 }
 
 enum DesktopCoordinationRuntimeRoot {

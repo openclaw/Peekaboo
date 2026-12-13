@@ -22,6 +22,9 @@ let package = Package(
         .library(
             name: "PeekabooAutomationKit",
             targets: ["PeekabooAutomationKit"]),
+        .library(
+            name: "DesktopLaneTestSupport",
+            targets: ["DesktopLaneTestSupport"]),
         // Test-only support product. Production targets do not depend on or link this module.
         .library(
             name: "PeekabooAutomationKitTestSupport",
@@ -45,9 +48,15 @@ let package = Package(
             exclude: ["Core/README.md"],
             swiftSettings: kitTargetSettings),
         .target(
+            name: "DesktopLaneTestSupport",
+            dependencies: ["PeekabooAutomationKit"],
+            path: "Tests/Support/DesktopLaneTestSupport",
+            swiftSettings: approachableConcurrencySettings),
+        .target(
             name: "PeekabooAutomationKitTestSupport",
             dependencies: [
                 "PeekabooAutomationKit",
+                "DesktopLaneTestSupport",
                 .product(name: "PeekabooFoundation", package: "PeekabooFoundation"),
                 .product(name: "PeekabooFoundationTestSupport", package: "PeekabooFoundation"),
             ],
@@ -58,7 +67,7 @@ let package = Package(
             publicHeadersPath: "include"),
         .executableTarget(
             name: "HostWindowCloseFixture",
-            dependencies: ["PeekabooAutomationKit"],
+            dependencies: ["PeekabooAutomationKit", "DesktopLaneTestSupport"],
             path: "Tests/Support/HostWindowCloseFixture",
             swiftSettings: approachableConcurrencySettings),
         .testTarget(
