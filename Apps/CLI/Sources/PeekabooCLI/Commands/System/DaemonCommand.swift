@@ -3,7 +3,6 @@ import Darwin
 import Foundation
 import PeekabooBridge
 
-/// Manage the Peekaboo headless daemon lifecycle.
 @MainActor
 struct DaemonCommand: ParsableCommand {
     static let commandDescription = CommandDescription(
@@ -156,7 +155,7 @@ struct DaemonControlClient {
             } catch {
                 probeError = error
             }
-            try await Task.sleep(nanoseconds: 200_000_000)
+            try await Task.sleep(for: .milliseconds(200), clock: .suspending)
         }
 
         if let requestError {

@@ -4,37 +4,20 @@ import Foundation
 import PeekabooCore
 import PeekabooFoundation
 
-/// Perform drag and drop operations using intelligent element finding
 @available(macOS 14.0, *)
 @MainActor
 struct DragCommand: ActionOutputFormattable, ErrorHandlingCommand, OutputFormattable, InjectedRuntimeBackedCommand {
     @OptionGroup var target: InteractionTargetOptions
 
-    @Option(help: "Starting element ID or coordinates as 'x,y'")
     var from: String?
-
-    @Option(help: "Target element ID or coordinates as 'x,y'")
     var to: String?
-
-    @Option(help: "Target application (e.g., 'Trash', 'Finder')")
     var toApp: String?
-
-    @Option(help: "Explicit fresh exact-window snapshot for background drag; foreground may use 'latest'")
     var snapshot: String?
 
-    @Option(help: "Duration of drag (bare values are milliseconds; default: 500ms)")
     var duration: CLIDuration?
-
-    @Option(help: "Number of intermediate steps (default: 20)")
     var steps: Int?
-
-    @Option(help: "Modifier keys to hold (comma-separated: cmd,shift,option,ctrl,fn)")
     var modifiers: CLIModifierList?
-
-    @Option(help: "Mouse button to hold during drag (left or right)")
     var button = "left"
-
-    @Option(help: "Movement profile (linear or human)")
     var profile: String?
     @OptionGroup var focusOptions: FocusCommandOptions
 
@@ -150,7 +133,7 @@ struct DragCommand: ActionOutputFormattable, ErrorHandlingCommand, OutputFormatt
                 targetIdentity: actionResult.targetIdentity,
                 operation: "Drag"
             ) {
-                try? await Task.sleep(nanoseconds: 100_000_000)
+                try? await Task.sleep(for: .milliseconds(100), clock: .suspending)
                 await InteractionObservationInvalidator.invalidateAfterMutation(
                     targets: self.resolvedRuntime.interactionMutationTargets,
                     logger: self.logger,
@@ -260,7 +243,6 @@ struct DragCommand: ActionOutputFormattable, ErrorHandlingCommand, OutputFormatt
         )
     }
 
-    /// Validate user input combinations
     private mutating func validateInputs() throws {
         try self.target.validate()
         guard self.from != nil else {

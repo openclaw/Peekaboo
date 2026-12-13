@@ -652,7 +652,7 @@ enum DaemonLaunchPolicy {
             if !self.bridgeLeaseIsHeld(socketPath: socketPath) {
                 return .available
             }
-            try await Task.sleep(nanoseconds: 100_000_000)
+            try await Task.sleep(for: .milliseconds(100), clock: .suspending)
         }
         try Task.checkCancellation()
         return self.bridgeLeaseIsHeld(socketPath: socketPath) ? .timedOut : .available
@@ -690,7 +690,7 @@ enum DaemonLaunchPolicy {
                 }
                 _ = try? await client.stopDaemon(expectedPID: expectedPID)
                 do {
-                    try await Task.sleep(nanoseconds: 200_000_000)
+                    try await Task.sleep(for: .milliseconds(200), clock: .suspending)
                 } catch {
                     break
                 }

@@ -35,7 +35,7 @@ struct DaemonLaunchPolicyTests {
                     return pid
                 }
             }
-            try await Task.sleep(nanoseconds: 10_000_000)
+            try await Task.sleep(for: .milliseconds(10), clock: .suspending)
         }
         return nil
     }

@@ -9,6 +9,7 @@
 - Prevent crashes when calculating step delays for very long foreground drags and moves. Thanks @SebTardif! #1216.
 - Fresh `see` captures now accept window titles from en-GB Google Chrome with several profiles. Thanks @bojanx100! #1207, fixes #1206.
 - Retire the local background computer use qualification and multi-target certification tooling (scripts, `peekaboo-certification-controller`, its docs and tests); releases continue to publish only through the hosted release workflow.
+- Reject empty coordinate components in `peekaboo click --at` instead of clicking at an unintended position.
 - Update AXorcist to 0.2.5 to preserve menu shortcut modifiers and restore the default path depth. Thanks @SebTardif!
 - Refresh pnpm, SwiftNIO, Subprocess, Configuration, System and CI Node versions, and update Swiftdansi to preserve terminal styles across wrapped lines.
 - Select GPT-6.3 Astra and GPT-6.2 Astra in the CLI and Mac app with Tachikoma 0.7.0, without changing the default agent model.

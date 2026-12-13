@@ -66,47 +66,37 @@ extension MoveCommand: CommanderSignatureProviding {
                 .commandOption(
                     "at",
                     help: "x,y — target-relative when --app/--window-* given; global otherwise " +
-                        "(use --global for explicit global)",
-                    long: "at"
+                        "(use --global for explicit global)"
                 ),
                 .commandOption(
                     "on",
-                    help: "Opaque element ID copied from current see output",
-                    long: "on"
+                    help: "Opaque element ID copied from current see output"
                 ),
                 .commandOption(
                     "duration",
-                    help: "Movement duration; bare values are milliseconds, or use ms/s suffixes",
-                    long: "duration"
+                    help: "Movement duration; bare values are milliseconds, or use ms/s suffixes"
                 ),
                 .commandOption(
                     "steps",
-                    help: "Number of movement samples",
-                    long: "steps"
+                    help: "Number of movement samples"
                 ),
                 .commandOption(
                     "profile",
-                    help: "Movement profile (linear or human)",
-                    long: "profile"
+                    help: "Movement profile (linear or human)"
                 ),
                 .commandOption(
                     "snapshot",
-                    help: "Snapshot ID for element resolution, or 'latest'",
-                    long: "snapshot"
+                    help: "Snapshot ID for element resolution, or 'latest'"
                 ),
             ],
             flags: [
                 .commandFlag(
                     "smooth",
-                    help: "Use natural smooth movement",
-                    long: "smooth"
+                    help: "Use natural smooth movement"
                 ),
                 .commandFlag("global", help: "Treat --at as global screen coordinates", long: "global"),
             ],
-            optionGroups: [
-                InteractionTargetOptions.commanderSignature(),
-                FocusCommandOptions.commanderSignature(),
-            ]
+            optionGroups: InteractionTargetOptions.withFocus()
         )
     }
 }

@@ -19,7 +19,7 @@ struct ClickCoordinateParsingTests {
 
     @Test
     func `malformed coordinates are rejected`() {
-        for raw in ["", "100", "100,", ",200", "abc,def", "1,2,3"] {
+        for raw in ["", "100", "100,", ",200", "abc,def", "1,2,3", "1,,2", ",1,2,", ",1,2", "1,2,"] {
             #expect(ClickCommand.parseCoordinates(raw) == nil, "\(raw) should be rejected")
         }
     }

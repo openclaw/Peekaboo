@@ -101,7 +101,7 @@ extension DockCommand {
                 if try await self.services.applications.isApplicationRunning(identifier: identifier) {
                     return
                 }
-                try await Task.sleep(nanoseconds: 200_000_000)
+                try await Task.sleep(for: .milliseconds(200), clock: .suspending)
             }
             throw PeekabooError.operationError(message: "Dock launch verification failed for \(dockItem.title)")
         }
