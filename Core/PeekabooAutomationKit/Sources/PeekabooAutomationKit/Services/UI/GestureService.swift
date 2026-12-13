@@ -139,10 +139,9 @@ public final class GestureService {
         }
     }
 
-    private func stepDelay(duration: Int, steps: Int) -> Duration {
-        guard duration > 0, steps > 1 else { return .zero }
-        let secondsPerStep = Double(duration) / 1000.0 / Double(steps - 1)
-        return .seconds(secondsPerStep)
+    nonisolated static func stepDelay(durationMilliseconds: Int, steps: Int) -> Duration {
+        guard durationMilliseconds > 0, steps > 1 else { return .zero }
+        return .milliseconds(durationMilliseconds) / (steps - 1)
     }
 
     private func performSwipe(
@@ -226,7 +225,7 @@ public final class GestureService {
 
     private func playPath(_ points: [CGPoint], duration: Int) async throws {
         guard !points.isEmpty else { return }
-        let delay = self.stepDelay(duration: duration, steps: points.count)
+        let delay = Self.stepDelay(durationMilliseconds: duration, steps: points.count)
         for (index, point) in points.enumerated() {
             try InputDriver.move(to: point)
             if delay > .zero, index < points.count - 1 {
@@ -267,7 +266,7 @@ public final class GestureService {
             upEvent.post(tap: .cghidEventTap)
         }
 
-        let delay = self.stepDelay(duration: duration, steps: points.count)
+        let delay = Self.stepDelay(durationMilliseconds: duration, steps: points.count)
         for (index, point) in points.enumerated() {
             guard let dragEvent = CGEvent(
                 mouseEventSource: nil,

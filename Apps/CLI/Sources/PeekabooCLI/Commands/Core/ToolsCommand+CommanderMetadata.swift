@@ -6,8 +6,7 @@ extension ToolsListSubcommand: CommanderSignatureProviding {
             flags: [
                 .commandFlag(
                     "noSort",
-                    help: "Disable alphabetical sorting",
-                    long: "no-sort"
+                    help: "Disable alphabetical sorting"
                 ),
             ]
         )

@@ -8,31 +8,13 @@ import UniformTypeIdentifiers
 @available(macOS 14.0, *)
 @MainActor
 struct PasteCommand: ActionOutputFormattable, ErrorHandlingCommand, OutputFormattable, RuntimeBackedCommand {
-    @Argument(help: "Text to paste")
     var text: String?
-
-    @Option(name: .customLong("text"), help: "Text to paste (alternative to positional argument)")
     var textOption: String?
-
-    @Option(name: .long, help: "Path to file to paste (copies file bytes into clipboard first)")
     var filePath: String?
-
-    @Option(name: .long, help: "Base64 data to paste")
     var dataBase64: String?
-
-    @Option(name: .long, help: "UTI for base64 payload or to force type")
     var uti: String?
-
-    @Option(name: .long, help: "Optional plain-text companion when setting binary")
     var alsoText: String?
-
-    @Flag(name: .long, help: "Allow payloads larger than 10 MB")
     var allowLarge = false
-
-    @Option(
-        help: "Delay before restoring the previous clipboard (bare values are milliseconds; " +
-            "default: 250ms, maximum 10000ms)"
-    )
     var restoreDelay: CLIDuration?
 
     @OptionGroup var target: InteractionTargetOptions
@@ -54,12 +36,8 @@ struct PasteCommand: ActionOutputFormattable, ErrorHandlingCommand, OutputFormat
     }
 
     private var hasExplicitPayload: Bool {
-        // Any payload source OR payload-modifier flag counts: `paste --uti public.rtf`
-        // or `paste --allow-large` without data must fail validation, not silently
-        // paste the current clipboard. An explicitly provided empty positional ("")
-        // is also an explicit payload. Only targeting/focus/delivery flags may
-        // combine with the bare-paste path. The restore delay is also the
-        // consumption window for a current-clipboard paste, so it is valid there.
+        // Even empty text and payload modifiers must not fall back to the current clipboard.
+        // Restore delay also controls consumption time for a bare paste.
         self.text != nil || self.textOption != nil || self.filePath != nil
             || self.dataBase64 != nil || self.uti != nil || self.alsoText != nil
             || self.allowLarge
@@ -577,10 +555,7 @@ struct PasteCommand: ActionOutputFormattable, ErrorHandlingCommand, OutputFormat
         let result = PasteResult(
             pastedUti: outcome.clipboard?.utiIdentifier ?? "current-clipboard",
             pastedSize: outcome.clipboard?.data.count ?? 0,
-            // Never echo ambient clipboard content into structured output: the
-            // user did not supply it to this command, and JSON lands in agent/CI
-            // logs. Explicit-payload pastes still report the preview the caller
-            // provided themselves.
+            // Never expose ambient clipboard contents in JSON logs.
             pastedTextPreview: nil,
             previousClipboardPresent: outcome.clipboard != nil,
             restoredUti: nil,

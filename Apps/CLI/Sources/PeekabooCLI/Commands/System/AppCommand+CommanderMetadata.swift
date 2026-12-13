@@ -13,13 +13,11 @@ extension AppCommand.LaunchSubcommand: CommanderSignatureProviding {
             options: [
                 .commandOption(
                     "bundleId",
-                    help: "Launch by bundle identifier instead of name",
-                    long: "bundle-id"
+                    help: "Launch by bundle identifier instead of name"
                 ),
                 .commandOption(
                     "open",
                     help: "Document or URL to open immediately after launch",
-                    long: "open",
                     parsing: .upToNextOption
                 ),
             ],
@@ -31,23 +29,19 @@ extension AppCommand.LaunchSubcommand: CommanderSignatureProviding {
                 ),
                 .commandFlag(
                     "newInstance",
-                    help: "Launch a distinct process even if the app is already running",
-                    long: "new-instance"
+                    help: "Launch a distinct process even if the app is already running"
                 ),
                 .commandFlag(
                     "waitForWindow",
-                    help: "Wait for the application to expose an exact WindowServer window",
-                    long: "wait-for-window"
+                    help: "Wait for the application to expose an exact WindowServer window"
                 ),
                 .commandFlag(
                     "foreground",
-                    help: "Required for cold launch, open targets, or a new instance",
-                    long: "foreground"
+                    help: "Required for cold launch, open targets, or a new instance"
                 ),
                 .commandFlag(
                     "noFocus",
-                    help: noFocusHelp,
-                    long: "no-focus"
+                    help: noFocusHelp
                 ),
             ]
         )
@@ -63,35 +57,29 @@ extension AppCommand.QuitSubcommand: CommanderSignatureProviding {
             options: [
                 .commandOption(
                     "app",
-                    help: "Application to quit",
-                    long: "app"
+                    help: "Application to quit"
                 ),
                 .commandOption(
                     "pid",
-                    help: "Target application by process ID",
-                    long: "pid"
+                    help: "Target application by process ID"
                 ),
                 .commandOption(
                     "expectedProcessStartIdentity",
-                    help: "Require this process-start identity (cleanup safety; requires --pid)",
-                    long: "expected-process-start-identity"
+                    help: "Require this process-start identity (cleanup safety; requires --pid)"
                 ),
                 .commandOption(
                     "except",
-                    help: "Comma-separated list of apps to exclude when using --all",
-                    long: "except"
+                    help: "Comma-separated list of apps to exclude when using --all"
                 ),
             ],
             flags: [
                 .commandFlag(
                     "all",
-                    help: "Quit all applications",
-                    long: "all"
+                    help: "Quit all applications"
                 ),
                 .commandFlag(
                     "force",
-                    help: "Force quit (doesn't save changes)",
-                    long: "force"
+                    help: "Force quit (doesn't save changes)"
                 ),
             ]
         )
@@ -111,13 +99,11 @@ extension AppCommand.HideSubcommand: CommanderSignatureProviding {
             options: [
                 .commandOption(
                     "app",
-                    help: "Application to hide",
-                    long: "app"
+                    help: "Application to hide"
                 ),
                 .commandOption(
                     "pid",
-                    help: "Target application by process ID",
-                    long: "pid"
+                    help: "Target application by process ID"
                 ),
             ]
         )
@@ -137,20 +123,17 @@ extension AppCommand.UnhideSubcommand: CommanderSignatureProviding {
             options: [
                 .commandOption(
                     "app",
-                    help: "Application to unhide",
-                    long: "app"
+                    help: "Application to unhide"
                 ),
                 .commandOption(
                     "pid",
-                    help: "Target application by process ID",
-                    long: "pid"
+                    help: "Target application by process ID"
                 ),
             ],
             flags: [
                 .commandFlag(
                     "activate",
-                    help: "Required explicit foreground consent for unhide",
-                    long: "activate"
+                    help: "Required explicit foreground consent for unhide"
                 ),
             ]
         )
@@ -166,25 +149,21 @@ extension AppCommand.SwitchSubcommand: CommanderSignatureProviding {
             options: [
                 .commandOption(
                     "to",
-                    help: "Switch to this application",
-                    long: "to"
+                    help: "Switch to this application"
                 ),
             ],
             flags: [
                 .commandFlag(
                     "cycle",
-                    help: "Cycle to next app (Cmd+Tab)",
-                    long: "cycle"
+                    help: "Cycle to next app (Cmd+Tab)"
                 ),
                 .commandFlag(
                     "verify",
-                    help: "Verify the target app becomes frontmost",
-                    long: "verify"
+                    help: "Verify the target app becomes frontmost"
                 ),
                 .commandFlag(
                     "foreground",
-                    help: "Required explicit foreground consent for switching applications",
-                    long: "foreground"
+                    help: "Required explicit foreground consent for switching applications"
                 ),
             ]
         )
@@ -197,13 +176,11 @@ extension AppCommand.ListSubcommand: CommanderSignatureProviding {
             flags: [
                 .commandFlag(
                     "includeHidden",
-                    help: "Include hidden apps",
-                    long: "include-hidden"
+                    help: "Include hidden apps"
                 ),
                 .commandFlag(
                     "includeBackground",
-                    help: "Include background apps",
-                    long: "include-background"
+                    help: "Include background apps"
                 ),
             ]
         )
@@ -223,35 +200,29 @@ extension AppCommand.RelaunchSubcommand: CommanderSignatureProviding {
             options: [
                 .commandOption(
                     "app",
-                    help: "Application name, bundle ID, or 'PID:12345'",
-                    long: "app"
+                    help: "Application name, bundle ID, or 'PID:12345'"
                 ),
                 .commandOption(
                     "pid",
-                    help: "Target application by process ID",
-                    long: "pid"
+                    help: "Target application by process ID"
                 ),
                 .commandOption(
                     "wait",
-                    help: "Wait between quit and launch (default 2s; bare values are milliseconds)",
-                    long: "wait"
+                    help: "Wait between quit and launch (default 2s; bare values are milliseconds)"
                 ),
             ],
             flags: [
                 .commandFlag(
                     "force",
-                    help: "Force quit (doesn't save changes)",
-                    long: "force"
+                    help: "Force quit (doesn't save changes)"
                 ),
                 .commandFlag(
                     "waitUntilReady",
-                    help: "Wait until the app is ready after launch",
-                    long: "wait-until-ready"
+                    help: "Wait until the app is ready after launch"
                 ),
                 .commandFlag(
                     "foreground",
-                    help: "Required explicit foreground consent for relaunch",
-                    long: "foreground"
+                    help: "Required explicit foreground consent for relaunch"
                 ),
             ]
         )
@@ -271,8 +242,7 @@ extension AppCommand.FocusSubcommand: CommanderSignatureProviding {
             flags: [
                 .commandFlag(
                     "foreground",
-                    help: "Required explicit foreground consent for focusing an application",
-                    long: "foreground"
+                    help: "Required explicit foreground consent for focusing an application"
                 ),
             ]
         )

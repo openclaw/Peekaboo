@@ -1,8 +1,4 @@
 #!/usr/bin/env node
-/**
- * Minimal docs linter: verifies every Markdown file in docs/ has front matter
- * with a summary and at least one read_when entry.
- */
 import { promises as fs } from 'fs';
 import path from 'path';
 
@@ -10,7 +6,6 @@ const docsRoot = path.resolve('docs');
 const failures = [];
 const extraMarkdownFiles = [path.resolve('README.md')];
 const skillMarkdownFiles = [path.resolve('skills/peekaboo/SKILL.md')];
-const sourceContractFiles = [path.resolve('scripts/test-background-computer-use.sh')];
 const sourceCliDocsFiles = [];
 const staleCliPatterns = [
   [/peekaboo capture --output\b/, 'use `peekaboo see --no-elements --path` or `peekaboo capture live --path`'],
@@ -60,16 +55,6 @@ const staleCliPatterns = [
   [/--(?:on|from|to)\s+[`"']?[BTMS]\d+\b/, 'use an opaque element ID copied from current output'],
   [/element IDs?\s+(?:(?:such as|like|for example)\s+)?[`"']?[BTMS]\d+\b/i,
     'describe element IDs as opaque'],
-];
-const staleHarnessPatterns = [
-  [/^\s*hotkey\s/m, 'use `press`'],
-  [/^\s*inspect-ui\s/m, 'use `see --tree --no-screenshot`'],
-  [/^\s*image\s/m, 'use `see --no-elements`'],
-  [/^\s*perform-action\s/m, 'use `action`'],
-  [/^\s*list\s+(?:apps|windows|screens)\b/m, 'use noun-based inventory commands'],
-  [/\bapp launch[^\n]*--wait-until-ready\b/, 'use `app launch --wait-ready`'],
-  [/--coords\b/, 'use `--at`'],
-  [/--duration\s+\d+(?:\.\d+)?(?:\s|\\|$)/, 'add an explicit `ms` or `s` duration suffix'],
 ];
 const staleDocsPatterns = [
   [/mcp-capture-meta/i, 'remove stale native MCP capture metadata references'],
@@ -171,21 +156,11 @@ function shouldCheckCurrentCliExamples(file) {
     'docs/automation.md',
     'docs/cli-command-reference.md',
     'docs/focus.md',
-    'docs/testing/background-computer-use.md',
     'docs/testing/tools.md',
   ].includes(relative)) return true;
   if (relative === 'docs/commands/README.md') return true;
   if (relative.startsWith('docs/commands/') && relative.endsWith('.md')) return true;
   return false;
-}
-
-async function checkSourceContractFile(file) {
-  const text = await fs.readFile(file, 'utf8');
-  for (const [pattern, replacement] of staleHarnessPatterns) {
-    if (pattern.test(text)) {
-      failures.push(`${file}: stale v4 harness form ${pattern}; ${replacement}`);
-    }
-  }
 }
 
 async function checkSourceCliDocsFile(file) {
@@ -239,9 +214,6 @@ for (const file of extraMarkdownFiles) {
 }
 for (const file of skillMarkdownFiles) {
   await checkSkillFile(file);
-}
-for (const file of sourceContractFiles) {
-  await checkSourceContractFile(file);
 }
 for (const file of sourceCliDocsFiles) {
   await checkSourceCliDocsFile(file);

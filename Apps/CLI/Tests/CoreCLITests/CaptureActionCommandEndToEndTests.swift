@@ -414,7 +414,7 @@ struct CaptureActionCommandEndToEndTests {
         #expect(result.success)
         #expect(result.action.processGroupCleaned)
         try Data().write(to: release)
-        try await Task.sleep(nanoseconds: 200_000_000)
+        try await Task.sleep(for: .milliseconds(200), clock: .suspending)
         #expect(!FileManager.default.fileExists(atPath: marker.path))
         try CaptureArtifactIntegrityValidator.validate(result.capture)
         let manifestReceipt = try #require(result.manifest)
@@ -962,7 +962,7 @@ extension CaptureActionCommandEndToEndTests {
                 let delayedReturnNs = completionDeadlineNs + 20_000_000
                 let nowNs = DispatchTime.now().uptimeNanoseconds
                 if delayedReturnNs > nowNs {
-                    try await Task.sleep(nanoseconds: delayedReturnNs - nowNs)
+                    try await Task.sleep(for: .nanoseconds(delayedReturnNs - nowNs), clock: .suspending)
                 }
                 runnerReturnedAfterDeadline = DispatchTime.now().uptimeNanoseconds > completionDeadlineNs
                 return CaptureActionProcessResult(

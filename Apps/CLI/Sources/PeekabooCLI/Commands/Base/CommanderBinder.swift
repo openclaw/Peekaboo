@@ -13,19 +13,13 @@ enum CommanderCLIBinder {
     ) throws -> any ParsableCommand {
         var command = type.init()
         let runtimeOptions = try makeRuntimeOptions(from: parsedValues, commandType: type)
-        if var bindable = command as? any CommanderBindableCommand {
+        if var bindable = command as? any ParsableCommand & CommanderBindableCommand {
             try bindable.applyCommanderValues(.init(parsedValues: parsedValues))
-            guard let rebound = bindable as? any ParsableCommand else {
-                preconditionFailure("CommanderBindableCommand cast should always round-trip to original type \(type)")
-            }
-            command = rebound
+            command = bindable
         }
-        if var configurable = command as? any RuntimeOptionsConfigurable {
+        if var configurable = command as? any ParsableCommand & RuntimeOptionsConfigurable {
             configurable.setRuntimeOptions(runtimeOptions)
-            guard let rebound = configurable as? any ParsableCommand else {
-                preconditionFailure("RuntimeOptionsConfigurable cast should always round-trip to original type \(type)")
-            }
-            command = rebound
+            command = configurable
         }
         return command
     }

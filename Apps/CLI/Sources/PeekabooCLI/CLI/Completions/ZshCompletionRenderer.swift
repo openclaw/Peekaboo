@@ -1,8 +1,6 @@
 import Foundation
 
-/// Renders a zsh completion script using `compdef` plus dynamic helper
-/// functions backed by the shared completion document.
-struct ZshCompletionRenderer: ShellCompletionRendering {
+struct ZshCompletionRenderer {
     func render(document: CompletionScriptDocument) -> String {
         let lines = [
             "#compdef \(document.commandName)",

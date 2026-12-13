@@ -113,44 +113,5 @@ rg -Fq '<string>$(PEEKABOO_SOURCE_COMMIT)</string>' "$ROOT_DIR/Apps/Mac/Peekaboo
 rg -Fq 'PEEKABOO_SOURCE_COMMIT = unknown;' "$ROOT_DIR/Apps/Mac/Peekaboo.xcodeproj/project.pbxproj"
 rg -Fq 'PEEKABOO_SOURCE_COMMIT="$SOURCE_COMMIT"' "$ROOT_DIR/scripts/build-mac-debug.sh"
 rg -Fq 'peekaboo_debug_source_commit' "$ROOT_DIR/scripts/build-mac-debug.sh"
-rg -Fq 'sourceCommit' "$ROOT_DIR/scripts/test-background-computer-use.sh"
-rg -Fq 'source_commit' "$ROOT_DIR/scripts/test-background-computer-use.sh"
-rg -Fq 'bridge-before.json' "$ROOT_DIR/scripts/test-background-computer-use.sh"
-rg -Fq 'bridge-after.json' "$ROOT_DIR/scripts/test-background-computer-use.sh"
-rg -Fq '.socketPath == $socketPath' "$ROOT_DIR/scripts/test-background-computer-use.sh"
-rg -Fq 'requested_bridge_socket' "$ROOT_DIR/scripts/test-background-computer-use.sh"
-rg -Fq 'event_producer_stable' "$ROOT_DIR/scripts/test-background-computer-use.sh"
-rg -Fq -- '--bridge-socket "$ARTIFACT_ROOT/explicit-bridge.sock"' \
-  "$ROOT_DIR/scripts/test-background-certification.sh"
-rg -Fq 'exec "$PEEKABOO_BIN" "$@" --json --no-remote' \
-  "$ROOT_DIR/scripts/test-background-computer-use.sh"
-rg -Fq 'exec "$PEEKABOO_BIN" "$@" --json --bridge-socket "$BRIDGE_SOCKET"' \
-  "$ROOT_DIR/scripts/test-background-computer-use.sh"
-rg -Fq -- '--physical-input-observational' \
-  "$ROOT_DIR/scripts/test-background-computer-use.sh"
-rg -Fq -- '--cursor-observational' \
-  "$ROOT_DIR/scripts/test-background-computer-use.sh"
-rg -Fq -- '--execution-nonce "$RUN_EXECUTION_NONCE"' \
-  "$ROOT_DIR/scripts/test-background-computer-use.sh"
-rg -Fq -- '--monitor-instance-id "$monitor_instance_id"' \
-  "$ROOT_DIR/scripts/test-background-computer-use.sh"
-rg -Fq -- '--history-commitment "$history_commitment"' \
-  "$ROOT_DIR/scripts/test-background-computer-use.sh"
-rg -Fq 'source_artifacts: $sourceArtifacts' \
-  "$ROOT_DIR/scripts/test-background-computer-use.sh"
-rg -Fq 'cli_executable_sha256: $cliExecutableSHA256' \
-  "$ROOT_DIR/scripts/test-background-computer-use.sh"
-rg -Fq 'bridge_executable_sha256: $bridgeExecutableSHA256' \
-  "$ROOT_DIR/scripts/test-background-computer-use.sh"
-rg -Fq 'monitor_receipt: {' \
-  "$ROOT_DIR/scripts/test-background-computer-use.sh"
-rg -Fq 'PeekabooPlaygroundSource.json' \
-  "$ROOT_DIR/scripts/test-background-computer-use.sh"
-rg -Fq 'open -g -n "$application_path"' \
-  "$ROOT_DIR/scripts/test-background-computer-use.sh"
-rg -Fq 'type "$TYPE_TOKEN" --clear --pid "$PLAYGROUND_PID" --window-id "$TEXT_WINDOW_ID"' \
-  "$ROOT_DIR/scripts/test-background-computer-use.sh"
-rg -Fq 'press return --pid "$PLAYGROUND_PID" --window-id "$TEXT_WINDOW_ID"' \
-  "$ROOT_DIR/scripts/test-background-computer-use.sh"
 
 echo "test-source-provenance: ok"

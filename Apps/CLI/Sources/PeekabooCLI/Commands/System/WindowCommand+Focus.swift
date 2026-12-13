@@ -19,7 +19,6 @@ extension WindowCommand {
         var verify = false
         @RuntimeStorage var runtime: CommandRuntime?
 
-        /// Focus the targeted window, handling Space switches or relocation according to the provided options.
         @MainActor
         mutating func run(using runtime: CommandRuntime) async throws {
             self.runtime = runtime
@@ -45,7 +44,6 @@ extension WindowCommand {
                 }
                 let appInfo = try await self.windowOptions.resolveApplicationInfoIfNeeded(services: self.services)
 
-                // Get window info before action
                 let windowInfo: ServiceWindowInfo?
                 let appName: String
                 let snapshotContext = try await self.resolveSnapshotContextIfNeeded(observation)
@@ -62,10 +60,8 @@ extension WindowCommand {
                     throw ValidationError("Either --app, --pid, --window-id, or --snapshot must be specified")
                 }
 
-                // Check if we found any windows
                 guard hasWindowTarget || snapshotContext != nil else { preconditionFailure("validated above") }
 
-                // Use enhanced focus with space support
                 self.resolvedRuntime.beginInteractionMutation()
                 let actionResult: UIAutomationActionResult<Void>
                 if let windowInfo {
@@ -83,7 +79,6 @@ extension WindowCommand {
                         services: self.services
                     )
                 } else if let target {
-                    // Fallback to regular focus if no window ID
                     actionResult = try await WindowServiceBridge.focusWindow(
                         windows: self.services.windows,
                         target: target
@@ -246,29 +241,29 @@ extension WindowCommand {
                     if let expectedBundle = expectedApp.bundleIdentifier,
                        let frontBundle = frontmost.bundleIdentifier,
                        expectedBundle != frontBundle {
-                        try await Task.sleep(nanoseconds: 120_000_000)
+                        try await Task.sleep(for: .milliseconds(120), clock: .suspending)
                         continue
                     }
 
                     if frontmost.name.compare(expectedApp.name, options: .caseInsensitive) != .orderedSame,
                        expectedApp.bundleIdentifier == nil {
-                        try await Task.sleep(nanoseconds: 120_000_000)
+                        try await Task.sleep(for: .milliseconds(120), clock: .suspending)
                         continue
                     }
                 }
 
                 guard let focused = try await self.services.windows.getFocusedWindow() else {
-                    try await Task.sleep(nanoseconds: 120_000_000)
+                    try await Task.sleep(for: .milliseconds(120), clock: .suspending)
                     continue
                 }
                 if let expectedWindowId, focused.windowID != expectedWindowId {
-                    try await Task.sleep(nanoseconds: 120_000_000)
+                    try await Task.sleep(for: .milliseconds(120), clock: .suspending)
                     continue
                 }
                 if expectedWindowId == nil,
                    let expectedTitle,
                    !focused.title.localizedCaseInsensitiveContains(expectedTitle) {
-                    try await Task.sleep(nanoseconds: 120_000_000)
+                    try await Task.sleep(for: .milliseconds(120), clock: .suspending)
                     continue
                 }
                 _ = try validatedPostMutationWindowReadback(
