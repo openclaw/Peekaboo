@@ -14,29 +14,14 @@ extension AppCommand {
             abstract: "Quit one or more applications"
         )
 
-        @Option(help: "Application to quit")
         var app: String?
-
-        @Option(name: .long, help: "Target application by process ID")
         var pid: Int32?
-
-        @Option(
-            name: .long,
-            help: "Require this process-start identity (cleanup safety; requires --pid)"
-        )
         var expectedProcessStartIdentity: CLIProcessStartIdentity?
-
-        @Flag(help: "Quit all applications")
         var all = false
-
-        @Option(help: "Comma-separated list of apps to exclude when using --all")
         var except: String?
-
-        @Flag(help: "Force quit (doesn't save changes)")
         var force = false
         @RuntimeStorage var runtime: CommandRuntime?
 
-        /// Resolve the targeted applications, issue quit or force-quit requests, and report results per app.
         @MainActor
         mutating func run(using runtime: CommandRuntime) async throws {
             self.runtime = runtime

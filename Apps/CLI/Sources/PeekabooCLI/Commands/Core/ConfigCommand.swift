@@ -1,9 +1,6 @@
 import Commander
 import Foundation
-import PeekabooCore
-import PeekabooFoundation
 
-/// Manage Peekaboo configuration files and settings.
 @available(macOS 14.0, *)
 @MainActor
 struct ConfigCommand: ParsableCommand {

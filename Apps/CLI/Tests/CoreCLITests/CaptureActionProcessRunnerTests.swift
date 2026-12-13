@@ -236,7 +236,7 @@ struct CaptureActionProcessRunnerTests {
         let result = try? await task.value
 
         // Allow the 500 ms cancellation TERM grace to complete.
-        try await Task.sleep(nanoseconds: 700_000_000)
+        try await Task.sleep(for: .milliseconds(700), clock: .suspending)
         #expect(FileManager.default.fileExists(atPath: marker.path) == true)
         if let result {
             #expect(result.exitCode == 0)
@@ -541,7 +541,7 @@ struct CaptureActionProcessRunnerTests {
         #expect(result.timedOut == false)
         #expect(result.processGroupCleaned == true)
         try Data().write(to: release)
-        try await Task.sleep(nanoseconds: 200_000_000)
+        try await Task.sleep(for: .milliseconds(200), clock: .suspending)
         #expect(!FileManager.default.fileExists(atPath: marker.path))
     }
 
@@ -575,7 +575,7 @@ struct CaptureActionProcessRunnerTests {
         #expect(result.exitCode == 0)
         #expect(result.processGroupCleaned == true)
         try Data().write(to: release)
-        try await Task.sleep(nanoseconds: 200_000_000)
+        try await Task.sleep(for: .milliseconds(200), clock: .suspending)
         #expect(FileManager.default.fileExists(atPath: marker.path) == false)
     }
 
@@ -656,7 +656,7 @@ struct CaptureActionProcessRunnerTests {
         _ = try? await task.value
 
         try Data().write(to: release)
-        try await Task.sleep(nanoseconds: 200_000_000)
+        try await Task.sleep(for: .milliseconds(200), clock: .suspending)
         #expect(FileManager.default.fileExists(atPath: marker.path) == false)
     }
 
@@ -681,7 +681,7 @@ struct CaptureActionProcessRunnerTests {
 
         #expect(try #require(thrown).localizedDescription ==
             "Action process identity was unavailable before release")
-        try await Task.sleep(nanoseconds: 100_000_000)
+        try await Task.sleep(for: .milliseconds(100), clock: .suspending)
         #expect(!FileManager.default.fileExists(atPath: marker.path))
     }
 
@@ -772,7 +772,7 @@ struct CaptureActionProcessRunnerTests {
         #expect(results.suffix(runnerCount - cancellationCount).allSatisfy { result in
             result.timedOut && result.durationMs < 2500
         })
-        try await Task.sleep(nanoseconds: 200_000_000)
+        try await Task.sleep(for: .milliseconds(200), clock: .suspending)
         #expect(lateMarkers.allSatisfy { !FileManager.default.fileExists(atPath: $0.path) })
     }
 
@@ -782,7 +782,7 @@ struct CaptureActionProcessRunnerTests {
             if FileManager.default.fileExists(atPath: url.path) {
                 return
             }
-            try await Task.sleep(nanoseconds: 10_000_000)
+            try await Task.sleep(for: .milliseconds(10), clock: .suspending)
         }
         Issue.record("Timed out waiting for \(url.path)")
     }
@@ -793,7 +793,7 @@ struct CaptureActionProcessRunnerTests {
             if Darwin.kill(pid, 0) == -1, errno == ESRCH {
                 return
             }
-            try await Task.sleep(nanoseconds: 20_000_000)
+            try await Task.sleep(for: .milliseconds(20), clock: .suspending)
         }
         Issue.record("Timed out waiting for process \(pid) to be reaped")
     }

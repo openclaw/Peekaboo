@@ -195,7 +195,7 @@ extension DaemonLaunchPolicy {
                 )
             }
             do {
-                try await Task.sleep(nanoseconds: 100_000_000)
+                try await Task.sleep(for: .milliseconds(100), clock: .suspending)
             } catch {
                 await self.terminateLaunchedProcess(process, exitObserver: exitObserver)
                 throw error

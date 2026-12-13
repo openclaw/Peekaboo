@@ -1,5 +1,5 @@
 #!/bin/bash
-set -e # Exit immediately if a command exits with a non-zero status.
+set -e
 set -o pipefail
 
 PROJECT_ROOT=$(cd "$(dirname "$0")/.." && pwd)
@@ -19,9 +19,7 @@ CODESIGN_KEYCHAIN="${MAC_RELEASE_CODESIGN_KEYCHAIN:-${CODESIGN_KEYCHAIN:-}}"
 ARM64_BINARY_TEMP="$PROJECT_ROOT/${FINAL_BINARY_NAME}-arm64"
 X86_64_BINARY_TEMP="$PROJECT_ROOT/${FINAL_BINARY_NAME}-x86_64"
 
-# Swift compiler flags for size optimization.
 # SwiftPM controls WMO; Swift 6.3.2 can hang or crash release builds here.
-# Override SWIFT_OPTIMIZATION_FLAGS when explicitly testing a different compiler.
 SWIFT_OPTIMIZATION_FLAGS="${SWIFT_OPTIMIZATION_FLAGS:--Xswiftc -Osize -Xlinker -dead_strip}"
 SWIFT_RESOLUTION_ARGS=()
 case "${PEEKABOO_USE_RESOLVED_VERSIONS:-0}" in
@@ -129,14 +127,6 @@ generate_info_plist() {
     set_plist_value "$output" "PeekabooGitCommitDate" "$GIT_COMMIT_DATE"
     set_plist_value "$output" "PeekabooGitBranch" "$GIT_BRANCH"
     set_plist_value "$output" "PeekabooBuildDate" "$BUILD_DATE"
-    if [[ -n "${PEEKABOO_CERTIFICATION_SOURCE_MANIFEST_SHA256:-}" ]]; then
-        set_plist_value "$output" "PeekabooCertificationSourceManifestSHA256" \
-            "$PEEKABOO_CERTIFICATION_SOURCE_MANIFEST_SHA256"
-    fi
-    if [[ -n "${PEEKABOO_CERTIFICATION_CATALOG_SHA256:-}" ]]; then
-        set_plist_value "$output" "PeekabooCertificationCatalogSHA256" \
-            "$PEEKABOO_CERTIFICATION_CATALOG_SHA256"
-    fi
 
     export PEEKABOO_CLI_INFO_PLIST_PATH="$output"
 }
@@ -155,8 +145,7 @@ echo "📦 Reading version from version.json..."
 VERSION=$(node -p "require('$PROJECT_ROOT/version.json').version")
 echo "Version: $VERSION"
 
-# Get git information. Keep the historical short value for human display while
-# certification consumes the separate immutable full source commit.
+# The short display hash is not the immutable source identity.
 SOURCE_COMMIT=$(peekaboo_require_source_commit "$PROJECT_ROOT")
 GIT_COMMIT_SHORT=$(peekaboo_short_source_commit "$SOURCE_COMMIT")
 GIT_COMMIT_DATE=$(git show -s --format=%ci HEAD 2>/dev/null || echo "unknown")
@@ -194,10 +183,6 @@ echo "🔗 Creating universal binary..."
 lipo -create -output "$FINAL_BINARY_PATH.tmp" "$ARM64_BINARY_TEMP" "$X86_64_BINARY_TEMP"
 
 echo "🤏 Stripping symbols for further size reduction..."
-# -S: Remove debugging symbols
-# -x: Remove non-global symbols
-# -u: Save symbols of undefined references
-# Note: LC_UUID is preserved by not using -no_uuid during linking
 strip -Sxu "$FINAL_BINARY_PATH.tmp"
 
 # SwiftPM explicitly adds back-deployment rpaths; swiftc's -no-toolchain-stdlib-rpath cannot suppress them.
@@ -215,11 +200,9 @@ MAC_RELEASE_CODESIGN_BIN="$CODESIGN_BIN" "$PROJECT_ROOT/scripts/codesign-with-re
     "$FINAL_BINARY_PATH.tmp"
 echo "✅ Signed with identity: $SIGN_IDENTITY"
 
-# Verify the signature and embedded info
 echo "🔍 Verifying code signature..."
 "$CODESIGN_BIN" -dv "$FINAL_BINARY_PATH.tmp" 2>&1 | grep -E "Identifier=|Signature"
 
-# Replace the old binary with the new one
 mv "$FINAL_BINARY_PATH.tmp" "$FINAL_BINARY_PATH"
 
 echo "📚 Packaging Swift back-deployment libraries..."

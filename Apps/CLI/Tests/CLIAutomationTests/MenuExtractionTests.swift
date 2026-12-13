@@ -13,7 +13,6 @@ private enum MenuHarnessConfig {
     }
 }
 
-/// Generic response structure for tests
 struct MenuTestResponse: Codable {
     let success: Bool
     let data: MenuExtractionData?
@@ -35,7 +34,6 @@ struct MenuExtractionData: Codable {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         self.app = try container.decodeIfPresent(String.self, forKey: .app)
 
-        // Decode as generic JSON
         if let menuStructure = try? container.decode([[String: AnyCodable]].self, forKey: .menu_structure) {
             self.menu_structure = menuStructure.map { dict in
                 dict.mapValues { $0.value }
@@ -56,11 +54,9 @@ struct MenuExtractionData: Codable {
     func encode(to encoder: any Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
         try container.encodeIfPresent(self.app, forKey: .app)
-        // For encoding, we'd need to convert back to AnyCodable
     }
 }
 
-/// Helper for decoding arbitrary JSON
 struct AnyCodable: Codable {
     let value: Any
 
@@ -91,7 +87,6 @@ struct AnyCodable: Codable {
 
     func encode(to encoder: any Encoder) throws {
         var container = encoder.singleValueContainer()
-        // Simplified encoding
         if let bool = value as? Bool {
             try container.encode(bool)
         } else if let int = value as? Int {
@@ -115,26 +110,21 @@ struct AnyCodable: Codable {
 struct MenuExtractionTests {
     @Test
     func `Extract menu structure without clicking`() async throws {
-        // This test requires a running application
         #if !os(Linux)
         guard ProcessInfo.processInfo.environment["RUN_LOCAL_TESTS"] != nil else { return }
 
-        // Test with Calculator app
         let output = try await runPeekabooCommand(["menu", "list", "--app", "Calculator", "--json"])
         let data = try #require(output.data(using: .utf8))
         let json = try JSONDecoder().decode(MenuTestResponse.self, from: data)
 
         #expect(json.success == true)
 
-        // Verify we got menu data
         if let menuData = json.data {
             #expect(menuData.app == "Calculator")
 
-            // Check for menu structure
             if let menuStructure = menuData.menu_structure {
                 #expect(!menuStructure.isEmpty)
 
-                // Verify common Calculator menus exist
                 let menuTitles = menuStructure.compactMap { $0["title"] as? String }
                 #expect(menuTitles.contains("Calculator"))
                 #expect(menuTitles.contains("Edit"))
@@ -142,14 +132,12 @@ struct MenuExtractionTests {
                 #expect(menuTitles.contains("Window"))
                 #expect(menuTitles.contains("Help"))
 
-                // Check View menu has items
                 if let viewMenu = menuStructure.first(where: { $0["title"] as? String == "View" }) {
                     #expect(viewMenu["enabled"] as? Bool == true)
 
                     if let items = viewMenu["items"] as? [[String: Any]] {
                         let itemTitles = items.compactMap { $0["title"] as? String }
 
-                        // Calculator should have these view options
                         #expect(itemTitles.contains("Basic"))
                         #expect(itemTitles.contains("Scientific"))
                         #expect(itemTitles.contains("Programmer"))
@@ -165,7 +153,6 @@ struct MenuExtractionTests {
         #if !os(Linux)
         guard ProcessInfo.processInfo.environment["RUN_LOCAL_TESTS"] != nil else { return }
 
-        // Test with TextEdit which has well-known shortcuts
         let output = try await runPeekabooCommand(["menu", "list", "--app", "TextEdit", "--json"])
         let data = try #require(output.data(using: .utf8))
         let json = try JSONDecoder().decode(MenuTestResponse.self, from: data)
@@ -173,7 +160,6 @@ struct MenuExtractionTests {
         #expect(json.success == true)
 
         if let menuStructure = json.data?.menu_structure {
-            // Find File menu
             if let fileMenu = menuStructure.first(where: { $0["title"] as? String == "File" }),
                let items = fileMenu["items"] as? [[String: Any]] {
                 if let newItem = items.first(where: { $0["title"] as? String == "New" }) {
@@ -203,10 +189,8 @@ struct MenuExtractionTests {
 
         if let menuData = json.data {
             if let menuStructure = menuData.menu_structure {
-                // Find View menu
                 if let viewMenu = menuStructure.first(where: { $0["title"] as? String == "View" }),
                    let items = viewMenu["items"] as? [[String: Any]] {
-                    // Look for submenu items
                     var hasSubmenu = false
                     for item in items {
                         if let subItems = item["items"] as? [[String: Any]], !subItems.isEmpty {
@@ -445,7 +429,7 @@ struct MenuDialogLocalHarnessTests {
     private func ensureUntitledTextEditDocument() async throws {
         let response = try self.runMenuClick(appName: "TextEdit", path: "File > New")
         #expect(response.success == true)
-        try await Task.sleep(nanoseconds: 500_000_000)
+        try await Task.sleep(for: .milliseconds(500), clock: .suspending)
     }
 
     private func triggerSavePanel() async throws {
@@ -455,7 +439,7 @@ struct MenuDialogLocalHarnessTests {
                 "--keys", "cmd,s",
             ]
         )
-        try await Task.sleep(nanoseconds: 1_000_000_000)
+        try await Task.sleep(for: .seconds(1), clock: .suspending)
     }
 
     private func runMenuStressLoop(
@@ -507,7 +491,7 @@ struct MenuDialogLocalHarnessTests {
                 )
             }
 
-            try await Task.sleep(nanoseconds: 200_000_000) // keep loop responsive (<60s cap)
+            try await Task.sleep(for: .milliseconds(200), clock: .suspending) // keep loop responsive (<60s cap)
         }
     }
 

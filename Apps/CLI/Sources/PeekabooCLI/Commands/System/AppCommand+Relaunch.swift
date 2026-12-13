@@ -14,26 +14,14 @@ extension AppCommand {
             abstract: "Quit and relaunch an application"
         )
 
-        @Argument(help: "Application name, bundle ID, or 'PID:12345' for process ID")
         var app: String?
-
-        @Option(name: .long, help: "Target application by process ID")
         var pid: Int32?
-
-        @Option(help: "Wait between quit and launch (bare values are milliseconds; default: 2s)")
         var wait: CLIDuration = .seconds(2)
-
-        @Flag(help: "Force quit (doesn't save changes)")
         var force = false
-
-        @Flag(help: "Wait until the app is ready after launch")
         var waitUntilReady = false
-
-        @Flag(help: "Required explicit foreground consent for relaunch")
         var foreground = false
         @RuntimeStorage var runtime: CommandRuntime?
 
-        /// Quit the target app, wait if requested, relaunch it, and report success metrics.
         @MainActor
         mutating func run(using runtime: CommandRuntime) async throws {
             self.runtime = runtime
@@ -51,7 +39,6 @@ extension AppCommand {
                     )
                 }
 
-                // Find the application first
                 let appIdentifier = try resolveApplicationIdentifier()
                 let appInfo = try await resolveApplicationForMutation(appIdentifier, services: services)
                 let originalPID = appInfo.processIdentifier

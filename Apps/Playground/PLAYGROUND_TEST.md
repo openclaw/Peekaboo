@@ -1,14 +1,6 @@
 # Playground testing with Peekaboo v4
 
-This is the current Peekaboo v4 workflow. It replaces the pre-v4 append-only test
-log that previously lived here. Those dated results remain available in Git
-history, but their commands are historical evidence and must not be copied into
-new runs.
-
-For a certifying run, use the source-controlled
-[background computer-use harness](../../docs/testing/background-computer-use.md).
-The manual smoke below is useful while developing a fixture or command, but it
-does not replace that harness.
+Use this manual smoke test while developing a fixture or command.
 
 ## Safety contract
 
@@ -208,6 +200,4 @@ Do not translate old revisions of this file literally:
 | frontmost-app targeting | exact `--app`, `--pid`, `--window-id`, or fresh snapshot targeting |
 
 The [command docs](../../docs/commands/README.md) and the selected binary's
-`<command> --help` output are the syntax authorities. Run the deterministic
-non-GUI contract check with `pnpm run test:background-certification`; run
-`scripts/test-background-computer-use.sh` for the live background matrix.
+`<command> --help` output are the syntax authorities.

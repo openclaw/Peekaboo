@@ -39,5 +39,4 @@ explicit release command; a rehearsal does not authorize publication.
    already published; do not overwrite an existing version.
 
 Signing/notarization credentials stay in the hosted `release` environment; npm
-uses OIDC. Local terminal/fleet notarization helpers are qualification tools and
-are not an alternate publication path.
+uses OIDC.
