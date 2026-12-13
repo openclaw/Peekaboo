@@ -82,22 +82,24 @@ public actor DesktopOperationLaneCoordinator {
     private nonisolated let coordinationDomain: String
     private nonisolated let lockWait: Duration
     private nonisolated let now: @Sendable () -> ContinuousClock.Instant
+    private let pruner: DesktopLanePruner?
     private let retrySleep: @Sendable () async throws -> Void
 
     public init() {
         #if DEBUG
         if Self.isIsolatedTestCommand {
-            self.init(coordinationRootURL: Self.testCommandRoot)
+            self.init(coordinationRootURL: Self.testCommandRoot, prune: true)
             return
         }
         #endif
         // Only test bundles and their helper executables link this provider.
         let provider = NSClassFromString("PeekabooDesktopLaneTestRoot") as? any DesktopLaneRootProviding.Type
-        self.init(coordinationRootURL: provider?.directory ?? DesktopCoordinationRuntimeRoot.defaultURL)
+        self.init(coordinationRootURL: provider?.directory ?? DesktopCoordinationRuntimeRoot.defaultURL, prune: true)
     }
 
     init(
         coordinationRootURL: URL,
+        prune: Bool = false,
         lockWait: Duration = DesktopOperationLaneCoordinator.maximumLockWait,
         now: @escaping @Sendable () -> ContinuousClock.Instant = { ContinuousClock.now },
         retrySleep: @escaping @Sendable () async throws -> Void = {
@@ -106,6 +108,7 @@ public actor DesktopOperationLaneCoordinator {
     {
         self.coordinationRootURL = coordinationRootURL.standardizedFileURL
         self.coordinationDomain = coordinationRootURL.standardizedFileURL.path
+        self.pruner = prune ? DesktopLanePruner() : nil
         self.lockWait = lockWait
         self.now = now
         self.retrySleep = retrySleep
@@ -139,10 +142,10 @@ public actor DesktopOperationLaneCoordinator {
         do {
             try self.checkLockDeadline(deadline, path: deadlinePath)
             let result = try await operation()
-            await self.release(heldClaims)
+            await self.finish(heldClaims)
             return result
         } catch {
-            await self.release(heldClaims)
+            await self.finish(heldClaims)
             throw error
         }
     }
@@ -247,6 +250,11 @@ public actor DesktopOperationLaneCoordinator {
                 message: DesktopOperationLaneError.lockTimeout(path: path).localizedDescription,
                 standardErrorCode: .timeout)
         }
+    }
+
+    private func finish(_ heldClaims: [HeldClaim]) {
+        self.release(heldClaims)
+        self.pruner?.pruneIfDue(at: self.coordinationRootURL)
     }
 
     private func release(_ heldClaims: [HeldClaim]) {

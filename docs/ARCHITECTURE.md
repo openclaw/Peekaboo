@@ -109,6 +109,23 @@ sooner. This is a lock-admission ceiling, not a whole-command timeout or a new B
 the operation retains its claims until its body actually returns, including noncooperative native work. Callers
 composing an earlier focus or other effect must preserve that prefix when a later lane refuses admission.
 
+After an operation returns or throws and releases its claims, the coordinator can scan up to 512 directory entries and
+try to remove up to 32 obsolete process or window locks and turnstiles, at most once a minute per coordinator.
+A long-running coordinator resumes partial scans on its next sweep, checking that the directory still matches.
+A one-shot CLI starts a fresh scan. A large prefix of retained files can defer cleanup of later entries until
+a longer-running host resumes scanning. Directory stream positions are local to the open stream, and cleanup
+does not write cursor state into the shared locks or create another persistent file.
+Only an absent PID or a different start identity from `SystemIdentityResolver` proves a generation dead.
+Permission failures and incomplete lookups leave the files alone. Both global files are permanent.
+
+A file lock alone cannot prevent another opener from waiting on an unlinked inode. Cleanup takes the global
+turnstile and then the global lock exclusively, without waiting. Every scoped opener holds the global lane
+from before opening its first scoped turnstile until after closing its last scoped descriptor. This excludes
+even a waiter between `open` and `flock`. An operation arriving later can recreate a dead generation's file,
+but the old identity cannot validate against a new process. Cleanup also takes an exclusive nonblocking lock
+on each candidate, checks its directory entry against the open inode, and unlinks it while holding both locks.
+Busy files and failed checks are skipped. Cleanup never extends the operation's admission budget.
+
 Checked dialog, focus, and window-identity probes use AXorcist's MainActor `Element.withMessagingTimeout` owner.
 Application and returned child references need separate scopes. Dialog scope failures propagate before fallback;
 optional focus/identity probes fail closed, while optional AX identifier failure can retain exact CG metadata.
