@@ -19,6 +19,7 @@
 - Update AXorcist to 0.2.5 to preserve menu shortcut modifiers and restore the default path depth. Thanks @SebTardif!
 - Refresh pnpm, SwiftNIO, Subprocess, Configuration, System and CI Node versions, and update Swiftdansi to preserve terminal styles across wrapped lines.
 - Select GPT-6.3 Astra and GPT-6.2 Astra in the CLI and Mac app with Tachikoma 0.7.0, without changing the default agent model.
+- Fix `dialog list`, `dialog click`, and `dialog dismiss` on macOS 27 so TextEdit’s Open and Save panels respond promptly by app or exact window ID.
 
 ## 4.9.11 - 2026-12-05
 

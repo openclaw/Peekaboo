@@ -8,6 +8,34 @@ import Testing
 @MainActor
 struct DialogMetadataContractTests {
     @Test
+    func `native panel lists controls without leaking file names as editable dialog fields`() async throws {
+        let file = DialogMetadataFixture.Node(974_801, role: "AXTextField")
+        let field = DialogMetadataFixture.Node(974_803, role: "AXTextField")
+        let cancel = Self.button(974_804, title: "Cancel", identifier: "CancelButton")
+        let save = Self.button(974_805, title: "Save", identifier: "OKButton")
+        let list = DialogMetadataFixture.Node(974_807, role: "AXList", children: [file])
+        let column = DialogMetadataFixture.Node(974_802, role: "AXBrowser", attributes: [
+            "AXIdentifier": "ColumnView" as CFString,
+        ], children: [list, save])
+        let panel = DialogMetadataFixture.Node(974_806, role: "AXSheet", attributes: [
+            "AXIdentifier": "save-panel" as CFString,
+            "AXRows": NSArray(array: [file.element]),
+        ], children: [field, cancel, column])
+
+        func identity(_ node: DialogMetadataFixture.Node) -> DialogAXReadIdentity {
+            DialogAXReadIdentity(element: node.element)
+        }
+        let result = try await Self.read([panel, column, list, file, field, cancel, save], panelChildren: [
+            identity(panel): [field, cancel, column].map(identity),
+            identity(column): [list, save].map(identity),
+            identity(list): [],
+        ])
+        #expect(result.buttons.map(\.title) == ["Cancel", "Save"])
+        #expect(result.textFields.count == 1)
+        #expect(result.dialogInfo.isFileDialog)
+    }
+
+    @Test
     func `absent dialog metadata uses defaults but empty strings remain empty`() async throws {
         let absent = try await Self.read([.init(974_001)])
         #expect(absent.dialogInfo.title == "Untitled Dialog")
@@ -429,13 +457,17 @@ struct DialogMetadataContractTests {
 }
 
 extension DialogMetadataContractTests {
-    private static func read(_ nodes: [DialogMetadataFixture.Node]) async throws -> DialogElements {
+    private static func read(
+        _ nodes: [DialogMetadataFixture.Node],
+        panelChildren: DialogMetadataReader.PanelChildren? = nil) async throws -> DialogElements
+    {
         let root = try #require(nodes.first)
         let fixture = DialogMetadataFixture(nodes: nodes)
         return try await DialogMetadataReader.read(
             Element(root.element),
             owner: ApplicationProcessIdentity(processIdentifier: root.pid, processStartIdentity: 123),
             budget: DialogOperationDeadline.bounded(timeoutSeconds: 5, operationName: "metadata contract"),
+            panelChildren: panelChildren,
             copyAttribute: { element, name in fixture.copyAttribute(element, name: name) })
     }
 
