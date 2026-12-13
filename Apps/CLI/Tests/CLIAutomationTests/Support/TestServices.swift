@@ -11,11 +11,6 @@ enum TestStubError: Error {
     case unimplemented(StaticString)
 }
 
-@MainActor
-func stubUnimplemented(_ function: StaticString = #function) -> Never {
-    fatalError("Test stub method not implemented: \(function)")
-}
-
 // MARK: - Stub Services
 
 @MainActor

@@ -90,12 +90,22 @@ for malformed in \
   fi
 done
 
-for build_script in \
-  "$ROOT_DIR/scripts/build-swift-arm.sh" \
-  "$ROOT_DIR/scripts/build-swift-universal.sh"; do
-  rg -Fq 'PeekabooSourceCommit' "$build_script"
-  rg -Fq 'peekaboo_require_source_commit' "$build_script"
+plist="$ROOT_DIR/scripts/cli-info-plist.sh"
+release="$ROOT_DIR/scripts/swift-release-build.sh"
+rg -Fq '"PeekabooSourceCommit" "$SOURCE_COMMIT"' "$plist"
+rg -Fq 'peekaboo_require_source_commit' "$release"
+rg -q '^    generate_info_plist$' "$release"
+for build_script in "$ROOT_DIR"/scripts/build-swift-{arm,universal,debug}.sh; do
+  rg -Fq 'source "$PROJECT_ROOT/scripts/cli-info-plist.sh"' "$build_script"
   rg -Fq 'peekaboo_verify_source_commit' "$build_script"
+  if [[ "$build_script" == *-debug.sh ]]; then
+    rg -q '^generate_info_plist$' "$build_script"
+  else
+    rg -Fq 'source "$PROJECT_ROOT/scripts/swift-release-build.sh"' "$build_script"
+    rg -q '^prepare_cli_release$' "$build_script"
+  fi
+done
+for build_script in "$plist" "$release" "$ROOT_DIR"/scripts/build-swift-{arm,universal,debug}.sh; do
   if rg -q 'rev-parse[[:space:]]+--short' "$build_script"; then
     echo "short-only source commit stamping remains in $build_script" >&2
     exit 1
@@ -105,7 +115,6 @@ done
 rg -Fq 'peekaboo_debug_source_commit' "$ROOT_DIR/scripts/build-swift-debug.sh"
 rg -Fq 'peekaboo_source_commit_from_repo' "$ROOT_DIR/scripts/build-swift-debug.sh"
 rg -Fq 'peekaboo_source_dirty_suffix' "$ROOT_DIR/scripts/build-swift-debug.sh"
-rg -Fq 'peekaboo_verify_source_commit' "$ROOT_DIR/scripts/build-swift-debug.sh"
 
 rg -Fq '<key>PeekabooSourceCommit</key>' "$ROOT_DIR/Apps/CLI/Sources/Resources/Info.plist"
 rg -Fq '<string>unknown</string>' "$ROOT_DIR/Apps/CLI/Sources/Resources/Info.plist"

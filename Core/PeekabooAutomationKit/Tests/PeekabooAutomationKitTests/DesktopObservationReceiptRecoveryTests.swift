@@ -138,9 +138,7 @@ final class DesktopObservationReceiptRecoveryTests: XCTestCase {
                 target: .app(identifier: "Fixture", window: .automatic),
                 detection: DesktopDetectionOptions(mode: .none)))
             XCTFail("Expected capture failure")
-        } catch is OperationError {
-            // Expected.
-        }
+        } catch is OperationError {}
         XCTAssertEqual(captureFailedResolver.resolveCalls, 1)
         XCTAssertEqual(captureFailedCapture.captureCalls, 1)
     }
@@ -423,7 +421,8 @@ private final class ReceiptRecoveryCaptureService: ScreenCaptureServiceProtocol 
 }
 
 @MainActor
-private final class ReceiptRecoveryAutomationService: UIAutomationObservationActionResultProviding {
+private final class ReceiptRecoveryAutomationService: ObservationOnlyAutomation,
+UIAutomationObservationActionResultProviding {
     private let actionError: (any Error)?
     private(set) var detectCalls = 0
 
@@ -480,44 +479,5 @@ private final class ReceiptRecoveryAutomationService: UIAutomationObservationAct
                 DetectedElement(id: "B1", type: .button, label: "Fixture", bounds: .zero),
             ]),
             metadata: DetectionMetadata(detectionTime: 0, elementCount: 1, method: "fake"))
-    }
-
-    func click(target _: ClickTarget, clickType _: ClickType, snapshotId _: String?) async throws {}
-    func type(
-        text _: String,
-        target _: String?,
-        clearExisting _: Bool,
-        typingDelay _: Int,
-        snapshotId _: String?) async throws {}
-    func typeActions(_: [TypeAction], cadence _: TypingCadence, snapshotId _: String?) async throws -> TypeResult {
-        TypeResult(totalCharacters: 0, keyPresses: 0)
-    }
-
-    func scroll(_: ScrollRequest) async throws {}
-    func hotkey(keys _: String, holdDuration _: Int) async throws {}
-    func swipe(
-        from _: CGPoint,
-        to _: CGPoint,
-        duration _: Int,
-        steps _: Int,
-        profile _: MouseMovementProfile) async throws {}
-    func hasAccessibilityPermission() async -> Bool {
-        true
-    }
-
-    func waitForElement(target _: ClickTarget, timeout _: TimeInterval, snapshotId _: String?) async throws
-        -> WaitForElementResult
-    {
-        WaitForElementResult(found: false, element: nil, waitTime: 0)
-    }
-
-    func drag(_: DragOperationRequest) async throws {}
-    func moveMouse(to _: CGPoint, duration _: Int, steps _: Int, profile _: MouseMovementProfile) async throws {}
-    func getFocusedElement() -> UIFocusInfo? {
-        nil
-    }
-
-    func findElement(matching _: UIElementSearchCriteria, in _: String?) async throws -> DetectedElement {
-        DetectedElement(id: "B1", type: .button, bounds: .zero)
     }
 }

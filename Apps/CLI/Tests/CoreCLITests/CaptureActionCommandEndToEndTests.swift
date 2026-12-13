@@ -374,24 +374,25 @@ struct CaptureActionCommandEndToEndTests {
         let frameSource = DeterministicCaptureActionFrameSource()
         var command = CaptureActionCommand()
         command.mode = "frontmost"
-        command.durationLimit = CLIDuration(argument: "3s")
+        command.durationLimit = CLIDuration(argument: "15s")
         command.preRoll = CLIDuration(argument: "100ms")
         command.postRoll = CLIDuration(argument: "100ms")
         command.idleFps = 5
         command.activeFps = 15
         command.threshold = 0
-        command.maxFrames = 30
+        command.maxFrames = 225
         command.path = outputDirectory.path
         command.command = [
             "/usr/bin/perl",
             "-e",
-            "if (fork() == 0) { $SIG{TERM} = 'IGNORE'; " +
-                "open(my $ready, '>', $ARGV[0]) or die $!; close($ready); " +
+            "use Fcntl ':flock'; if (fork() == 0) { $SIG{TERM} = 'IGNORE'; " +
+                "open(my $lifetime, '>', $ARGV[0]) or die $!; flock($lifetime, LOCK_EX) or die $!; " +
+                "syswrite($lifetime, 'ready') or die $!; " +
                 "while (!-e $ARGV[1]) { select undef, undef, undef, 0.01; } " +
                 "open(my $marker, '>', $ARGV[2]) or die $!; close($marker); " +
                 "for my $name ('keep-0001.png', 'contact.png', 'metadata.json', 'action.json') { " +
                 "open(my $file, '>', \"$ARGV[3]/$name\") or next; print $file 'x'; close($file); } exit 0; } " +
-                "while (!-e $ARGV[0]) { select undef, undef, undef, 0.01; } exit 0;",
+                "while (!-s $ARGV[0]) { select undef, undef, undef, 0.01; } exit 0;",
             ready.path,
             release.path,
             marker.path,
@@ -400,11 +401,16 @@ struct CaptureActionCommandEndToEndTests {
         command.executionDependencies = CaptureActionExecutionDependencies(
             frameSourceFactory: { _ in frameSource },
             processRunner: { childCommand, timeoutSeconds, onLaunch in
-                try await CaptureActionProcessRunner.run(
+                let result = try await CaptureActionProcessRunner.run(
                     command: childCommand,
                     timeoutSeconds: timeoutSeconds,
                     onLaunch: onLaunch
                 )
+                let lifetime = try FileHandle(forReadingFrom: ready)
+                defer { try? lifetime.close() }
+                #expect(try lifetime.readToEnd() == Data("ready".utf8))
+                #expect(flock(lifetime.fileDescriptor, LOCK_EX | LOCK_NB) == 0)
+                return result
             },
             hostIdentityProvider: { Self.authenticatedHostIdentity() }
         )
@@ -414,7 +420,6 @@ struct CaptureActionCommandEndToEndTests {
         #expect(result.success)
         #expect(result.action.processGroupCleaned)
         try Data().write(to: release)
-        try await Task.sleep(for: .milliseconds(200), clock: .suspending)
         #expect(!FileManager.default.fileExists(atPath: marker.path))
         try CaptureArtifactIntegrityValidator.validate(result.capture)
         let manifestReceipt = try #require(result.manifest)

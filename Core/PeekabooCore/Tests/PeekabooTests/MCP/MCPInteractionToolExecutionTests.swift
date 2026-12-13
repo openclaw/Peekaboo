@@ -45,9 +45,13 @@ extension MCPToolExecutionTests {
         #expect(await MainActor.run { automation.lastHotkeyHoldDuration } == 50)
     }
 
-    @Test
-    func `Click tool preserves element target for automation service`() async throws {
-        let automation = await MainActor.run { MockAutomationService(accessibilityGranted: true) }
+    private func makePublishedButton(
+        automation: MockAutomationService,
+        pid: pid_t,
+        start: UInt64,
+        path: String = "/tmp/screenshot.png",
+        title: String = "OK") async throws -> (MCPToolContext, String)
+    {
         let snapshots = await InMemorySnapshotManager()
         let context = await MCPToolTestHelpers.makeContext(
             automation: automation,
@@ -56,13 +60,13 @@ extension MCPToolExecutionTests {
         let snapshot = try await MCPToolTestHelpers.createSnapshot(in: context)
         let snapshotId = await snapshot.id
         await snapshot.setScreenshot(
-            path: "/tmp/screenshot.png",
+            path: path,
             metadata: CaptureMetadata(
                 size: CGSize(width: 200, height: 100),
                 mode: .window,
                 applicationInfo: ServiceApplicationInfo(
-                    processIdentifier: 111,
-                    processStartIdentity: 11,
+                    processIdentifier: pid,
+                    processStartIdentity: start,
                     bundleIdentifier: "com.example.snapshot",
                     name: "SnapshotApp")))
         await snapshot.setUIElements([
@@ -70,8 +74,8 @@ extension MCPToolExecutionTests {
                 id: "B1",
                 elementId: "B1",
                 role: "button",
-                title: "OK",
-                label: "OK",
+                title: title,
+                label: title,
                 value: nil,
                 description: nil,
                 help: nil,
@@ -81,6 +85,14 @@ extension MCPToolExecutionTests {
                 isActionable: true),
         ])
         try await MCPToolTestHelpers.publishSnapshotMetadata(snapshot, in: context)
+        return (context, snapshotId)
+    }
+
+    @Test
+    func `Click tool preserves element target for automation service`() async throws {
+        let automation = await MainActor.run { MockAutomationService(accessibilityGranted: true) }
+        let (context, snapshotId) = try await self.makePublishedButton(
+            automation: automation, pid: 111, start: 11)
 
         let tool = ClickTool(context: context)
         let response = try await tool.execute(arguments: ToolArguments(raw: [
@@ -112,39 +124,8 @@ extension MCPToolExecutionTests {
     @Test
     func `Click tool forwards latest snapshot id when snapshot argument is omitted`() async throws {
         let automation = await MainActor.run { MockAutomationService(accessibilityGranted: true) }
-        let snapshots = await InMemorySnapshotManager()
-        let context = await MCPToolTestHelpers.makeContext(
-            automation: automation,
-            snapshots: snapshots,
-            snapshotOwner: self.uiSnapshots.owner)
-        let snapshot = try await MCPToolTestHelpers.createSnapshot(in: context)
-        let snapshotId = await snapshot.id
-        await snapshot.setScreenshot(
-            path: "/tmp/screenshot.png",
-            metadata: CaptureMetadata(
-                size: CGSize(width: 200, height: 100),
-                mode: .window,
-                applicationInfo: ServiceApplicationInfo(
-                    processIdentifier: 111,
-                    processStartIdentity: 11,
-                    bundleIdentifier: "com.example.snapshot",
-                    name: "SnapshotApp")))
-        await snapshot.setUIElements([
-            UIElement(
-                id: "B1",
-                elementId: "B1",
-                role: "button",
-                title: "OK",
-                label: "OK",
-                value: nil,
-                description: nil,
-                help: nil,
-                roleDescription: "button",
-                identifier: nil,
-                frame: CGRect(x: 10, y: 20, width: 80, height: 30),
-                isActionable: true),
-        ])
-        try await MCPToolTestHelpers.publishSnapshotMetadata(snapshot, in: context)
+        let (context, snapshotId) = try await self.makePublishedButton(
+            automation: automation, pid: 111, start: 11)
 
         let tool = ClickTool(context: context)
         let response = try await tool.execute(arguments: ToolArguments(raw: ["on": "B1"]))
@@ -172,39 +153,8 @@ extension MCPToolExecutionTests {
             }
             return automation
         }
-        let snapshots = await InMemorySnapshotManager()
-        let context = await MCPToolTestHelpers.makeContext(
-            automation: automation,
-            snapshots: snapshots,
-            snapshotOwner: self.uiSnapshots.owner)
-        let snapshot = try await MCPToolTestHelpers.createSnapshot(in: context)
-        let snapshotId = await snapshot.id
-        await snapshot.setScreenshot(
-            path: "/tmp/screenshot.png",
-            metadata: CaptureMetadata(
-                size: CGSize(width: 200, height: 100),
-                mode: .window,
-                applicationInfo: ServiceApplicationInfo(
-                    processIdentifier: 112,
-                    processStartIdentity: 12,
-                    bundleIdentifier: "com.example.snapshot",
-                    name: "SnapshotApp")))
-        await snapshot.setUIElements([
-            UIElement(
-                id: "B1",
-                elementId: "B1",
-                role: "button",
-                title: "OK",
-                label: "OK",
-                value: nil,
-                description: nil,
-                help: nil,
-                roleDescription: "button",
-                identifier: nil,
-                frame: CGRect(x: 10, y: 20, width: 80, height: 30),
-                isActionable: true),
-        ])
-        try await MCPToolTestHelpers.publishSnapshotMetadata(snapshot, in: context)
+        let (context, snapshotId) = try await self.makePublishedButton(
+            automation: automation, pid: 112, start: 12)
 
         let response = try await ClickTool(context: context).execute(arguments: ToolArguments(raw: [
             "on": "B1",
@@ -240,39 +190,8 @@ extension MCPToolExecutionTests {
             automation.pinnedClickError = { _ in failure }
             return automation
         }
-        let snapshots = await InMemorySnapshotManager()
-        let context = await MCPToolTestHelpers.makeContext(
-            automation: automation,
-            snapshots: snapshots,
-            snapshotOwner: self.uiSnapshots.owner)
-        let snapshot = try await MCPToolTestHelpers.createSnapshot(in: context)
-        let snapshotId = await snapshot.id
-        await snapshot.setScreenshot(
-            path: "/tmp/screenshot.png",
-            metadata: CaptureMetadata(
-                size: CGSize(width: 200, height: 100),
-                mode: .window,
-                applicationInfo: ServiceApplicationInfo(
-                    processIdentifier: 113,
-                    processStartIdentity: 13,
-                    bundleIdentifier: "com.example.snapshot",
-                    name: "SnapshotApp")))
-        await snapshot.setUIElements([
-            UIElement(
-                id: "B1",
-                elementId: "B1",
-                role: "button",
-                title: "OK",
-                label: "OK",
-                value: nil,
-                description: nil,
-                help: nil,
-                roleDescription: "button",
-                identifier: nil,
-                frame: CGRect(x: 10, y: 20, width: 80, height: 30),
-                isActionable: true),
-        ])
-        try await MCPToolTestHelpers.publishSnapshotMetadata(snapshot, in: context)
+        let (context, snapshotId) = try await self.makePublishedButton(
+            automation: automation, pid: 113, start: 13)
 
         let response = try await ClickTool(context: context).execute(arguments: ToolArguments(raw: [
             "on": "B1",
@@ -411,39 +330,8 @@ extension MCPToolExecutionTests {
     @Test
     func `Click tool reports explicit background pid for element target`() async throws {
         let automation = await MainActor.run { MockAutomationService(accessibilityGranted: true) }
-        let snapshots = await InMemorySnapshotManager()
-        let context = await MCPToolTestHelpers.makeContext(
-            automation: automation,
-            snapshots: snapshots,
-            snapshotOwner: self.uiSnapshots.owner)
-        let snapshot = try await MCPToolTestHelpers.createSnapshot(in: context)
-        let snapshotId = await snapshot.id
-        await snapshot.setScreenshot(
-            path: "/tmp/screenshot.png",
-            metadata: CaptureMetadata(
-                size: CGSize(width: 200, height: 100),
-                mode: .window,
-                applicationInfo: ServiceApplicationInfo(
-                    processIdentifier: 222,
-                    processStartIdentity: 22,
-                    bundleIdentifier: "com.example.snapshot",
-                    name: "SnapshotApp")))
-        await snapshot.setUIElements([
-            UIElement(
-                id: "B1",
-                elementId: "B1",
-                role: "button",
-                title: "OK",
-                label: "OK",
-                value: nil,
-                description: nil,
-                help: nil,
-                roleDescription: "button",
-                identifier: nil,
-                frame: CGRect(x: 10, y: 20, width: 80, height: 30),
-                isActionable: true),
-        ])
-        try await MCPToolTestHelpers.publishSnapshotMetadata(snapshot, in: context)
+        let (context, snapshotId) = try await self.makePublishedButton(
+            automation: automation, pid: 222, start: 22)
 
         let tool = ClickTool(context: context)
         let response = try await tool.execute(arguments: ToolArguments(raw: [
@@ -557,39 +445,9 @@ extension MCPToolExecutionTests {
     @Test
     func `Click tool does not invent a routed double click outcome for a legacy service`() async throws {
         let automation = await MainActor.run { MockAutomationService(accessibilityGranted: true) }
-        let snapshots = await InMemorySnapshotManager()
-        let context = await MCPToolTestHelpers.makeContext(
-            automation: automation,
-            snapshots: snapshots,
-            snapshotOwner: self.uiSnapshots.owner)
-        let snapshot = try await MCPToolTestHelpers.createSnapshot(in: context)
-        let snapshotId = await snapshot.id
-        await snapshot.setScreenshot(
-            path: "/tmp/routed-double-click.png",
-            metadata: CaptureMetadata(
-                size: CGSize(width: 200, height: 100),
-                mode: .window,
-                applicationInfo: ServiceApplicationInfo(
-                    processIdentifier: 111,
-                    processStartIdentity: 11,
-                    bundleIdentifier: "com.example.snapshot",
-                    name: "SnapshotApp")))
-        await snapshot.setUIElements([
-            UIElement(
-                id: "B1",
-                elementId: "B1",
-                role: "button",
-                title: "Open",
-                label: "Open",
-                value: nil,
-                description: nil,
-                help: nil,
-                roleDescription: "button",
-                identifier: nil,
-                frame: CGRect(x: 10, y: 20, width: 80, height: 30),
-                isActionable: true),
-        ])
-        try await MCPToolTestHelpers.publishSnapshotMetadata(snapshot, in: context)
+        let (context, snapshotId) = try await self.makePublishedButton(
+            automation: automation, pid: 111, start: 11,
+            path: "/tmp/routed-double-click.png", title: "Open")
 
         let response = try await ClickTool(context: context).execute(arguments: ToolArguments(raw: [
             "on": "B1",

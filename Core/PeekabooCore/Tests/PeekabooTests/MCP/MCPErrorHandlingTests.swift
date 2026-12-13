@@ -36,8 +36,6 @@ struct MCPErrorHandlingTests {
         _ = TestError()
         let error = PeekabooCore.MCPError.executionFailed("Operation failed")
 
-        // Note: The current MCPError doesn't support underlying errors
-        // We'd need to extend it to support this
         #expect(error.errorDescription == "Execution failed: Operation failed")
     }
 
@@ -67,12 +65,10 @@ struct MCPErrorHandlingTests {
 
         let tool = StrictTool()
 
-        // Test with missing required field
         let args1 = ToolArguments(raw: ["numberField": 42])
         let response1 = try await tool.execute(arguments: args1)
         #expect(response1.isError == true)
 
-        // Test with wrong type
         let args2 = ToolArguments(raw: ["requiredField": "test", "numberField": "not-a-number"])
         let response2 = try await tool.execute(arguments: args2)
         #expect(response2.isError == true)
@@ -87,7 +83,6 @@ struct MCPErrorHandlingTests {
         }
         let server = try await PeekabooMCPServer(toolContext: context)
 
-        // HTTP transport not implemented
         do {
             try await server.serve(transport: .http)
             Issue.record("Expected error for unimplemented HTTP transport")
@@ -97,7 +92,6 @@ struct MCPErrorHandlingTests {
             Issue.record("Expected PeekabooCore.MCPError, got \(error)")
         }
 
-        // SSE transport not implemented
         do {
             try await server.serve(transport: .sse)
             Issue.record("Expected error for unimplemented SSE transport")
@@ -139,8 +133,7 @@ struct MCPErrorHandlingTests {
                 case .networkError:
                     return .error("Network error: connection refused")
                 case .timeout:
-                    // Simulate timeout
-                    try await Task.sleep(nanoseconds: 100_000_000)
+                    try await Task.sleep(for: .milliseconds(100))
                     return .error("Operation timed out")
                 }
             }
@@ -148,7 +141,6 @@ struct MCPErrorHandlingTests {
 
         let tool = FailingTool()
 
-        // Test various failure scenarios
         let failureTypes = ["fileNotFound", "permissionDenied", "networkError", "timeout"]
 
         for failureType in failureTypes {
@@ -174,7 +166,7 @@ struct MCPErrorHandlingTests {
             let delay: Double
 
             func execute(arguments: ToolArguments) async throws -> ToolResponse {
-                try await Task.sleep(nanoseconds: UInt64(self.delay * 1_000_000_000))
+                try await Task.sleep(for: .seconds(self.delay))
 
                 if self.shouldFail {
                     throw PeekabooError.operationError(message: "Intentional failure for \(self.name)")
@@ -191,7 +183,6 @@ struct MCPErrorHandlingTests {
             ConcurrentTestTool(name: "tool4", shouldFail: true, delay: 0.02),
         ]
 
-        // Execute all tools concurrently
         let results = await withTaskGroup(of: (String, Result<ToolResponse, any Error>).self) { group in
             for tool in tools {
                 group.addTask {
@@ -211,7 +202,6 @@ struct MCPErrorHandlingTests {
             return results
         }
 
-        // Verify results
         #expect(results.count == 4)
 
         for (name, result) in results {
@@ -251,14 +241,12 @@ struct MCPErrorHandlingTests {
 
         let tool = RetryableTool()
 
-        // First two attempts should fail
         let response1 = try await tool.execute(arguments: ToolArguments(raw: [:]))
         #expect(response1.isError == true)
 
         let response2 = try await tool.execute(arguments: ToolArguments(raw: [:]))
         #expect(response2.isError == true)
 
-        // Third attempt should succeed
         let response3 = try await tool.execute(arguments: ToolArguments(raw: [:]))
         #expect(response3.isError == false)
 
@@ -280,10 +268,8 @@ struct MCPProtocolErrorTests {
             func execute(arguments: ToolArguments) async throws -> ToolResponse {
                 let size = arguments.getInt("size") ?? 1000
 
-                // Generate large string
                 let largeString = String(repeating: "x", count: size)
 
-                // Check if response would be too large
                 if size > 1_000_000 { // 1MB limit example
                     return .error("Response too large: \(size) bytes exceeds limit")
                 }
@@ -294,12 +280,10 @@ struct MCPProtocolErrorTests {
 
         let tool = LargeTool()
 
-        // Test within limits
         let smallResponse = try await tool.execute(
             arguments: ToolArguments(raw: ["size": 1000]))
         #expect(smallResponse.isError == false)
 
-        // Test exceeding limits
         let largeResponse = try await tool.execute(
             arguments: ToolArguments(raw: ["size": 2_000_000]))
         #expect(largeResponse.isError == true)
@@ -309,23 +293,8 @@ struct MCPProtocolErrorTests {
 @Suite(.tags(.integration))
 struct MCPErrorRecoveryIntegrationTests {
     @Test
-    func `Server recovers from tool crashes`() {
-        // This would test that the server continues running
-        // even if individual tools crash or throw unexpected errors
-
-        // In a real integration test:
-        // 1. Start MCP server
-        // 2. Call a tool that crashes
-        // 3. Verify server is still responsive
-        // 4. Call another tool successfully
-    }
+    func `Server recovers from tool crashes`() {}
 
     @Test
-    func `Client reconnection after disconnect`() {
-        // This would test:
-        // 1. Client connects to server
-        // 2. Connection drops (network error, server restart, etc)
-        // 3. Client reconnects
-        // 4. State is properly restored or reset
-    }
+    func `Client reconnection after disconnect`() {}
 }

@@ -675,7 +675,7 @@ RuntimeBackedCommand {
 extension SeeCommand: ParsableCommand {
     nonisolated(unsafe) static var commandDescription: CommandDescription {
         MainActorCommandDescription.describe {
-            let definition = VisionToolDefinitions.see.commandConfiguration
+            let definition = VisionToolDefinitions.see
             return CommandDescription(
                 commandName: definition.commandName,
                 abstract: definition.abstract,

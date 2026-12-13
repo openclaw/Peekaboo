@@ -45,42 +45,15 @@ struct MenuDispatchBindingTests {
         }
     }
 
-    @Test
-    func `menu extra cancellation immediately before show menu is typed and dispatches nothing`() {
+    @Test(arguments: [(supportsShowMenu: true, supportsPress: false), (false, true)])
+    func `menu extra cancellation before submission dispatches nothing`(supportsShowMenu: Bool, supportsPress: Bool) {
         var submissionCount = 0
 
         do {
             _ = try MenuService.dispatchMenuExtraAccessibilityAction(
                 title: "Clock",
-                supportsShowMenu: true,
-                supportsPress: false,
-                checkCancellation: { throw CancellationError() },
-                showMenu: {
-                    submissionCount += 1
-                },
-                press: { submissionCount += 1 })
-            Issue.record("Expected typed menu-extra cancellation")
-        } catch let failure as DesktopActionFailure {
-            #expect(failure.outcome.state == .refused)
-            #expect(failure.outcome.refusalReason == .requestCancelled)
-            #expect(failure.outcome.dispatchState == .none)
-            #expect(failure.outcome.retrySafety == .safe)
-        } catch {
-            Issue.record("Unexpected error: \(error)")
-        }
-
-        #expect(submissionCount == 0)
-    }
-
-    @Test
-    func `menu extra cancellation immediately before press is typed and dispatches nothing`() {
-        var submissionCount = 0
-
-        do {
-            _ = try MenuService.dispatchMenuExtraAccessibilityAction(
-                title: "Clock",
-                supportsShowMenu: false,
-                supportsPress: true,
+                supportsShowMenu: supportsShowMenu,
+                supportsPress: supportsPress,
                 checkCancellation: { throw CancellationError() },
                 showMenu: {
                     submissionCount += 1

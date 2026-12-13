@@ -407,20 +407,7 @@ struct ClickServiceTargetResolutionTests {
         let pid = getpid()
         let tracker = ClickWindowTracker(bounds: Self.testWindowBounds)
         try await WindowMovementTrackingProviderScope.withProvider(tracker) {
-            let element = DetectedElement(
-                id: "B1",
-                type: .button,
-                label: "Background Button",
-                bounds: .init(x: 20, y: 30, width: 100, height: 40))
-            let detectionResult = ElementDetectionResult(
-                snapshotId: Self.snapshotID,
-                screenshotPath: "/tmp/shot.png",
-                elements: DetectedElements(buttons: [element]),
-                metadata: DetectionMetadata(
-                    detectionTime: 0.01,
-                    elementCount: 1,
-                    method: "test",
-                    windowContext: Self.exactWindowContext(processIdentifier: pid)))
+            let detectionResult = Self.backgroundButtonDetection(processIdentifier: pid)
             let action = ClickSuccessfulActionInputDriver()
             let unitCount = try #require(DesktopActionOutcome.DispatchUnitCount(4))
             let expectedOutcome = DesktopActionOutcome.dispatchedUnverified(
@@ -537,20 +524,7 @@ struct ClickServiceTargetResolutionTests {
         let pid = getpid()
         let tracker = ClickWindowTracker(bounds: Self.testWindowBounds)
         try await WindowMovementTrackingProviderScope.withProvider(tracker) {
-            let element = DetectedElement(
-                id: "B1",
-                type: .button,
-                label: "Background Button",
-                bounds: .init(x: 20, y: 30, width: 100, height: 40))
-            let detectionResult = ElementDetectionResult(
-                snapshotId: Self.snapshotID,
-                screenshotPath: "/tmp/shot.png",
-                elements: DetectedElements(buttons: [element]),
-                metadata: DetectionMetadata(
-                    detectionTime: 0.01,
-                    elementCount: 1,
-                    method: "test",
-                    windowContext: Self.exactWindowContext(processIdentifier: pid)))
+            let detectionResult = Self.backgroundButtonDetection(processIdentifier: pid)
             let action = ClickSuccessfulActionInputDriver()
             let synthetic = ClickRecordingSyntheticInputDriver()
             let resolver = ClickFixedAutomationElementResolver()
@@ -583,20 +557,7 @@ struct ClickServiceTargetResolutionTests {
         let pid = getpid()
         let tracker = ClickWindowTracker(bounds: Self.testWindowBounds)
         try await WindowMovementTrackingProviderScope.withProvider(tracker) {
-            let element = DetectedElement(
-                id: "B1",
-                type: .button,
-                label: "Background Button",
-                bounds: .init(x: 20, y: 30, width: 100, height: 40))
-            let detectionResult = ElementDetectionResult(
-                snapshotId: Self.snapshotID,
-                screenshotPath: "/tmp/shot.png",
-                elements: DetectedElements(buttons: [element]),
-                metadata: DetectionMetadata(
-                    detectionTime: 0.01,
-                    elementCount: 1,
-                    method: "test",
-                    windowContext: Self.exactWindowContext(processIdentifier: pid)))
+            let detectionResult = Self.backgroundButtonDetection(processIdentifier: pid)
             let action = ClickSuccessfulActionInputDriver()
             let synthetic = ClickRecordingSyntheticInputDriver()
             let resolver = ClickFixedAutomationElementResolver()
@@ -628,20 +589,7 @@ struct ClickServiceTargetResolutionTests {
         let pid = getpid()
         let tracker = ClickWindowTracker(bounds: Self.testWindowBounds)
         try await WindowMovementTrackingProviderScope.withProvider(tracker) {
-            let element = DetectedElement(
-                id: "B1",
-                type: .button,
-                label: "Background Button",
-                bounds: .init(x: 20, y: 30, width: 100, height: 40))
-            let detectionResult = ElementDetectionResult(
-                snapshotId: Self.snapshotID,
-                screenshotPath: "/tmp/shot.png",
-                elements: DetectedElements(buttons: [element]),
-                metadata: DetectionMetadata(
-                    detectionTime: 0.01,
-                    elementCount: 1,
-                    method: "test",
-                    windowContext: Self.exactWindowContext(processIdentifier: pid)))
+            let detectionResult = Self.backgroundButtonDetection(processIdentifier: pid)
             let synthetic = ClickRecordingSyntheticInputDriver(
                 targetedClickError: PeekabooError.permissionDeniedEventSynthesizing)
             let resolver = ClickFixedAutomationElementResolver()
@@ -848,7 +796,7 @@ extension ClickServiceTargetResolutionTests {
                 type: .button,
                 label: "Background Button",
                 bounds: .init(x: 20, y: 30, width: 100, height: 40))
-            let detectionResult = ElementDetectionResult(
+            let detectionResult = try ElementDetectionResult(
                 snapshotId: Self.snapshotID,
                 screenshotPath: "/tmp/shot.png",
                 elements: DetectedElements(buttons: [element]),
@@ -858,7 +806,7 @@ extension ClickServiceTargetResolutionTests {
                     method: "test",
                     windowContext: WindowContext(
                         applicationProcessId: pid,
-                        windowID: 42)))
+                        windowID: Int(AutomationTestFixtures.absentWindowID()))))
             let action = ClickSuccessfulActionInputDriver()
             let synthetic = ClickRecordingSyntheticInputDriver()
             let service = try await ClickService(
@@ -938,20 +886,7 @@ extension ClickServiceTargetResolutionTests {
         let pid = getpid()
         let tracker = ClickWindowTracker(bounds: Self.testWindowBounds)
         try await WindowMovementTrackingProviderScope.withProvider(tracker) {
-            let element = DetectedElement(
-                id: "B1",
-                type: .button,
-                label: "Background Button",
-                bounds: .init(x: 20, y: 30, width: 100, height: 40))
-            let detectionResult = ElementDetectionResult(
-                snapshotId: Self.snapshotID,
-                screenshotPath: "/tmp/shot.png",
-                elements: DetectedElements(buttons: [element]),
-                metadata: DetectionMetadata(
-                    detectionTime: 0.01,
-                    elementCount: 1,
-                    method: "test",
-                    windowContext: Self.exactWindowContext(processIdentifier: pid)))
+            let detectionResult = Self.backgroundButtonDetection(processIdentifier: pid)
             let synthetic = ClickRecordingSyntheticInputDriver()
             let service = try await ClickService(
                 snapshotManager: InMemorySnapshotManager.containing(detectionResult),
@@ -1049,20 +984,7 @@ extension ClickServiceTargetResolutionTests {
         let pid = getpid()
         let tracker = ClickWindowTracker(bounds: Self.testWindowBounds)
         try await WindowMovementTrackingProviderScope.withProvider(tracker) {
-            let element = DetectedElement(
-                id: "B1",
-                type: .button,
-                label: "Background Button",
-                bounds: .init(x: 20, y: 30, width: 100, height: 40))
-            let detectionResult = ElementDetectionResult(
-                snapshotId: Self.snapshotID,
-                screenshotPath: "/tmp/shot.png",
-                elements: DetectedElements(buttons: [element]),
-                metadata: DetectionMetadata(
-                    detectionTime: 0.01,
-                    elementCount: 1,
-                    method: "test",
-                    windowContext: Self.exactWindowContext(processIdentifier: pid)))
+            let detectionResult = Self.backgroundButtonDetection(processIdentifier: pid)
             let service = try await ClickService(
                 snapshotManager: InMemorySnapshotManager.containing(detectionResult),
                 inputPolicy: UIInputPolicy(defaultStrategy: .actionOnly),
@@ -1078,7 +1000,6 @@ extension ClickServiceTargetResolutionTests {
                     targetProcessIdentifier: pid)
                 Issue.record("Expected Accessibility permission error")
             } catch PeekabooError.permissionDeniedAccessibility {
-                // Expected.
             } catch {
                 Issue.record("Unexpected error: \(error)")
             }
@@ -1316,6 +1237,23 @@ extension ClickServiceTargetResolutionTests {
             metadata: DetectionMetadata(detectionTime: 0.01, elementCount: 2, method: "test"))
 
         #expect(ClickService.resolveTargetElement(query: "basic-text-field", in: detectionResult)?.id == "T_LOW")
+    }
+
+    private static func backgroundButtonDetection(processIdentifier: pid_t) -> ElementDetectionResult {
+        let element = DetectedElement(
+            id: "B1",
+            type: .button,
+            label: "Background Button",
+            bounds: .init(x: 20, y: 30, width: 100, height: 40))
+        return ElementDetectionResult(
+            snapshotId: Self.snapshotID,
+            screenshotPath: "/tmp/shot.png",
+            elements: DetectedElements(buttons: [element]),
+            metadata: DetectionMetadata(
+                detectionTime: 0.01,
+                elementCount: 1,
+                method: "test",
+                windowContext: Self.exactWindowContext(processIdentifier: processIdentifier)))
     }
 
     private static func exactWindowContext(

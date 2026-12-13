@@ -60,15 +60,12 @@ struct MCPToolProtocolTests {
             "zeroAsBool": 0,
         ])
 
-        // String to number conversions
         #expect(args.getInt("stringAsInt") == 123)
         #expect(args.getNumber("stringAsInt") == 123.0)
 
-        // Number to string conversions
         #expect(args.getString("intAsString") == "456")
         #expect(args.getString("doubleAsString") == "7.89")
 
-        // Bool conversions
         #expect(args.getBool("boolAsString") == true)
         #expect(args.getBool("stringAsBool") == true)
         #expect(args.getBool("intAsBool") == true)
@@ -194,7 +191,6 @@ struct MCPToolProtocolTests {
         #expect(response.content.count == 4)
         #expect(response.isError == false)
 
-        // Verify content types
         var textCount = 0
         var imageCount = 0
 
@@ -224,7 +220,7 @@ struct MockTool: MCPTool {
 
     func execute(arguments: ToolArguments) async throws -> ToolResponse {
         if self.executionDelay > 0 {
-            try await Task.sleep(nanoseconds: UInt64(self.executionDelay * 1_000_000_000))
+            try await Task.sleep(for: .seconds(self.executionDelay))
         }
 
         if self.shouldFail {

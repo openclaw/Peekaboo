@@ -1,13 +1,12 @@
 ---
-summary: 'Review Window Focus and Space Management guidance'
+summary: 'Window focus and macOS Space selection'
 read_when:
-  - 'planning work related to window focus and space management'
-  - 'debugging or extending features described here'
+  - 'Diagnosing window activation across Spaces'
 ---
 
 # Window Focus and Space Management
 
-Peekaboo provides intelligent window focusing that works seamlessly across macOS Spaces (virtual desktops), ensuring your automation commands always target the correct window.
+Peekaboo can focus a target window on another macOS Space (virtual desktop).
 
 ## Table of Contents
 
@@ -23,7 +22,7 @@ Peekaboo provides intelligent window focusing that works seamlessly across macOS
 
 ## Overview
 
-Starting with v3, Peekaboo includes comprehensive window focus management that:
+Since v3, Peekaboo manages window focus as follows:
 
 - **Tracks window identity** across interactions using stable window IDs
 - **Detects window location** across different Spaces
@@ -234,7 +233,7 @@ peekaboo window focus --app Finder --verify
 
 ## Space Management
 
-Peekaboo provides comprehensive Space (virtual desktop) management:
+Use these commands to manage Spaces:
 
 ### List Spaces
 

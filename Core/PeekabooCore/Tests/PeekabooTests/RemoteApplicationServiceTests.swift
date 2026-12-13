@@ -7,10 +7,10 @@ import PeekabooFoundation
 import Testing
 
 struct RemoteApplicationServiceTests {
-    @Test
-    func `remote application list preserves bounded partial metadata across Bridge`() async throws {
-        let socketPath = "/tmp/peekaboo-bridge-partial-apps-\(UUID().uuidString).sock"
-        let applications = await MainActor.run { PartialInventoryApplicationService() }
+    private static func makeHost(
+        socketPath: String,
+        applications: any ApplicationServiceProtocol) async -> PeekabooBridgeHost
+    {
         let server = await MainActor.run {
             PeekabooBridgeServer(
                 services: StubServices(applications: applications),
@@ -18,11 +18,18 @@ struct RemoteApplicationServiceTests {
                 allowlistedTeams: [],
                 allowlistedBundles: [])
         }
-        let host = PeekabooBridgeHost(
+        return PeekabooBridgeHost(
             socketPath: socketPath,
             server: server,
             allowedTeamIDs: [],
             requestTimeoutSec: 2)
+    }
+
+    @Test
+    func `remote application list preserves bounded partial metadata across Bridge`() async throws {
+        let socketPath = "/tmp/peekaboo-bridge-partial-apps-\(UUID().uuidString).sock"
+        let applications = await MainActor.run { PartialInventoryApplicationService() }
+        let host = await Self.makeHost(socketPath: socketPath, applications: applications)
         try await host.startChecked()
         defer { Task { await host.stop() } }
         let client = TrustedBridgeClientFixture.make(socketPath: socketPath, requestTimeoutSec: 2)
@@ -159,18 +166,7 @@ struct RemoteApplicationServiceTests {
                 unitCount: .one)
             return applications
         }
-        let server = await MainActor.run {
-            PeekabooBridgeServer(
-                services: StubServices(applications: applications),
-                hostKind: .gui,
-                allowlistedTeams: [],
-                allowlistedBundles: [])
-        }
-        let host = PeekabooBridgeHost(
-            socketPath: socketPath,
-            server: server,
-            allowedTeamIDs: [],
-            requestTimeoutSec: 2)
+        let host = await Self.makeHost(socketPath: socketPath, applications: applications)
         try await host.startChecked()
         defer { Task { await host.stop() } }
 
@@ -342,18 +338,7 @@ struct RemoteApplicationServiceTests {
     func `current bridge forwards pinned quit identity`() async throws {
         let socketPath = "/tmp/peekaboo-bridge-pinned-quit-\(UUID().uuidString).sock"
         let applications = await MainActor.run { StubApplicationService() }
-        let server = await MainActor.run {
-            PeekabooBridgeServer(
-                services: StubServices(applications: applications),
-                hostKind: .gui,
-                allowlistedTeams: [],
-                allowlistedBundles: [])
-        }
-        let host = PeekabooBridgeHost(
-            socketPath: socketPath,
-            server: server,
-            allowedTeamIDs: [],
-            requestTimeoutSec: 2)
+        let host = await Self.makeHost(socketPath: socketPath, applications: applications)
         try await host.startChecked()
         defer { Task { await host.stop() } }
 
@@ -384,18 +369,7 @@ struct RemoteApplicationServiceTests {
             delivery: .init(mechanism: .nativeFramework, mode: .background),
             unitCount: .one)
         await MainActor.run { applications.actionOutcome = expected }
-        let server = await MainActor.run {
-            PeekabooBridgeServer(
-                services: StubServices(applications: applications),
-                hostKind: .gui,
-                allowlistedTeams: [],
-                allowlistedBundles: [])
-        }
-        let host = PeekabooBridgeHost(
-            socketPath: socketPath,
-            server: server,
-            allowedTeamIDs: [],
-            requestTimeoutSec: 2)
+        let host = await Self.makeHost(socketPath: socketPath, applications: applications)
         try await host.startChecked()
         defer { Task { await host.stop() } }
 
@@ -427,18 +401,7 @@ struct RemoteApplicationServiceTests {
             message: "The native quit request was rejected.",
             hint: "Refresh the application inventory before retrying.")
         await MainActor.run { applications.quitResultError = refusal }
-        let server = await MainActor.run {
-            PeekabooBridgeServer(
-                services: StubServices(applications: applications),
-                hostKind: .gui,
-                allowlistedTeams: [],
-                allowlistedBundles: [])
-        }
-        let host = PeekabooBridgeHost(
-            socketPath: socketPath,
-            server: server,
-            allowedTeamIDs: [],
-            requestTimeoutSec: 2)
+        let host = await Self.makeHost(socketPath: socketPath, applications: applications)
         try await host.startChecked()
         defer { Task { await host.stop() } }
         let request = ApplicationQuitRequest(
@@ -484,18 +447,7 @@ struct RemoteApplicationServiceTests {
     func `current bridge legacy quit resolves and forwards pinned identity`() async throws {
         let socketPath = "/tmp/peekaboo-bridge-legacy-quit-\(UUID().uuidString).sock"
         let applications = await MainActor.run { StubApplicationService() }
-        let server = await MainActor.run {
-            PeekabooBridgeServer(
-                services: StubServices(applications: applications),
-                hostKind: .gui,
-                allowlistedTeams: [],
-                allowlistedBundles: [])
-        }
-        let host = PeekabooBridgeHost(
-            socketPath: socketPath,
-            server: server,
-            allowedTeamIDs: [],
-            requestTimeoutSec: 2)
+        let host = await Self.makeHost(socketPath: socketPath, applications: applications)
         try await host.startChecked()
         defer { Task { await host.stop() } }
         let client = TrustedBridgeClientFixture.make(socketPath: socketPath, requestTimeoutSec: 2)
@@ -521,18 +473,7 @@ struct RemoteApplicationServiceTests {
     func `remote legacy quit rejects PID reuse without terminating replacement`() async throws {
         let socketPath = "/tmp/peekaboo-bridge-reused-quit-\(UUID().uuidString).sock"
         let applications = await MainActor.run { ReusedPIDQuitApplicationService() }
-        let server = await MainActor.run {
-            PeekabooBridgeServer(
-                services: StubServices(applications: applications),
-                hostKind: .gui,
-                allowlistedTeams: [],
-                allowlistedBundles: [])
-        }
-        let host = PeekabooBridgeHost(
-            socketPath: socketPath,
-            server: server,
-            allowedTeamIDs: [],
-            requestTimeoutSec: 2)
+        let host = await Self.makeHost(socketPath: socketPath, applications: applications)
         try await host.startChecked()
         defer { Task { await host.stop() } }
         let client = TrustedBridgeClientFixture.make(socketPath: socketPath, requestTimeoutSec: 2)

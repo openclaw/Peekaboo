@@ -23,7 +23,7 @@ struct ExactDialogInputBridgeIntegrationTests {
             windowBounds: bounds,
             exactInputOutcome: .confirmedNoChange())
         let server = PeekabooBridgeServer(
-            services: ExactDialogInputBridgeServices(dialogs: dialogs),
+            services: DialogOverrideServices(base: PeekabooServices(), dialogs: dialogs),
             hostKind: .gui,
             allowlistedTeams: [],
             allowlistedBundles: [],
@@ -62,7 +62,7 @@ struct ExactDialogInputBridgeIntegrationTests {
             windowID: 700)
         let dialogs = ExactDialogInputBridgeStub(receipt: receipt)
         let server = PeekabooBridgeServer(
-            services: ExactDialogInputBridgeServices(dialogs: dialogs),
+            services: DialogOverrideServices(base: PeekabooServices(), dialogs: dialogs),
             hostKind: .gui,
             allowlistedTeams: [],
             allowlistedBundles: [],
@@ -108,7 +108,7 @@ struct ExactDialogInputBridgeIntegrationTests {
                 windowIdentity: identity,
                 windowBounds: bounds)
         }
-        let services = await MainActor.run { ExactDialogInputBridgeServices(dialogs: dialogs) }
+        let services = await MainActor.run { DialogOverrideServices(base: PeekabooServices(), dialogs: dialogs) }
         let socketPath = "/tmp/peekaboo-bridge-dialog-permissions-\(UUID().uuidString).sock"
         let server = await MainActor.run {
             PeekabooBridgeServer(
@@ -182,7 +182,7 @@ struct ExactDialogInputBridgeIntegrationTests {
             processStartIdentity: 99,
             windowID: 700)
         let dialogs = await MainActor.run { ExactDialogInputBridgeStub(receipt: receipt) }
-        let services = await MainActor.run { ExactDialogInputBridgeServices(dialogs: dialogs) }
+        let services = await MainActor.run { DialogOverrideServices(base: PeekabooServices(), dialogs: dialogs) }
         let server = await MainActor.run {
             PeekabooBridgeServer(
                 services: services,
@@ -229,7 +229,7 @@ struct ExactDialogInputBridgeIntegrationTests {
                 receipt: receipt,
                 supportsBackgroundExactDialogInput: false)
         }
-        let services = await MainActor.run { ExactDialogInputBridgeServices(dialogs: dialogs) }
+        let services = await MainActor.run { DialogOverrideServices(base: PeekabooServices(), dialogs: dialogs) }
         let postEvent = DialogPermissionBox(true)
         let server = await MainActor.run {
             PeekabooBridgeServer(
@@ -318,7 +318,7 @@ struct ExactDialogInputBridgeIntegrationTests {
                 foregroundCompatibleInputOutcome: Self.projectedExactInputOutcome,
                 supportsBackgroundExactDialogInput: false)
         }
-        let services = await MainActor.run { ExactDialogInputBridgeServices(dialogs: dialogs) }
+        let services = await MainActor.run { DialogOverrideServices(base: PeekabooServices(), dialogs: dialogs) }
         let socketPath = "/tmp/peekaboo-bridge-dialog-provider-capability-\(UUID().uuidString).sock"
         let server = await MainActor.run {
             PeekabooBridgeServer(
@@ -396,7 +396,7 @@ struct ExactDialogInputBridgeIntegrationTests {
                 windowIdentity: identity,
                 windowBounds: bounds)
         }
-        let services = await MainActor.run { ExactDialogInputBridgeServices(dialogs: dialogs) }
+        let services = await MainActor.run { DialogOverrideServices(base: PeekabooServices(), dialogs: dialogs) }
         let socketPath = "/tmp/peekaboo-bridge-dialog-refusals-\(UUID().uuidString).sock"
         let server = await MainActor.run {
             PeekabooBridgeServer(
@@ -512,7 +512,7 @@ struct ExactDialogInputBridgeIntegrationTests {
             processStartIdentity: 99,
             windowID: 700)
         let dialogService = await MainActor.run { ExactDialogInputBridgeStub(receipt: receipt) }
-        let services = await MainActor.run { ExactDialogInputBridgeServices(dialogs: dialogService) }
+        let services = await MainActor.run { DialogOverrideServices(base: PeekabooServices(), dialogs: dialogService) }
         let socketPath = "/tmp/peekaboo-bridge-dialog-focus-only-\(UUID().uuidString).sock"
         let server = await MainActor.run {
             PeekabooBridgeServer(
@@ -571,7 +571,7 @@ struct ExactDialogInputBridgeIntegrationTests {
                 resolvedTarget: resolvedTarget,
                 foregroundCompatibleInputOutcome: Self.projectedExactInputOutcome)
         }
-        let services = await MainActor.run { ExactDialogInputBridgeServices(dialogs: dialogService) }
+        let services = await MainActor.run { DialogOverrideServices(base: PeekabooServices(), dialogs: dialogService) }
         let socketPath = "/tmp/peekaboo-bridge-dialog-input-current-host-\(UUID().uuidString).sock"
         let server = await MainActor.run {
             PeekabooBridgeServer(
@@ -819,11 +819,12 @@ private enum LegacyProtocol127Response: Codable {
 }
 
 @MainActor
-private final class ExactDialogInputBridgeServices: PeekabooBridgeServiceProviding {
-    private let base = PeekabooServices()
+final class DialogOverrideServices: PeekabooBridgeServiceProviding {
+    private let base: any PeekabooBridgeServiceProviding
     let dialogs: any DialogServiceProtocol
 
-    init(dialogs: any DialogServiceProtocol) {
+    init(base: any PeekabooBridgeServiceProviding, dialogs: any DialogServiceProtocol) {
+        self.base = base
         self.dialogs = dialogs
     }
 

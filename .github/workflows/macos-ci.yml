@@ -65,7 +65,8 @@ jobs:
       - name: Verify log helper contracts
         run: pnpm run test:log-scripts
 
-      - name: Select Xcode 27
+      - &select-xcode
+        name: Select Xcode 27
         run: |
           set -euo pipefail
           export DEVELOPER_DIR=/Applications/Xcode_27.app/Contents/Developer
@@ -101,11 +102,11 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-spm-core-
 
-      - name: Clean SwiftPM trait state (PeekabooCore)
+      - &clean-swiftpm-cache
+        name: Clear cached SwiftPM manifests and traits
         run: |
           set -euo pipefail
-          # SwiftPM caches evaluated manifests in an sqlite DB. We've seen this get stale across
-          # `swift-configuration` trait renames (e.g. `JSONSupport` -> `JSON`) and break resolution.
+          # Cached manifests and traits can outlive upstream trait renames.
           for root in "$HOME/Library/Caches/org.swift.swiftpm" "$HOME/.cache/org.swift.swiftpm"; do
             if [ -d "$root" ]; then
               find "$root" -type f -name "manifest.db*" -print -delete || true
@@ -113,12 +114,14 @@ jobs:
               find "$root" -type f -name "package-collection.db*" -print -delete || true
             fi
           done
-          # SwiftPM traits can be persisted into `.swiftpm/configuration/traits.json` (and can get stuck in caches).
-          # When upstream packages rename/remove traits, stale state can break builds.
           find ~/.swiftpm -type f -name traits.json -print -delete || true
           if [ -d ~/.cache/org.swift.swiftpm ]; then
             find ~/.cache/org.swift.swiftpm -type d -name .swiftpm -prune -print -exec rm -rf {} + || true
           fi
+
+      - name: Clean SwiftPM trait state (PeekabooCore)
+        run: |
+          set -euo pipefail
           if [ -d Core/PeekabooCore/.swiftpm ]; then
             find Core/PeekabooCore/.swiftpm -type f -name traits.json -print -delete || true
           fi
@@ -485,13 +488,7 @@ jobs:
       - name: Configure checkout-local Swift workspace
         run: python3 scripts/setup-swift-workspace.py setup
 
-      - name: Select Xcode 27
-        run: |
-          set -euo pipefail
-          export DEVELOPER_DIR=/Applications/Xcode_27.app/Contents/Developer
-          test -d "$DEVELOPER_DIR"
-          echo "DEVELOPER_DIR=$DEVELOPER_DIR" >> "$GITHUB_ENV"
-          /usr/bin/xcodebuild -version
+      - *select-xcode
 
       - name: Compute SwiftPM cache key (CLI)
         id: cache-key-cli
@@ -515,24 +512,11 @@ jobs:
           restore-keys: |
             ${{ steps.cache-key-cli.outputs.restore-prefix }}
 
+      - *clean-swiftpm-cache
+
       - name: Clean SwiftPM trait state (CLI)
         run: |
           set -euo pipefail
-          # SwiftPM caches evaluated manifests in an sqlite DB. We've seen this get stale across
-          # `swift-configuration` trait renames (e.g. `JSONSupport` -> `JSON`) and break resolution.
-          for root in "$HOME/Library/Caches/org.swift.swiftpm" "$HOME/.cache/org.swift.swiftpm"; do
-            if [ -d "$root" ]; then
-              find "$root" -type f -name "manifest.db*" -print -delete || true
-              find "$root" -type f -name "manifests.db*" -print -delete || true
-              find "$root" -type f -name "package-collection.db*" -print -delete || true
-            fi
-          done
-          # SwiftPM traits can be persisted into `.swiftpm/configuration/traits.json` (and can get stuck in caches).
-          # When upstream packages rename/remove traits, stale state can break builds.
-          find ~/.swiftpm -type f -name traits.json -print -delete || true
-          if [ -d ~/.cache/org.swift.swiftpm ]; then
-            find ~/.cache/org.swift.swiftpm -type d -name .swiftpm -prune -print -exec rm -rf {} + || true
-          fi
           if [ -d Apps/CLI/.swiftpm ]; then
             find Apps/CLI/.swiftpm -type f -name traits.json -print -delete || true
           fi
@@ -699,13 +683,7 @@ jobs:
           fetch-depth: 1
           persist-credentials: false
 
-      - name: Select Xcode 27
-        run: |
-          set -euo pipefail
-          export DEVELOPER_DIR=/Applications/Xcode_27.app/Contents/Developer
-          test -d "$DEVELOPER_DIR"
-          echo "DEVELOPER_DIR=$DEVELOPER_DIR" >> "$GITHUB_ENV"
-          /usr/bin/xcodebuild -version
+      - *select-xcode
 
       - name: Remove phantom submodule metadata
         run: |
@@ -737,24 +715,11 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-spm-tachikoma-
 
+      - *clean-swiftpm-cache
+
       - name: Clean SwiftPM trait state (Tachikoma)
         run: |
           set -euo pipefail
-          # SwiftPM caches evaluated manifests in an sqlite DB. We've seen this get stale across
-          # `swift-configuration` trait renames (e.g. `JSONSupport` -> `JSON`) and break resolution.
-          for root in "$HOME/Library/Caches/org.swift.swiftpm" "$HOME/.cache/org.swift.swiftpm"; do
-            if [ -d "$root" ]; then
-              find "$root" -type f -name "manifest.db*" -print -delete || true
-              find "$root" -type f -name "manifests.db*" -print -delete || true
-              find "$root" -type f -name "package-collection.db*" -print -delete || true
-            fi
-          done
-          # SwiftPM traits can be persisted into `.swiftpm/configuration/traits.json` (and can get stuck in caches).
-          # When upstream packages rename/remove traits, stale state can break builds.
-          find ~/.swiftpm -type f -name traits.json -print -delete || true
-          if [ -d ~/.cache/org.swift.swiftpm ]; then
-            find ~/.cache/org.swift.swiftpm -type d -name .swiftpm -prune -print -exec rm -rf {} + || true
-          fi
           if [ -d Tachikoma/.swiftpm ]; then
             find Tachikoma/.swiftpm -type f -name traits.json -print -delete || true
           fi
@@ -800,13 +765,7 @@ jobs:
       - name: Configure checkout-local Swift workspace
         run: python3 scripts/setup-swift-workspace.py setup
 
-      - name: Select Xcode 27
-        run: |
-          set -euo pipefail
-          export DEVELOPER_DIR=/Applications/Xcode_27.app/Contents/Developer
-          test -d "$DEVELOPER_DIR"
-          echo "DEVELOPER_DIR=$DEVELOPER_DIR" >> "$GITHUB_ENV"
-          /usr/bin/xcodebuild -version
+      - *select-xcode
 
       - name: Run Mac package tests (secretless hosted runner only)
         working-directory: Apps/Mac
