@@ -21,6 +21,7 @@
 - Select GPT-6.3 Astra and GPT-6.2 Astra in the CLI and Mac app with Tachikoma 0.7.0, without changing the default agent model.
 - Report `APP_NOT_FOUND` in CLI and MCP errors when no running application matches an exact mutation target.
 - Fix `dialog list`, `dialog click`, and `dialog dismiss` on macOS 27 so TextEdit’s Open and Save panels respond promptly by app or exact window ID.
+- Keep `peekaboo verify` and MCP `verify_state` from returning `unknown` when macOS withholds the process start time of an unrelated app or daemon.
 
 ## 4.9.11 - 2026-12-05
 
