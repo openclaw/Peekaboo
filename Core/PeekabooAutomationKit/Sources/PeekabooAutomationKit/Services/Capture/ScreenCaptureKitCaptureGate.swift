@@ -101,7 +101,7 @@ enum ScreenCaptureKitCaptureGate {
                     reason: "Timed out waiting for the exclusive ScreenCaptureKit " +
                         "operation lock before \(operationName).")
             }
-            try await Task.sleep(nanoseconds: 10_000_000)
+            try await Task.sleep(for: .milliseconds(10))
         }
         defer { flock(fd, LOCK_UN) }
 
@@ -136,7 +136,7 @@ enum ScreenCaptureKitCaptureGate {
         if let postCaptureSettleOverride {
             await postCaptureSettleOverride()
         } else {
-            try? await Task.sleep(nanoseconds: 100_000_000)
+            try? await Task.sleep(for: .milliseconds(100))
         }
     }
 

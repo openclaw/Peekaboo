@@ -2,12 +2,9 @@ import AppKit
 import Foundation
 import PeekabooFoundation
 
-/// Handles intelligent label placement for UI element annotations
 @MainActor
 final class SmartLabelPlacer {
     static let defaultScoreRegionPadding: CGFloat = 6
-
-    // MARK: - Properties
 
     let image: NSImage
     let imageSize: NSSize
@@ -17,11 +14,8 @@ final class SmartLabelPlacer {
     let cornerInset: CGFloat = 2
     let scoreRegionPadding: CGFloat
 
-    // Label placement debugging
     let debugMode: Bool
     let logger: ObservationAnnotationLog
-
-    // MARK: - Initialization
 
     init(
         image: NSImage,
@@ -39,16 +33,7 @@ final class SmartLabelPlacer {
         self.scoreRegionPadding = Self.defaultScoreRegionPadding
     }
 
-    // MARK: - Public Methods
-
-    /// Finds the best position for a label given an element's bounds
-    /// - Parameters:
-    ///   - element: The detected UI element
-    ///   - elementRect: The element's rectangle in drawing coordinates (Y-flipped)
-    ///   - labelSize: The size of the label to place
-    ///   - existingLabels: Already placed labels to avoid overlapping
-    ///   - allElements: All elements to avoid overlapping with
-    /// - Returns: Tuple of (labelRect, connectionPoint) or nil if no good position found
+    /// elementRect is in Y-flipped drawing coordinates.
     func findBestLabelPosition(
         for element: DetectedElement,
         elementRect: NSRect,
@@ -56,27 +41,23 @@ final class SmartLabelPlacer {
         existingLabels: [(rect: NSRect, element: DetectedElement)],
         allElements: [(element: DetectedElement, rect: NSRect)]) -> (labelRect: NSRect, connectionPoint: NSPoint?)?
     {
-        // Finds the best position for a label given an element's bounds
         if self.debugMode {
             self.logger.verbose(
                 "Finding position for \(element.id) (\(element.type)) with \(element.label ?? "no label")",
                 category: "LabelPlacement")
         }
 
-        // Check if element is horizontally constrained (has neighbors on sides)
         let isHorizontallyConstrained = LabelPlacementGeometry.isHorizontallyConstrained(
             element: element,
             elementRect: elementRect,
             allElements: allElements)
 
-        // Generate candidate positions based on element type and constraints
         let candidates = self.generateCandidatePositions(
             for: element,
             elementRect: elementRect,
             labelSize: labelSize,
             prioritizeVertical: isHorizontallyConstrained)
 
-        // Filter out positions that overlap with other elements or labels
         let validPositions = self.filterValidPositions(
             candidates: candidates,
             element: element,
@@ -90,7 +71,6 @@ final class SmartLabelPlacer {
                 category: "LabelPlacement")
         }
 
-        // If no valid positions, try with relaxed constraints before falling back to internal
         if validPositions.isEmpty {
             if self.debugMode {
                 self.logger.verbose(
@@ -98,7 +78,6 @@ final class SmartLabelPlacer {
                     category: "LabelPlacement")
             }
 
-            // Try with relaxed constraints (allow slight boundary overflow)
             let relaxedCandidates = self.generateCandidatePositions(
                 for: element,
                 elementRect: elementRect,
@@ -121,7 +100,6 @@ final class SmartLabelPlacer {
                         category: "LabelPlacement")
                 }
 
-                // Score and pick best relaxed position
                 let scoredRelaxed = self.scorePositions(relaxedValidPositions, elementRect: elementRect)
                 if let best = scoredRelaxed.max(by: { $0.score < $1.score }) {
                     let connectionPoint = LabelPlacementGeometry.connectionPoint(
@@ -132,7 +110,6 @@ final class SmartLabelPlacer {
                 }
             }
 
-            // Only use internal placement as absolute last resort
             if self.debugMode {
                 self.logger.info(
                     "No valid external positions even with relaxed constraints, falling back to internal placement",
@@ -144,10 +121,8 @@ final class SmartLabelPlacer {
                 labelSize: labelSize)
         }
 
-        // Score each valid position using edge detection
         let scoredPositions = self.scorePositions(validPositions, elementRect: elementRect)
 
-        // Pick the best scoring position
         guard let best = scoredPositions.max(by: { $0.score < $1.score }) else {
             if self.debugMode {
                 self.logger.verbose("No scored positions available", category: "LabelPlacement")
@@ -169,7 +144,6 @@ final class SmartLabelPlacer {
                 ])
         }
 
-        // Calculate connection point if needed
         let connectionPoint = LabelPlacementGeometry.connectionPoint(
             for: best.index,
             elementRect: elementRect,
@@ -177,8 +151,6 @@ final class SmartLabelPlacer {
 
         return (labelRect: best.rect, connectionPoint: connectionPoint)
     }
-
-    // MARK: - Private Methods
 
     private func generateCandidatePositions(
         for element: DetectedElement,
@@ -202,15 +174,12 @@ final class SmartLabelPlacer {
         labelSize: NSSize) -> (labelRect: NSRect, connectionPoint: NSPoint?)?
     {
         let insidePositions: [NSRect] = if element.type == .button || element.type == .link {
-            // For buttons, use corners with small inset
             [
-                // Top-left corner
                 NSRect(
                     x: elementRect.minX + self.cornerInset,
                     y: elementRect.maxY - labelSize.height - self.cornerInset,
                     width: labelSize.width,
                     height: labelSize.height),
-                // Top-right corner
                 NSRect(
                     x: elementRect.maxX - labelSize.width - self.cornerInset,
                     y: elementRect.maxY - labelSize.height - self.cornerInset,
@@ -218,9 +187,7 @@ final class SmartLabelPlacer {
                     height: labelSize.height),
             ]
         } else {
-            // For other elements
             [
-                // Top-left
                 NSRect(
                     x: elementRect.minX + 2,
                     y: elementRect.maxY - labelSize.height - 2,
@@ -229,9 +196,7 @@ final class SmartLabelPlacer {
             ]
         }
 
-        // Find first position that fits
         for candidateRect in insidePositions where elementRect.contains(candidateRect) {
-            // Score this internal position
             let imageRect = NSRect(
                 x: candidateRect.origin.x,
                 y: self.imageSize.height - candidateRect.origin.y - candidateRect.height,
@@ -240,13 +205,11 @@ final class SmartLabelPlacer {
 
             let score = self.textDetector.scoreRegionForLabelPlacement(imageRect, in: self.image)
 
-            // Only use if score is acceptable (low edge density)
             if score > 0.5 {
                 return (labelRect: candidateRect, connectionPoint: nil)
             }
         }
 
-        // Ultimate fallback - center
         let centerRect = NSRect(
             x: elementRect.midX - labelSize.width / 2,
             y: elementRect.midY - labelSize.height / 2,

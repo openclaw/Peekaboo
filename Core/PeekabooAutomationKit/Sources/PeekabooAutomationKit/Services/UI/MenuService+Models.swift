@@ -1,8 +1,3 @@
-//
-//  MenuService+Models.swift
-//  PeekabooCore
-//
-
 import Foundation
 import os
 import PeekabooFoundation

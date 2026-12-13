@@ -639,12 +639,18 @@ enum PeekabooBridgeDesktopObservationBinding {
         {
             return "captured window identity"
         }
+        lazy var chromeProfileNames = ChromeProfileMenuNames.current(
+            processIdentifier: result.target.app?.processIdentifier ?? 0)
         for context in self.windowContexts(result) {
             if let windowID = context.windowID, windowID != targetWindow.windowID {
                 return "window-context window ID"
             }
             if let title = context.windowTitle,
-               !Self.windowTitlesAgree(title, targetWindow.title, applicationName: result.target.app?.name)
+               !Self.windowTitlesAgree(
+                   title,
+                   targetWindow.title,
+                   applicationName: result.target.app?.name,
+                   chromeProfileNames: { chromeProfileNames })
             {
                 return "window-context window title"
             }
@@ -748,26 +754,12 @@ enum PeekabooBridgeDesktopObservationBinding {
         [result.target.detectionContext, result.elements?.metadata.windowContext].compactMap(\.self)
     }
 
-    /// Accepts a window title from another metadata layer when it identifies the same window.
-    ///
-    /// Windows Server reports the bare document title, while Accessibility may append the owning
-    /// application name (Chrome reports "Document - Google Chrome" where CG reports "Document").
-    /// With more than one profile, Chromium then appends " - {profile}". Korean stable Chrome
-    /// localizes the browser label to "Chrome", so Accessibility reports
-    /// "Document - Chrome - {profile}" while the macOS application name remains "Google Chrome".
-    /// That decoration is accepted only for the validated application name "Google Chrome".
-    /// It is read from the preserved title, before a trailing application suffix is removed, so
-    /// document text that itself ends in "Google Chrome" and an opaque profile name such as
-    /// "Google Chrome" are not consumed as the application decoration. The bounded
-    /// " - Chrome - {profile}" decoration is removed first. The recovered page stays intact and
-    /// must agree with the other title exactly, after that other title loses a trailing
-    /// application suffix, or as its middle-elided form. WindowServer may elide the middle of a
-    /// long document with a single U+2026 ellipsis, so either argument may be the truncated form.
-    /// Only these documented forms are tolerated; every other difference still fails.
+    /// Accessibility may append the application name; WindowServer may elide the middle of the document.
     static func windowTitlesAgree(
         _ candidate: String,
         _ reference: String,
-        applicationName: String?) -> Bool
+        applicationName: String?,
+        chromeProfileNames: () -> Set<String> = { [] }) -> Bool
     {
         let left = candidate.trimmingCharacters(in: .whitespacesAndNewlines)
         let right = reference.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -775,29 +767,39 @@ enum PeekabooBridgeDesktopObservationBinding {
             return true
         }
         let appName = applicationName?.trimmingCharacters(in: .whitespacesAndNewlines)
-        // Localized Chrome profile windows keep the document title and add
-        // " - Chrome - {profile}" instead of " - Google Chrome". Match that grammar on the
-        // preserved titles: stripping " - Google Chrome" first would eat a document that ends
-        // with the application name, or a profile whose name is "Google Chrome".
-        if Self.chromeLocalizedProfileTitlesAgree(left, right, applicationName: appName) {
-            return true
-        }
         let suffix = appName.flatMap { $0.isEmpty ? nil : " - \($0)" }
-        // Strip each side's application suffix first: an Accessibility-side suffix would
-        // otherwise hide the tail that a WindowServer-elided title must match.
         let leftBare = Self.strippingApplicationSuffix(left, suffix: suffix)
         let rightBare = Self.strippingApplicationSuffix(right, suffix: suffix)
-        if leftBare == rightBare {
+        if leftBare == rightBare || Self.elidedTitleMatches(leftBare, fullTitle: rightBare)
+            || Self.elidedTitleMatches(rightBare, fullTitle: leftBare)
+        {
             return true
         }
-        // WindowServer elides the middle of long titles; the AX layer still holds the full text.
-        // Either side may be the elided one. A miss in the first orientation must not short-circuit
-        // the second: a full title that itself contains an ellipsis is simply not a match for it.
-        if Self.elidedTitleMatches(leftBare, fullTitle: rightBare) {
-            return true
+
+        // Either the document or the profile itself can end in "Google Chrome".
+        guard appName == "Google Chrome", let suffix else { return false }
+        for (title, other) in [(left, right), (right, left)] {
+            for document in Self.chromeLocalizedProfileDocuments(title) {
+                if Self.chromeProfileDocumentAgrees(document, with: other, applicationSuffix: suffix) {
+                    return true
+                }
+            }
         }
-        if Self.elidedTitleMatches(rightBare, fullTitle: leftBare) {
-            return true
+
+        // Pages also use the en-GB separator. Match the untrimmed suffix against the exact menu name.
+        let separator = " \u{2013} "
+        guard candidate.contains(separator) || reference.contains(separator) else { return false }
+        let pairs = [(candidate, right), (reference, left)]
+        for name in chromeProfileNames() {
+            let decoration = separator + name
+            for (title, other) in pairs where title.hasSuffix(decoration) {
+                let document = title.dropLast(decoration.count).trimmingCharacters(in: .whitespacesAndNewlines)
+                if !document.isEmpty,
+                   Self.chromeProfileDocumentAgrees(document, with: other, applicationSuffix: suffix)
+                {
+                    return true
+                }
+            }
         }
         return false
     }
@@ -810,36 +812,6 @@ enum PeekabooBridgeDesktopObservationBinding {
         guard let suffix, title.hasSuffix(suffix) else { return title }
         return String(title.dropLast(suffix.count))
             .trimmingCharacters(in: .whitespacesAndNewlines)
-    }
-
-    /// Accepts Chromium's localized stable-Chrome profile decoration for one validated app.
-    ///
-    /// `GetAccessibleWindowTitleForChannelAndProfile` builds "{page} - {localized browser name}"
-    /// and, when more than one profile exists, "{that title} - {profile}". Korean resources
-    /// localize the stable browser name to "Chrome", so the accessible title is
-    /// "{page} - Chrome - {profile}" while WindowServer still reports "{page}". The macOS
-    /// application name stays "Google Chrome", which is why the plain application suffix misses
-    /// this form. The fixed marker " - Chrome - " and a non-empty opaque profile are removed
-    /// from the preserved title first. The recovered page must then agree with the other title
-    /// exactly, or through that other title's application suffix and the middle-elision rule.
-    private static func chromeLocalizedProfileTitlesAgree(
-        _ left: String,
-        _ right: String,
-        applicationName: String?) -> Bool
-    {
-        guard applicationName == "Google Chrome" else { return false }
-        let suffix = " - Google Chrome"
-        for document in Self.chromeLocalizedProfileDocuments(left) {
-            if Self.chromeProfileDocumentAgrees(document, with: right, applicationSuffix: suffix) {
-                return true
-            }
-        }
-        for document in Self.chromeLocalizedProfileDocuments(right) {
-            if Self.chromeProfileDocumentAgrees(document, with: left, applicationSuffix: suffix) {
-                return true
-            }
-        }
-        return false
     }
 
     /// Document prefixes of one "{page} - Chrome - {profile}" title.

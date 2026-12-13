@@ -84,8 +84,8 @@ enum ObservationMenuBarPopoverResolver {
             return nil
         }
 
-        let screen = Self.screenContaining(bounds: bounds, screens: screens)
-        let menuBarHeight = Self.menuBarHeight(for: screen)
+        let screen = ObservationMenuBarWindowCatalog.screenContaining(bounds: bounds, screens: screens)
+        let menuBarHeight = ObservationMenuBarWindowCatalog.menuBarHeight(for: screen)
         if layer == 24 || layer == 25, bounds.height <= menuBarHeight + 4 {
             return nil
         }
@@ -170,31 +170,6 @@ enum ObservationMenuBarPopoverResolver {
         let topLeftCheck = bounds.minY <= menuBarHeight + 8
         let bottomLeftCheck = bounds.maxY >= screen.visibleFrame.maxY - 8
         return topLeftCheck || bottomLeftCheck
-    }
-
-    private static func screenContaining(bounds: CGRect, screens: [ScreenInfo]) -> ScreenInfo? {
-        let center = CGPoint(x: bounds.midX, y: bounds.midY)
-        if let screen = screens.first(where: { $0.frame.contains(center) }) {
-            return screen
-        }
-
-        var bestScreen: ScreenInfo?
-        var maxOverlap: CGFloat = 0
-        for screen in screens {
-            let intersection = screen.frame.intersection(bounds)
-            let overlapArea = intersection.width * intersection.height
-            if overlapArea > maxOverlap {
-                maxOverlap = overlapArea
-                bestScreen = screen
-            }
-        }
-        return bestScreen
-    }
-
-    private static func menuBarHeight(for screen: ScreenInfo?) -> CGFloat {
-        guard let screen else { return 24 }
-        let height = max(0, screen.frame.maxY - screen.visibleFrame.maxY)
-        return height > 0 ? height : 24
     }
 
     private static func normalizedHints(_ hints: [String]) -> [String] {

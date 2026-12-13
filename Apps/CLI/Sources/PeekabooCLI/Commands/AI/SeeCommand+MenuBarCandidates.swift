@@ -27,20 +27,10 @@ extension SeeCommand {
             filteredCandidates.count != snapshot.candidates.count
         let baseCandidates = usedFilteredWindowList ? filteredCandidates : snapshot.candidates
 
-        var candidates = self.menuBarPopoverCandidates(
-            candidates: baseCandidates,
-            ownerPID: context.preferredOwnerPid
-        )
-        if candidates.isEmpty, context.preferredOwnerPid != nil {
-            candidates = self.menuBarPopoverCandidates(
-                candidates: baseCandidates,
-                ownerPID: nil
-            )
-        }
-
-        return MenuBarCandidateState(
-            candidates: candidates,
-            windowInfoMap: snapshot.windowInfoByID,
+        return self.menuBarCandidateState(
+            baseCandidates,
+            snapshot: snapshot,
+            preferredOwnerPID: context.preferredOwnerPid,
             usedFilteredWindowList: usedFilteredWindowList
         )
     }
@@ -58,21 +48,10 @@ extension SeeCommand {
 
         self.logger.debug("Relaxing menu bar popover filter to full window list")
 
-        var candidates = self.menuBarPopoverCandidates(
-            candidates: snapshot.candidates,
-            ownerPID: context.preferredOwnerPid
-        )
-        if candidates.isEmpty, context.preferredOwnerPid != nil {
-            candidates = self.menuBarPopoverCandidates(
-                candidates: snapshot.candidates,
-                ownerPID: nil
-            )
-        }
-
-        return MenuBarCandidateState(
-            candidates: candidates,
-            windowInfoMap: snapshot.windowInfoByID,
-            usedFilteredWindowList: false
+        return self.menuBarCandidateState(
+            snapshot.candidates,
+            snapshot: snapshot,
+            preferredOwnerPID: context.preferredOwnerPid
         )
     }
 
@@ -94,21 +73,10 @@ extension SeeCommand {
         }
         guard ownerMatches.isEmpty else { return state }
 
-        var candidates = self.menuBarPopoverCandidates(
-            candidates: snapshot.candidates,
-            ownerPID: context.preferredOwnerPid
-        )
-        if candidates.isEmpty, context.preferredOwnerPid != nil {
-            candidates = self.menuBarPopoverCandidates(
-                candidates: snapshot.candidates,
-                ownerPID: nil
-            )
-        }
-
-        return MenuBarCandidateState(
-            candidates: candidates,
-            windowInfoMap: snapshot.windowInfoByID,
-            usedFilteredWindowList: false
+        return self.menuBarCandidateState(
+            snapshot.candidates,
+            snapshot: snapshot,
+            preferredOwnerPID: context.preferredOwnerPid
         )
     }
 
@@ -130,12 +98,18 @@ extension SeeCommand {
         return openExtra == nil ? nil : candidates
     }
 
-    private func menuBarPopoverCandidates(
-        candidates: [MenuBarPopoverCandidate],
-        ownerPID: pid_t?
-    ) -> [MenuBarPopoverCandidate] {
-        guard let ownerPID else { return candidates }
-        return candidates.filter { $0.ownerPID == ownerPID }
+    private func menuBarCandidateState(
+        _ candidates: [MenuBarPopoverCandidate],
+        snapshot: ObservationMenuBarPopoverSnapshot,
+        preferredOwnerPID: pid_t?,
+        usedFilteredWindowList: Bool = false
+    ) -> MenuBarCandidateState {
+        let preferred = preferredOwnerPID.map { pid in candidates.filter { $0.ownerPID == pid } } ?? []
+        return MenuBarCandidateState(
+            candidates: preferred.isEmpty ? candidates : preferred,
+            windowInfoMap: snapshot.windowInfoByID,
+            usedFilteredWindowList: usedFilteredWindowList
+        )
     }
 
     func menuBarPopoverCandidatesByBand(

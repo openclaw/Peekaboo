@@ -1,10 +1,3 @@
-//
-//  VisualizerCoordinator.swift
-//  Peekaboo
-//
-//  Created by Peekaboo on 2025-01-30.
-//
-
 import CoreGraphics
 import Foundation
 import Observation
@@ -13,7 +6,6 @@ import PeekabooFoundation
 import SwiftUI
 
 /// Coordinates all visual feedback animations for a host app.
-/// This follows modern SwiftUI patterns and focuses on simplicity
 @MainActor
 @Observable
 public final class VisualizerCoordinator {
@@ -29,7 +21,6 @@ public final class VisualizerCoordinator {
     let animationQueue = OptimizedAnimationQueue()
     static let animationSlowdownFactor: Double = 3.0
     static let defaultVisualizerAnimationSpeed: Double = 1.0
-    var previewDurationOverride: TimeInterval?
 
     /// Settings reference
     weak var settings: (any VisualizerSettingsProviding)?
@@ -153,8 +144,7 @@ public final class VisualizerCoordinator {
 
     func scaledDuration(_ baseline: TimeInterval, applySlowdown: Bool = true) -> TimeInterval {
         let slowdown = applySlowdown ? Self.animationSlowdownFactor : 1.0
-        let duration = baseline * self.animationSpeedScale * slowdown
-        return self.previewDurationOverride.map { min($0, duration) } ?? duration
+        return baseline * self.animationSpeedScale * slowdown
     }
 
     func scaledDuration(
@@ -162,16 +152,7 @@ public final class VisualizerCoordinator {
         minimum baseline: TimeInterval,
         applySlowdown: Bool = true) -> TimeInterval
     {
-        let slowdown = applySlowdown ? Self.animationSlowdownFactor : 1.0
-        let duration = max(requested, baseline) * self.animationSpeedScale * slowdown
-        return self.previewDurationOverride.map { min($0, duration) } ?? duration
-    }
-
-    /// Run a preview with capped animation duration (used by Settings play buttons).
-    public func runPreview<T>(_ body: () async -> T) async -> T {
-        self.previewDurationOverride = 1.0
-        defer { self.previewDurationOverride = nil }
-        return await body()
+        self.scaledDuration(max(requested, baseline), applySlowdown: applySlowdown)
     }
 
     // MARK: - Settings

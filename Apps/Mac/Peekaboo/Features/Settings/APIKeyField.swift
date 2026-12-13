@@ -1,59 +1,4 @@
-//
-//  APIKeyField.swift
-//  Peekaboo
-//
-
 import SwiftUI
-
-/// Provider information for API key fields
-struct ProviderInfo {
-    let name: String
-    let displayName: String
-    let environmentVariables: [String]
-    let requiresAPIKey: Bool
-
-    static let openai = ProviderInfo(
-        name: "openai",
-        displayName: "OpenAI",
-        environmentVariables: ["OPENAI_API_KEY"],
-        requiresAPIKey: true)
-
-    static let anthropic = ProviderInfo(
-        name: "anthropic",
-        displayName: "Anthropic",
-        environmentVariables: ["ANTHROPIC_API_KEY"],
-        requiresAPIKey: true)
-
-    static let grok = ProviderInfo(
-        name: "grok",
-        displayName: "Grok",
-        environmentVariables: ["X_AI_API_KEY", "XAI_API_KEY", "GROK_API_KEY"],
-        requiresAPIKey: true)
-
-    static let google = ProviderInfo(
-        name: "google",
-        displayName: "Gemini",
-        environmentVariables: ["GEMINI_API_KEY", "GOOGLE_API_KEY"],
-        requiresAPIKey: true)
-
-    static let minimax = ProviderInfo(
-        name: "minimax",
-        displayName: "MiniMax",
-        environmentVariables: ["MINIMAX_API_KEY"],
-        requiresAPIKey: true)
-
-    static let minimaxChina = ProviderInfo(
-        name: "minimax-cn",
-        displayName: "MiniMax China",
-        environmentVariables: ["MINIMAX_CN_API_KEY"],
-        requiresAPIKey: false)
-
-    static let ollama = ProviderInfo(
-        name: "ollama",
-        displayName: "Ollama",
-        environmentVariables: ["OLLAMA_API_KEY"],
-        requiresAPIKey: false)
-}
 
 /// The same production rows are used by Settings and the isolated native credential fixture.
 struct ProviderCredentialRows: View {
@@ -91,14 +36,14 @@ struct APIKeyField: View {
     let coordinator: ProviderCredentialCoordinator
     let environment: [String: String]
 
-    private var provider: ProviderInfo {
+    private var provider: (displayName: String, environmentVariables: [String], requiresAPIKey: Bool) {
         switch self.credential {
-        case .openAI: .openai
-        case .anthropic: .anthropic
-        case .grok: .grok
-        case .google: .google
-        case .miniMax: .minimax
-        case .miniMaxChina: .minimaxChina
+        case .openAI: ("OpenAI", ["OPENAI_API_KEY"], true)
+        case .anthropic: ("Anthropic", ["ANTHROPIC_API_KEY"], true)
+        case .grok: ("Grok", ["X_AI_API_KEY", "XAI_API_KEY", "GROK_API_KEY"], true)
+        case .google: ("Gemini", ["GEMINI_API_KEY", "GOOGLE_API_KEY"], true)
+        case .miniMax: ("MiniMax", ["MINIMAX_API_KEY"], true)
+        case .miniMaxChina: ("MiniMax China", ["MINIMAX_CN_API_KEY"], false)
         }
     }
 

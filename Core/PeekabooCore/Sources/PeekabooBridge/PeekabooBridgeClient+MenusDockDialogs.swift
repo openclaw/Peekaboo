@@ -55,14 +55,10 @@ extension PeekabooBridgeClient {
     public func clickMenuItemResult(
         request: MenuItemActionRequest) async throws -> UIAutomationActionResult<Void>
     {
-        try await self.actionResult(
+        try await self.voidActionResult(
             for: .clickMenuItem(PeekabooBridgeMenuClickRequest(request)),
             expectedResponse: "menu item click",
             requiresTargetIdentity: true)
-        { response in
-            guard case .ok = response else { return nil }
-            return ()
-        }
     }
 
     public func clickMenuItemByName(appIdentifier: String, itemName: String) async throws {
@@ -97,14 +93,10 @@ extension PeekabooBridgeClient {
     public func clickMenuItemByNameResult(
         request: MenuItemByNameActionRequest) async throws -> UIAutomationActionResult<Void>
     {
-        try await self.actionResult(
+        try await self.voidActionResult(
             for: .clickMenuItemByName(PeekabooBridgeMenuClickByNameRequest(request)),
             expectedResponse: "named menu item click",
             requiresTargetIdentity: true)
-        { response in
-            guard case .ok = response else { return nil }
-            return ()
-        }
     }
 
     private func requireAttestedMenuResultTransport(expectedResponse: String) throws {
@@ -134,14 +126,10 @@ extension PeekabooBridgeClient {
     }
 
     public func clickMenuExtraResult(title: String) async throws -> UIAutomationActionResult<Void> {
-        try await self.actionResult(
+        try await self.voidActionResult(
             for: .clickMenuExtra(PeekabooBridgeMenuBarClickByNameRequest(name: title)),
             expectedResponse: "menu extra click",
             requiresTargetIdentity: true)
-        { response in
-            guard case .ok = response else { return nil }
-            return ()
-        }
     }
 
     public func menuExtraOpenMenuFrame(title: String, ownerPID: pid_t?) async throws -> CGRect? {
@@ -367,14 +355,10 @@ extension PeekabooBridgeClient {
     }
 
     public func launchDockItemResult(appName: String) async throws -> UIAutomationActionResult<Void> {
-        try await self.actionResult(
+        try await self.voidActionResult(
             for: .launchDockItem(PeekabooBridgeDockLaunchRequest(appName: appName)),
             expectedResponse: "Dock item launch",
             requiresTargetIdentity: true)
-        { response in
-            guard case .ok = response else { return nil }
-            return ()
-        }
     }
 
     public func rightClickDockItem(appName: String, menuItem: String?) async throws {
@@ -391,16 +375,12 @@ extension PeekabooBridgeClient {
         appName: String,
         menuItem: String?) async throws -> UIAutomationActionResult<Void>
     {
-        try await self.actionResult(
+        try await self.voidActionResult(
             for: .rightClickDockItem(PeekabooBridgeDockRightClickRequest(
                 appName: appName,
                 menuItem: menuItem)),
             expectedResponse: "Dock item context click",
             requiresTargetIdentity: true)
-        { response in
-            guard case .ok = response else { return nil }
-            return ()
-        }
     }
 
     public func hideDock() async throws {
@@ -408,10 +388,7 @@ extension PeekabooBridgeClient {
     }
 
     public func hideDockResult() async throws -> DesktopActionResult<Void> {
-        try await self.actionResult(for: .hideDock, expectedResponse: "hide Dock") { response in
-            guard case .ok = response else { return nil }
-            return ()
-        }.desktopActionResult
+        try await self.voidActionResult(for: .hideDock, expectedResponse: "hide Dock").desktopActionResult
     }
 
     public func showDock() async throws {
@@ -419,10 +396,7 @@ extension PeekabooBridgeClient {
     }
 
     public func showDockResult() async throws -> DesktopActionResult<Void> {
-        try await self.actionResult(for: .showDock, expectedResponse: "show Dock") { response in
-            guard case .ok = response else { return nil }
-            return ()
-        }.desktopActionResult
+        try await self.voidActionResult(for: .showDock, expectedResponse: "show Dock").desktopActionResult
     }
 
     public func isDockHidden() async throws -> Bool {
@@ -557,26 +531,9 @@ extension PeekabooBridgeClient {
                     message: "Bridge exact dialog input carried contradictory canonical outcomes.",
                     hint: "Observe the dialog before retrying and update the runtime host.")
             }
-            return DialogActionResult(
-                success: result.success,
-                action: result.action,
-                details: result.details,
-                outcome: routedOutcome,
-                targetReceipt: targetReceipt,
-                targetWindowIdentity: result.targetWindowIdentity,
-                targetWindowBounds: result.targetWindowBounds,
-                focusedElement: result.focusedElement,
-                resolvedTarget: result.resolvedTarget)
+            return result.replacingOutcome(routedOutcome)
         case let .error(envelope):
-            if let failure = envelope.desktopActionFailure ?? reply.outcome.flatMap({ projection in
-                DesktopActionFailure(
-                    outcome: projection.outcome,
-                    message: envelope.message,
-                    hint: envelope.actionFailureHint,
-                    causeDescription: envelope.actionFailureCauseDescription ?? envelope.details)
-            }) {
-                throw failure.routed(to: .bridge)
-            }
+            try Self.throwDialogFailureIfPresent(envelope, projection: reply.outcome)
             if let outcome = reply.outcome?.outcome {
                 throw DesktopActionFailure.indeterminate(
                     route: .bridge,
@@ -640,26 +597,9 @@ extension PeekabooBridgeClient {
                     message: "Bridge exact forced dismissal carried contradictory canonical outcomes.",
                     hint: "Observe the dialog before retrying and update the runtime host.")
             }
-            return DialogActionResult(
-                success: result.success,
-                action: result.action,
-                details: result.details,
-                outcome: routedOutcome,
-                targetReceipt: targetReceipt,
-                targetWindowIdentity: result.targetWindowIdentity,
-                targetWindowBounds: result.targetWindowBounds,
-                focusedElement: result.focusedElement,
-                resolvedTarget: result.resolvedTarget)
+            return result.replacingOutcome(routedOutcome)
         case let .error(envelope):
-            if let failure = envelope.desktopActionFailure ?? reply.outcome.flatMap({ projection in
-                DesktopActionFailure(
-                    outcome: projection.outcome,
-                    message: envelope.message,
-                    hint: envelope.actionFailureHint,
-                    causeDescription: envelope.actionFailureCauseDescription ?? envelope.details)
-            }) {
-                throw failure.routed(to: .bridge)
-            }
+            try Self.throwDialogFailureIfPresent(envelope, projection: reply.outcome)
             throw envelope
         default:
             throw DesktopActionFailure.indeterminate(
@@ -764,26 +704,9 @@ extension PeekabooBridgeClient {
                     message: "Bridge dialog action carried contradictory canonical outcomes.",
                     hint: "Observe the dialog before retrying and update the runtime host.")
             }
-            return DialogActionResult(
-                success: result.success,
-                action: result.action,
-                details: result.details,
-                outcome: routedOutcome,
-                targetReceipt: result.targetReceipt,
-                targetWindowIdentity: result.targetWindowIdentity,
-                targetWindowBounds: result.targetWindowBounds,
-                focusedElement: result.focusedElement,
-                resolvedTarget: result.resolvedTarget)
+            return result.replacingOutcome(routedOutcome)
         case let .error(envelope):
-            if let failure = envelope.desktopActionFailure ?? reply.outcome.flatMap({ projection in
-                DesktopActionFailure(
-                    outcome: projection.outcome,
-                    message: envelope.message,
-                    hint: envelope.actionFailureHint,
-                    causeDescription: envelope.actionFailureCauseDescription ?? envelope.details)
-            }) {
-                throw failure.routed(to: .bridge)
-            }
+            try Self.throwDialogFailureIfPresent(envelope, projection: reply.outcome)
             if let outcome = reply.outcome?.outcome {
                 throw DesktopActionFailure.indeterminate(
                     route: .bridge,
@@ -802,5 +725,35 @@ extension PeekabooBridgeClient {
                 message: "Bridge returned an unexpected exact dialog action response.",
                 hint: "Observe the dialog before retrying and update the runtime host.")
         }
+    }
+
+    private static func throwDialogFailureIfPresent(
+        _ envelope: PeekabooBridgeErrorEnvelope,
+        projection: DesktopActionOutcome.Projection?) throws
+    {
+        if let failure = envelope.desktopActionFailure ?? projection.flatMap({ projected in
+            DesktopActionFailure(
+                outcome: projected.outcome,
+                message: envelope.message,
+                hint: envelope.actionFailureHint,
+                causeDescription: envelope.actionFailureCauseDescription ?? envelope.details)
+        }) {
+            throw failure.routed(to: .bridge)
+        }
+    }
+}
+
+extension DialogActionResult {
+    func replacingOutcome(_ outcome: DesktopActionOutcome) -> Self {
+        Self(
+            success: self.success,
+            action: self.action,
+            details: self.details,
+            outcome: outcome,
+            targetReceipt: self.targetReceipt,
+            targetWindowIdentity: self.targetWindowIdentity,
+            targetWindowBounds: self.targetWindowBounds,
+            focusedElement: self.focusedElement,
+            resolvedTarget: self.resolvedTarget)
     }
 }

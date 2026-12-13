@@ -163,7 +163,7 @@ public enum ObservationMenuBarWindowCatalog {
         return info
     }
 
-    private static func screenContaining(bounds: CGRect, screens: [ScreenInfo]) -> ScreenInfo? {
+    static func screenContaining(bounds: CGRect, screens: [ScreenInfo]) -> ScreenInfo? {
         let center = CGPoint(x: bounds.midX, y: bounds.midY)
         if let screen = screens.first(where: { $0.frame.contains(center) }) {
             return screen
@@ -182,7 +182,8 @@ public enum ObservationMenuBarWindowCatalog {
         return bestScreen
     }
 
-    private static func menuBarHeight(for screen: ScreenInfo) -> CGFloat {
+    static func menuBarHeight(for screen: ScreenInfo?) -> CGFloat {
+        guard let screen else { return 24 }
         let height = max(0, screen.frame.maxY - screen.visibleFrame.maxY)
         return height > 0 ? height : 24
     }

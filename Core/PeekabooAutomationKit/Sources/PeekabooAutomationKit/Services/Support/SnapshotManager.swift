@@ -4,7 +4,6 @@ import os.log
 import PeekabooFoundation
 
 /// Default implementation of snapshot management operations.
-/// Migrated from the legacy CLI automation cache with a thread-safe actor-based design.
 @MainActor
 public final class SnapshotManager: SnapshotManagerProtocol {
     public let supportsImplicitLatestSnapshotInvalidation = true
@@ -110,49 +109,9 @@ public final class SnapshotManager: SnapshotManagerProtocol {
             snapshotData.creatorProcessId = getpid()
         }
 
-        // Convert detection result to snapshot format (preserve any previously stored screenshot paths).
-        if (snapshotData.screenshotPath ?? "").isEmpty, !result.screenshotPath.isEmpty {
-            snapshotData.screenshotPath = result.screenshotPath
-        }
-        snapshotData.lastUpdateTime = Date()
+        snapshotData.applyDetectionResult(result)
         snapshotData.detectionIsDialog = result.metadata.isDialog
         snapshotData.detectionTruncationInfo = result.metadata.truncationInfo
-        snapshotData.captureCoordinateContext = result.metadata.captureCoordinateContext ?? snapshotData
-            .captureCoordinateContext
-
-        // Convert detected elements to UI map
-        var uiMap: [String: UIElement] = [:]
-        for element in result.elements.all {
-            let uiElement = UIElement(
-                id: element.id,
-                elementId: "element_\(uiMap.count)",
-                role: element.attributes["role"] ?? self.convertElementTypeToRole(element.type),
-                title: element.attributes["title"],
-                label: element.label,
-                value: element.value,
-                description: element.attributes["description"],
-                help: element.attributes["help"],
-                roleDescription: element.attributes["roleDescription"],
-                identifier: element.attributes["identifier"],
-                confidence: element.attributes["confidence"].flatMap(Double.init),
-                frame: element.bounds,
-                isActionable: element.isActionable,
-                isEnabled: element.knownIsEnabled,
-                isSelected: element.isSelected,
-                isValueSettable: element.isValueSettable,
-                keyboardShortcut: element.attributes["keyboardShortcut"])
-            uiMap[element.id] = uiElement
-        }
-        snapshotData.uiMap = uiMap
-
-        if let context = result.metadata.windowContext {
-            self.applyWindowContext(context, to: &snapshotData)
-        } else {
-            snapshotData.focusedElement = nil
-            self.applyLegacyWarnings(result.metadata.warnings, to: &snapshotData)
-        }
-
-        // Save updated snapshot
         try await self.snapshotActor.saveSnapshot(snapshotId: snapshotId, data: snapshotData, at: snapshotPath)
     }
 
@@ -164,69 +123,12 @@ public final class SnapshotManager: SnapshotManagerProtocol {
             return nil
         }
 
-        // Convert snapshot data back to detection result
-        var elements = DetectedElements()
-        var allElements: [DetectedElement] = []
-
-        for (_, uiElement) in snapshotData.uiMap {
-            var attributes: [String: String] = [:]
-            if let identifier = uiElement.identifier {
-                attributes["identifier"] = identifier
-            }
-            if let shortcut = uiElement.keyboardShortcut {
-                attributes["keyboardShortcut"] = shortcut
-            }
-            attributes["role"] = uiElement.role
-            if let title = uiElement.title {
-                attributes["title"] = title
-            }
-            if let description = uiElement.description {
-                attributes["description"] = description
-            }
-            if let help = uiElement.help {
-                attributes["help"] = help
-            }
-            if let roleDescription = uiElement.roleDescription {
-                attributes["roleDescription"] = roleDescription
-            }
-            if let confidence = uiElement.confidence {
-                attributes["confidence"] = String(format: "%.2f", confidence)
-            }
-            attributes["isActionable"] = String(uiElement.isActionable)
-            attributes["axEnabledKnown"] = String(uiElement.isEnabled != nil)
-            if let isValueSettable = uiElement.isValueSettable {
-                attributes["isValueSettable"] = String(isValueSettable)
-            }
-            let detectedElement = DetectedElement(
-                id: uiElement.id,
-                type: self.convertRoleToElementType(uiElement.role),
-                label: uiElement.label ?? uiElement.title,
-                value: uiElement.value,
-                bounds: uiElement.frame,
-                isEnabled: uiElement.isEnabled ?? uiElement.isActionable,
-                isSelected: uiElement.isSelected,
-                attributes: attributes)
-            allElements.append(detectedElement)
-        }
-
-        // Organize by type
-        elements = self.organizeElementsByType(allElements)
-
-        let metadata = DetectionMetadata(
-            detectionTime: Date().timeIntervalSince(snapshotData.lastUpdateTime),
-            elementCount: snapshotData.uiMap.count,
-            method: "snapshot-cache",
-            warnings: self.buildWarnings(from: snapshotData),
-            windowContext: self.windowContext(from: snapshotData),
-            isDialog: snapshotData.detectionIsDialog ?? false,
-            truncationInfo: snapshotData.detectionTruncationInfo,
-            captureCoordinateContext: snapshotData.captureCoordinateContext)
-
-        return ElementDetectionResult(
+        return snapshotData.detectionResult(
             snapshotId: snapshotId,
             screenshotPath: snapshotData.annotatedPath ?? snapshotData.screenshotPath ?? "",
-            elements: elements,
-            metadata: metadata)
+            method: "snapshot-cache",
+            isDialog: snapshotData.detectionIsDialog ?? false,
+            truncationInfo: snapshotData.detectionTruncationInfo)
     }
 
     public func getMostRecentSnapshot() async -> String? {
@@ -270,22 +172,17 @@ public final class SnapshotManager: SnapshotManagerProtocol {
         for snapshotURL in try self.snapshotDirectoryURLs(includingPending: false) {
             let snapshotId = snapshotURL.lastPathComponent
 
-            // Get snapshot metadata
             let resourceValues = try? snapshotURL.resourceValues(forKeys: [.creationDateKey])
             let creationDate = self.snapshotCreationDate(
                 at: snapshotURL,
                 fallback: resourceValues?.creationDate) ?? Date()
 
-            // Load snapshot data to get details
             let snapshotData = await self.snapshotActor.loadSnapshot(snapshotId: snapshotId, from: snapshotURL)
 
-            // Count screenshots
             let screenshotCount = self.countScreenshots(in: snapshotURL)
 
-            // Calculate size
             let sizeInBytes = self.calculateDirectorySize(snapshotURL)
 
-            // Check if process is still active
             let processId = snapshotData?.creatorProcessId ?? self.extractProcessId(from: snapshotId)
             let isActive = self.isProcessActive(processId)
 

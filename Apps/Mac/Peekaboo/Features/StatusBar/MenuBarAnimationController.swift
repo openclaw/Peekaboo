@@ -5,7 +5,6 @@ import os.log
 import PeekabooCore
 import SwiftUI
 
-/// Cache key for storing rendered ghost images.
 struct GhostIconCacheKey: Hashable {
     let isAnimating: Bool
     let verticalOffset: Int
@@ -15,10 +14,6 @@ struct GhostIconCacheKey: Hashable {
     let isDarkMode: Bool
 }
 
-/// Manages animation timing and rendering for the menu bar ghost icon.
-///
-/// This controller handles adaptive timing, icon caching, and state management
-/// for smooth ghost animations while minimizing CPU usage.
 @MainActor
 final class MenuBarAnimationController: ObservableObject {
     private struct IconFrameState {
@@ -32,28 +27,21 @@ final class MenuBarAnimationController: ObservableObject {
 
     // MARK: - Properties
 
-    /// Current animation state
     @Published private(set) var isAnimating: Bool = false
 
-    /// Animation timer
     @ObservationIgnored
     private var animationTimer: Timer?
 
-    /// Cache for rendered icons
     private var iconCache: [GhostIconCacheKey: NSImage] = [:]
     private let maxCacheSize = 30
 
-    /// Last rendered frame info for optimization
     private var lastRenderedFrame: (vOffset: CGFloat, hOffset: CGFloat, scale: CGFloat, opacity: Double) = (0, 0, 1, 1)
     private var framesSinceLastChange: Int = 0
 
-    /// Logger for debugging
     private let logger = Logger(subsystem: "boo.peekaboo.mac", category: "MenuBarAnimation")
 
-    /// Callback when icon needs updating
     var onIconUpdateNeeded: ((NSImage) -> Void)?
 
-    /// Reference to the agent to track its processing state
     private weak var agent: PeekabooAgent?
 
     // MARK: - Initialization
@@ -64,12 +52,10 @@ final class MenuBarAnimationController: ObservableObject {
 
     // MARK: - Public Methods
 
-    /// Sets the agent to observe
     func setAgent(_ agent: PeekabooAgent) {
         self.agent = agent
     }
 
-    /// Starts or stops animation based on agent status
     func updateAnimationState() {
         let shouldAnimate = self.agent?.isProcessing ?? false
 
@@ -82,15 +68,8 @@ final class MenuBarAnimationController: ObservableObject {
         }
     }
 
-    /// Forces a render of the current state
     func forceRender() {
         self.renderCurrentFrame()
-    }
-
-    /// Clears the icon cache
-    func clearCache() {
-        self.iconCache.removeAll()
-        self.logger.debug("Icon cache cleared")
     }
 
     // MARK: - Private Methods
@@ -101,10 +80,8 @@ final class MenuBarAnimationController: ObservableObject {
         self.logger.info("Starting ghost animation")
         self.isAnimating = true
 
-        // Start with fast updates for smooth animation
         self.startAdaptiveTimer(interval: 0.0167) // 60 fps initially
 
-        // Render initial frame
         self.renderCurrentFrame()
     }
 
@@ -119,7 +96,6 @@ final class MenuBarAnimationController: ObservableObject {
         self.animationTimer = nil
         timer?.invalidate()
 
-        // Render final static frame
         self.renderCurrentFrame()
     }
 
@@ -132,10 +108,8 @@ final class MenuBarAnimationController: ObservableObject {
 
                 self.renderCurrentFrame()
 
-                // Adaptive timing based on animation needs
                 let currentInterval = interval
                 let targetInterval: TimeInterval = if self.isAnimating {
-                    // Active animation
                     if self.framesSinceLastChange < 5 {
                         0.0167 // 60 fps for smooth animation
                     } else {
@@ -145,7 +119,6 @@ final class MenuBarAnimationController: ObservableObject {
                     0.5 // Very slow when static
                 }
 
-                // Only restart timer if interval needs significant change
                 if abs(currentInterval - targetInterval) > 0.005 {
                     self.startAdaptiveTimer(interval: targetInterval)
                 }

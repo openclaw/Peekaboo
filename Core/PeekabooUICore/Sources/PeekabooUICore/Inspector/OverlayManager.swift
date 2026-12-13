@@ -1,10 +1,3 @@
-//
-//  OverlayManager.swift
-//  PeekabooUICore
-//
-//  Manages visual overlays for UI element inspection
-//
-
 import AppKit
 import AXorcist
 import Observation
@@ -12,13 +5,6 @@ import os.log
 import PeekabooCore
 import PeekabooFoundation
 import SwiftUI
-
-/// Protocol for customizing overlay manager behavior
-public protocol OverlayManagerDelegate: AnyObject {
-    func overlayManager(_ manager: OverlayManager, shouldShowElement element: OverlayManager.UIElement) -> Bool
-    func overlayManager(_ manager: OverlayManager, didSelectElement element: OverlayManager.UIElement)
-    func overlayManager(_ manager: OverlayManager, didHoverElement element: OverlayManager.UIElement?)
-}
 
 /// Manages visual overlays for UI element inspection
 @MainActor
@@ -37,9 +23,6 @@ public final class OverlayManager {
     public var selectedAppMode: AppSelectionMode = .all
     public var selectedAppBundleID: String?
     public var detailLevel: DetailLevel = .moderate
-
-    @ObservationIgnored
-    public weak var delegate: (any OverlayManagerDelegate)?
 
     // MARK: - Types
 
@@ -61,26 +44,12 @@ public final class OverlayManager {
         public let processID: pid_t
         public let icon: NSImage?
         public var elements: [UIElement] = []
-        public var windows: [WindowInfo] = []
 
         public init(bundleIdentifier: String, name: String, processID: pid_t, icon: NSImage?) {
             self.bundleIdentifier = bundleIdentifier
             self.name = name
             self.processID = processID
             self.icon = icon
-        }
-    }
-
-    public struct WindowInfo: Identifiable {
-        public let id = UUID()
-        public let title: String?
-        public let frame: CGRect
-        public let axWindow: Element
-
-        public init(title: String?, frame: CGRect, axWindow: Element) {
-            self.title = title
-            self.frame = frame
-            self.axWindow = axWindow
         }
     }
 
@@ -93,10 +62,10 @@ public final class OverlayManager {
         public let description: String?
         public let frame: CGRect
         public let isActionable: Bool
-        public let elementID: String
+        public fileprivate(set) var elementID: String
+        fileprivate(set) var windowFrame: CGRect?
         public let appBundleID: String
 
-        // Additional properties
         public let roleDescription: String?
         public let help: String?
         public let isEnabled: Bool
@@ -115,13 +84,14 @@ public final class OverlayManager {
 
         @MainActor
         public var color: Color {
-            let category = self.roleToElementCategory(self.role)
-            let style = InspectorVisualizationPreset().style(for: category, state: self.isEnabled ? .normal : .disabled)
+            let style = InspectorVisualizationPreset().style(
+                for: self.category,
+                state: self.isEnabled ? .normal : .disabled)
             return Color(cgColor: style.primaryColor)
         }
 
-        private func roleToElementCategory(_ role: String) -> ElementCategory {
-            switch role {
+        var category: ElementCategory {
+            switch self.role {
             case "AXButton", "AXPopUpButton":
                 .button
             case "AXTextField", "AXTextArea":
@@ -157,6 +127,10 @@ public final class OverlayManager {
     @ObservationIgnored
     private var updateTimer: Timer?
     @ObservationIgnored
+    private var refreshTask: Task<Void, Never>?
+    @ObservationIgnored
+    private var refreshPending = false
+    @ObservationIgnored
     private var overlayWindows: [String: NSWindow] = [:] // Bundle ID -> Window
     @ObservationIgnored
     private let idGenerator = ElementIDGenerator()
@@ -172,10 +146,6 @@ public final class OverlayManager {
         }
     }
 
-    deinit {
-        // Cleanup is handled by the cleanup() method
-    }
-
     /// Clean up resources - must be called before releasing the manager
     public func cleanup() {
         if let monitor = eventMonitor {
@@ -188,6 +158,8 @@ public final class OverlayManager {
         }
         self.updateTimer?.invalidate()
         self.updateTimer = nil
+        self.refreshTask?.cancel()
+        self.refreshTask = nil
     }
 
     // MARK: - Public Methods
@@ -208,8 +180,16 @@ public final class OverlayManager {
     }
 
     public func refreshAllApplications() {
-        Task {
+        self.refreshTask?.cancel()
+        self.refreshTask = Task { [weak self] in
+            guard let self, !Task.isCancelled else { return }
+            self.refreshPending = false
             await self.updateApplicationList()
+            guard !Task.isCancelled else { return }
+            self.refreshTask = nil
+            if self.refreshPending, self.isOverlayActive {
+                self.refreshAllApplications()
+            }
         }
     }
 
@@ -233,26 +213,28 @@ public final class OverlayManager {
             return event
         }
 
-        // Start update timer
         self.updateTimer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in
             Task { @MainActor in
                 guard let self, self.isOverlayActive else { return }
-                await self.updateApplicationList()
+                if self.refreshTask == nil {
+                    self.refreshAllApplications()
+                } else {
+                    self.refreshPending = true
+                }
             }
         }
     }
 
     private func updateApplicationList() async {
-        // Get running applications
         let runningApps = NSWorkspace.shared.runningApplications
             .filter { $0.activationPolicy == .regular && $0.bundleIdentifier != nil }
 
         var newApplications: [ApplicationInfo] = []
 
         for app in runningApps {
+            guard !Task.isCancelled else { return }
             guard let bundleID = app.bundleIdentifier else { continue }
 
-            // Check if we should include this app
             if self.selectedAppMode == .single, bundleID != self.selectedAppBundleID {
                 continue
             }
@@ -263,105 +245,79 @@ public final class OverlayManager {
                 processID: app.processIdentifier,
                 icon: app.icon)
 
-            // Get UI elements for this app
             if let axApp = Element.application(for: app.processIdentifier) {
-                appInfo.elements = await self.detectElements(in: axApp, appBundleID: bundleID)
+                appInfo.elements = await self.detectElements(
+                    windows: axApp.windows() ?? [],
+                    role: { $0.role() },
+                    frame: { $0.frame() ?? .zero },
+                    children: { $0.children() ?? [] },
+                    makeElement: { self.createUIElement(from: $0, role: $1, appBundleID: bundleID, parentID: $2) })
             }
 
             newApplications.append(appInfo)
+            await Task.yield()
         }
 
+        guard !Task.isCancelled else { return }
         self.applications = newApplications
     }
 
-    private func detectElements(in app: Element, appBundleID: String) async -> [UIElement] {
+    func detectElements<Node>(
+        windows: [Node],
+        role: (Node) -> String?,
+        frame: (Node) -> CGRect,
+        children: (Node) -> [Node],
+        makeElement: (Node, String, UUID?) -> UIElement) async -> [UIElement]
+    {
         var elements: [UIElement] = []
-
-        // Get windows
-        if let windows = app.windows() {
-            for window in windows {
-                await self.collectElements(from: window, into: &elements, appBundleID: appBundleID)
+        var deadline = ContinuousClock.now + .milliseconds(8)
+        for window in windows {
+            let start = elements.count
+            var pending: [(Node, UUID?)] = [(window, nil)]
+            while let (node, parentID) = pending.popLast() {
+                if ContinuousClock.now >= deadline {
+                    await Task.yield()
+                    deadline = .now + .milliseconds(8)
+                }
+                guard !Task.isCancelled else { return [] }
+                guard let role = role(node) else { continue }
+                var ancestor = parentID
+                if self.shouldIncludeElement(role: role) {
+                    var element = makeElement(node, role, parentID)
+                    element.elementID = self.idGenerator.generateID(for: element.category)
+                    elements.append(element)
+                    ancestor = element.id
+                }
+                for child in children(node).reversed() {
+                    pending.append((child, ancestor))
+                }
+            }
+            if start < elements.count {
+                // Essential hides the window, but hover ordering still needs its AX bounds.
+                elements[start].windowFrame = self.detailLevel == .essential ? frame(window) : elements[start].frame
             }
         }
-
-        // Generate IDs
-        for i in 0..<elements.count {
-            let category = self.roleToElementCategory(elements[i].role)
-            let id = self.idGenerator.generateID(for: category)
-
-            elements[i] = UIElement(
-                role: elements[i].role,
-                title: elements[i].title,
-                label: elements[i].label,
-                value: elements[i].value,
-                description: elements[i].description,
-                frame: elements[i].frame,
-                isActionable: elements[i].isActionable,
-                elementID: id,
-                appBundleID: elements[i].appBundleID,
-                roleDescription: elements[i].roleDescription,
-                help: elements[i].help,
-                isEnabled: elements[i].isEnabled,
-                isFocused: elements[i].isFocused,
-                children: elements[i].children,
-                parentID: elements[i].parentID,
-                className: elements[i].className,
-                identifier: elements[i].identifier,
-                selectedText: elements[i].selectedText,
-                numberOfCharacters: elements[i].numberOfCharacters,
-                keyboardShortcut: elements[i].keyboardShortcut)
-        }
-
         return elements
     }
 
-    private func collectElements(
-        from element: Element,
-        into elements: inout [UIElement],
-        appBundleID: String,
-        parentID: UUID? = nil) async
-    {
-        // Check if we should include this element
-        guard self.shouldIncludeElement(element) else { return }
-
-        // Create UIElement
-        let uiElement = self.createUIElement(from: element, appBundleID: appBundleID, parentID: parentID)
-
-        // Check with delegate
-        if let delegate, !delegate.overlayManager(self, shouldShowElement: uiElement) {
-            return
-        }
-
-        elements.append(uiElement)
-
-        // Recurse into children
-        if let children = element.children() {
-            for child in children {
-                await self.collectElements(
-                    from: child,
-                    into: &elements,
-                    appBundleID: appBundleID,
-                    parentID: uiElement.id)
-            }
-        }
-    }
-
-    private func shouldIncludeElement(_ element: Element) -> Bool {
-        guard let role = element.role() else { return false }
-
+    private func shouldIncludeElement(role: String) -> Bool {
         switch self.detailLevel {
         case .essential:
-            return ["AXButton", "AXTextField", "AXTextArea", "AXLink", "AXCheckBox", "AXRadioButton", "AXPopUpButton"]
+            ["AXButton", "AXTextField", "AXTextArea", "AXLink", "AXCheckBox", "AXRadioButton", "AXPopUpButton"]
                 .contains(role)
         case .moderate:
-            return !["AXGroup", "AXStaticText", "AXImage"].contains(role)
+            !["AXGroup", "AXStaticText", "AXImage"].contains(role)
         case .all:
-            return true
+            true
         }
     }
 
-    private func createUIElement(from element: Element, appBundleID: String, parentID: UUID?) -> UIElement {
-        let role = element.role() ?? "Unknown"
+    private func createUIElement(
+        from element: Element,
+        role: String,
+        appBundleID: String,
+        parentID: UUID?) -> UIElement
+    {
         let frame = element.frame() ?? .zero
         let isEnabled = element.isEnabled() ?? true
 
@@ -373,7 +329,7 @@ public final class OverlayManager {
             description: element.descriptionText(),
             frame: frame,
             isActionable: element.isActionSupported("AXPress"),
-            elementID: "", // Will be set later
+            elementID: "",
             appBundleID: appBundleID,
             roleDescription: element.roleDescription(),
             help: element.help(),
@@ -395,7 +351,6 @@ public final class OverlayManager {
             await self.updateHoveredElement()
         } else if eventType == .leftMouseDown, let hovered = self.hoveredElement {
             self.selectedElement = hovered
-            self.delegate?.overlayManager(self, didSelectElement: hovered)
         }
     }
 
@@ -403,46 +358,48 @@ public final class OverlayManager {
         let mouseLocation = OverlayHitTesting.accessibilityPoint(
             fromAppKit: NSEvent.mouseLocation,
             primaryScreen: NSScreen.screens.first { $0.frame.origin == .zero }?.frame)
-        let groups = self.elementGroups()
-        let groupFrames = groups.map { $0.elements.map(\.frame) }
-        let layers = OverlayHitTesting.hoverLayers(
-            elementGroups: groups.map { (ownerPID: Int($0.pid), frames: $0.elements.map(\.frame)) },
+        let hit = self.elementAtPoint(
+            mouseLocation,
             onScreenFrontToBack: self.onScreenWindows(),
             frontmostPID: NSWorkspace.shared.frontmostApplication.map { Int($0.processIdentifier) })
-        if let hit = OverlayHitTesting.hoveredElement(
-            containing: mouseLocation,
-            layers: layers,
-            groupFrames: groupFrames),
-            groups[hit.group].elements.indices.contains(hit.element)
-        {
-            let element = groups[hit.group].elements[hit.element]
-            if self.hoveredElement?.id != element.id {
-                self.hoveredElement = element
-                self.delegate?.overlayManager(self, didHoverElement: element)
-            }
-            return
-        }
-
-        // No element found
-        if self.hoveredElement != nil {
-            self.hoveredElement = nil
-            self.delegate?.overlayManager(self, didHoverElement: nil)
+        if self.hoveredElement?.id != hit?.id {
+            self.hoveredElement = hit
         }
     }
 
-    private func elementGroups() -> [(pid: pid_t, elements: [UIElement])] {
-        var groups: [(pid: pid_t, elements: [UIElement])] = []
+    func elementAtPoint(
+        _ point: CGPoint,
+        onScreenFrontToBack: [(ownerPID: Int, bounds: CGRect)],
+        frontmostPID: Int?) -> UIElement?
+    {
+        let groups = self.elementGroups()
+        let groupFrames = groups.map { $0.elements.map(\.frame) }
+        let layers = OverlayHitTesting.hoverLayers(
+            elementGroups: groups.map { (ownerPID: Int($0.pid), frames: [$0.windowFrame]) },
+            onScreenFrontToBack: onScreenFrontToBack,
+            frontmostPID: frontmostPID)
+        guard let hit = OverlayHitTesting.hoveredElement(
+            containing: point,
+            layers: layers,
+            groupFrames: groupFrames),
+            groups[hit.group].elements.indices.contains(hit.element)
+        else { return nil }
+        return groups[hit.group].elements[hit.element]
+    }
+
+    private func elementGroups() -> [(pid: pid_t, windowFrame: CGRect, elements: [UIElement])] {
+        var groups: [(pid: pid_t, windowFrame: CGRect, elements: [UIElement])] = []
         for app in self.applications {
             var current: [UIElement] = []
             for element in app.elements {
-                if element.parentID == nil, !current.isEmpty {
-                    groups.append((app.processID, current))
+                if element.windowFrame != nil, let root = current.first {
+                    groups.append((app.processID, root.windowFrame ?? root.frame, current))
                     current = []
                 }
                 current.append(element)
             }
-            if !current.isEmpty {
-                groups.append((app.processID, current))
+            if let root = current.first {
+                groups.append((app.processID, root.windowFrame ?? root.frame, current))
             }
         }
         return groups
@@ -472,33 +429,6 @@ public final class OverlayManager {
             windows.append((pid, bounds))
         }
         return windows
-    }
-
-    private func roleToElementCategory(_ role: String) -> ElementCategory {
-        switch role {
-        case "AXButton", "AXPopUpButton":
-            .button
-        case "AXTextField", "AXTextArea":
-            .textInput
-        case "AXLink":
-            .link
-        case "AXStaticText":
-            .text
-        case "AXGroup":
-            .container
-        case "AXSlider":
-            .slider
-        case "AXCheckBox":
-            .checkbox
-        case "AXRadioButton":
-            .radioButton
-        case "AXMenu", "AXMenuItem", "AXMenuBar":
-            .menu
-        case "AXTable", "AXOutline", "AXScrollArea":
-            .container
-        default:
-            .text
-        }
     }
 }
 

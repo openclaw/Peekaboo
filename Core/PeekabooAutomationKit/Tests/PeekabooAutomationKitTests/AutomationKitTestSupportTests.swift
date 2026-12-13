@@ -227,6 +227,34 @@ struct AutomationKitTestSupportTests {
     }
 
     @Test
+    func `click refusals preserve base capability reasons without consuming outcomes`() async throws {
+        let script = UIAutomationOutcomeScript()
+        let service = PlainScriptedAutomationService(outcomeScript: script)
+        service.supportsProcessGenerationPinnedClicks = false
+        service.targetedClickUnavailableReason = "No pinned delivery"
+        let provider: any UIAutomationActionOutcomeProviding = service
+        do {
+            _ = try await provider.clickWithOutcome(
+                target: .elementId("field"), clickType: .single, snapshotId: nil,
+                expectedProcessIdentity: AutomationTestFixtures.processIdentity())
+            Issue.record("Expected pinned click refusal")
+        } catch let PeekabooError.serviceUnavailable(message) {
+            #expect(message == "No pinned delivery")
+        }
+        do {
+            _ = try await provider.clickWithOutcome(
+                target: .elementId("field"), clickType: .single, snapshotId: nil,
+                windowEvidence: .init(identity: AutomationTestFixtures.windowIdentity(), bounds: .zero),
+                allowsAccessibilityValueDelivery: true)
+            Issue.record("Expected exact-window refusal")
+        } catch let PeekabooError.serviceUnavailable(message) {
+            #expect(message == "No pinned delivery")
+        }
+        #expect(service.clickCount == 0)
+        #expect(script.totalCallCount == 0)
+    }
+
+    @Test
     func `legacy targeted click permits value delivery but refuses explicit opt out`() async throws {
         let script = UIAutomationOutcomeScript(defaultResponse: .outcome(Self.outcome(evidence: .deliveryAccepted)))
         let service = PlainScriptedAutomationService(outcomeScript: script)
@@ -289,7 +317,8 @@ private final class PlainScriptedAutomationService:
     TargetedClickServiceProtocol
 {
     let uiAutomationOutcomeScript: UIAutomationOutcomeScript
-    let supportsProcessGenerationPinnedClicks = true
+    var supportsProcessGenerationPinnedClicks = true
+    var targetedClickUnavailableReason: String?
     private(set) var clickCount = 0
 
     init(outcomeScript: UIAutomationOutcomeScript) {

@@ -18,6 +18,14 @@ extension CaptureLiveCommand: AsyncRuntimeCommand {}
 @MainActor
 extension CaptureLiveCommand: CommanderBindableCommand {
     mutating func applyCommanderValues(_ values: CommanderBindableValues) throws {
+        try self.bindCaptureTarget(values)
+        self.duration = try values.decodeOption("duration", as: CLIDuration.self)
+        try self.bindCaptureSamplingAndOutput(values)
+    }
+}
+
+extension CaptureCommandSettings {
+    mutating func bindCaptureTarget(_ values: CommanderBindableValues) throws {
         self.app = values.singleOption("app")
         self.pid = try values.decodeOption("pid", as: Int32.self)
         self.mode = values.singleOption("mode")
@@ -25,12 +33,13 @@ extension CaptureLiveCommand: CommanderBindableCommand {
         self.windowIndex = try values.decodeOption("windowIndex", as: Int.self)
         self.screenIndex = try values.decodeOption("screenIndex", as: Int.self)
         self.region = values.singleOption("region")
-        if let parsedFocus: LiveCaptureFocus = try values
-            .decodeOptionEnum("captureFocus") {
+        if let parsedFocus: LiveCaptureFocus = try values.decodeOptionEnum("captureFocus") {
             self.captureFocus = parsedFocus
         }
         self.captureEngine = values.singleOption("captureEngine")
-        self.duration = try values.decodeOption("duration", as: CLIDuration.self)
+    }
+
+    mutating func bindCaptureSamplingAndOutput(_ values: CommanderBindableValues) throws {
         self.idleFps = try values.decodeOption("idleFps", as: Double.self)
         self.activeFps = try values.decodeOption("activeFps", as: Double.self)
         self.threshold = try values.decodeOption("threshold", as: Double.self)

@@ -32,13 +32,9 @@ extension PeekabooBridgeClient {
         clickType: ClickType,
         snapshotId: String?) async throws -> UIAutomationActionResult<Void>
     {
-        try await self.actionResult(
+        try await self.voidActionResult(
             for: .click(.init(target: target, clickType: clickType, snapshotId: snapshotId)),
             expectedResponse: "click")
-        { response in
-            guard case .ok = response else { return nil }
-            return ()
-        }
     }
 
     public func clickWithOutcome(
@@ -54,17 +50,13 @@ extension PeekabooBridgeClient {
                 snapshotId: snapshotId,
                 expectedProcessIdentity: expectedIdentity)
         }
-        return try await self.actionResult(
+        return try await self.voidActionResult(
             for: .targetedClick(.init(
                 target: target,
                 clickType: clickType,
                 snapshotId: snapshotId,
                 targetProcessIdentifier: Int32(targetProcessIdentifier))),
             expectedResponse: "targeted click")
-        { response in
-            guard case .ok = response else { return nil }
-            return ()
-        }
     }
 
     public func clickWithOutcome(
@@ -104,7 +96,7 @@ extension PeekabooBridgeClient {
         expectedProcessIdentity: ApplicationProcessIdentity,
         allowsAccessibilityValueDelivery: Bool?) async throws -> UIAutomationActionResult<Void>
     {
-        try await self.actionResult(
+        try await self.voidActionResult(
             for: .targetedClick(.init(
                 target: target,
                 clickType: clickType,
@@ -113,10 +105,6 @@ extension PeekabooBridgeClient {
                 expectedProcessIdentity: expectedProcessIdentity,
                 allowsAccessibilityValueDelivery: allowsAccessibilityValueDelivery)),
             expectedResponse: "generation-pinned click")
-        { response in
-            guard case .ok = response else { return nil }
-            return ()
-        }
     }
 
     public func clickWithOutcome(
@@ -157,7 +145,7 @@ extension PeekabooBridgeClient {
         windowEvidence: ExactWindowClickEvidence,
         allowsAccessibilityValueDelivery: Bool?) async throws -> UIAutomationActionResult<Void>
     {
-        try await self.actionResult(
+        try await self.voidActionResult(
             for: .targetedClick(.init(
                 target: target,
                 clickType: clickType,
@@ -168,10 +156,6 @@ extension PeekabooBridgeClient {
                 expectedWindowBounds: windowEvidence.bounds,
                 allowsAccessibilityValueDelivery: allowsAccessibilityValueDelivery)),
             expectedResponse: "exact-window click")
-        { response in
-            guard case .ok = response else { return nil }
-            return ()
-        }
     }
 
     public func typeWithOutcome(
@@ -181,7 +165,7 @@ extension PeekabooBridgeClient {
         typingDelay: Int,
         snapshotId: String?) async throws -> UIAutomationActionResult<Void>
     {
-        try await self.actionResult(
+        try await self.voidActionResult(
             for: .type(.init(
                 text: text,
                 target: target,
@@ -189,10 +173,6 @@ extension PeekabooBridgeClient {
                 typingDelay: typingDelay,
                 snapshotId: snapshotId)),
             expectedResponse: "type")
-        { response in
-            guard case .ok = response else { return nil }
-            return ()
-        }
     }
 
     public func typeActionsWithOutcome(
@@ -277,15 +257,11 @@ extension PeekabooBridgeClient {
         try request.validatePointSelector()
         let payload = PeekabooBridgeScrollRequest(request: request)
         let requiresAttestedTarget = !request.foreground
-        return try await self.actionResult(
+        return try await self.voidActionResult(
             for: request.foreground ? .scroll(payload) : .targetedScroll(payload),
             expectedResponse: "scroll",
             requiresTargetIdentity: requiresAttestedTarget,
             operationReceiptRequirement: requiresAttestedTarget ? .required : .whenAvailable)
-        { response in
-            guard case .ok = response else { return nil }
-            return ()
-        }
     }
 
     public func hotkeyWithOutcome(
@@ -378,7 +354,7 @@ extension PeekabooBridgeClient {
         clipboardClaim: GeneralPasteboardWriteClaim,
         preparation: BackgroundWindowKeyboardPreparationMode? = nil) async throws -> UIAutomationActionResult<Void>
     {
-        try await self.actionResult(
+        try await self.voidActionResult(
             for: .exactWindowTargetedHotkey(.init(
                 keys: keys,
                 holdDuration: holdDuration,
@@ -390,10 +366,6 @@ extension PeekabooBridgeClient {
             expectedResponse: "clipboard-guarded exact-window paste",
             requiresTargetIdentity: true,
             operationReceiptRequirement: .required)
-        { response in
-            guard case .ok = response else { return nil }
-            return ()
-        }
     }
 
     public func setValueWithOutcome(
@@ -472,11 +444,21 @@ extension PeekabooBridgeClient {
         }
     }
 
-    private func voidActionResult(
+    func voidActionResult(
         for request: PeekabooBridgeRequest,
-        expectedResponse: String) async throws -> UIAutomationActionResult<Void>
+        expectedResponse: String,
+        requiresTargetIdentity: Bool = false,
+        timeoutSec: TimeInterval? = nil,
+        operationReceiptRequirement: PeekabooBridgeOperationReceiptRequirement = .whenAvailable) async throws
+        -> UIAutomationActionResult<Void>
     {
-        try await self.actionResult(for: request, expectedResponse: expectedResponse) { response in
+        try await self.actionResult(
+            for: request,
+            expectedResponse: expectedResponse,
+            requiresTargetIdentity: requiresTargetIdentity,
+            timeoutSec: timeoutSec,
+            operationReceiptRequirement: operationReceiptRequirement)
+        { response in
             guard case .ok = response else { return nil }
             return ()
         }

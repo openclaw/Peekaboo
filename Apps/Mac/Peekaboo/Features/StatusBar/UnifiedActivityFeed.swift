@@ -4,7 +4,6 @@ import SwiftUI
 
 // MARK: - Activity Items
 
-/// Represents a unified activity item in the feed
 enum ActivityItem: Identifiable {
     case thinking(id: UUID = UUID(), content: String, timestamp: Date)
     case toolExecution(ToolExecution)
@@ -35,7 +34,6 @@ enum ActivityItem: Identifiable {
 
 // MARK: - Main Feed View
 
-/// Unified activity feed showing all agent activities chronologically
 struct UnifiedActivityFeed: View {
     @Environment(PeekabooAgent.self) private var agent
     @Environment(SessionStore.self) private var sessionStore
@@ -46,10 +44,8 @@ struct UnifiedActivityFeed: View {
     private var activities: [ActivityItem] {
         var items: [ActivityItem] = []
 
-        // Add messages from current session
         if let session = sessionStore.currentSession {
             for message in session.messages {
-                // Extract thinking messages
                 if message.role == .system, message.content.contains(AgentDisplayTokens.Status.planning) {
                     items.append(.thinking(
                         content: message.content.replacingOccurrences(
@@ -62,19 +58,16 @@ struct UnifiedActivityFeed: View {
             }
         }
 
-        // Add tool executions
         for execution in self.agent.toolExecutionHistory {
             items.append(.toolExecution(execution))
         }
 
-        // Add current thinking state
         if self.agent.isThinking, let thinkingContent = agent.currentThinkingContent {
             items.append(.thinking(
                 content: thinkingContent,
                 timestamp: Date()))
         }
 
-        // Sort by timestamp
         return items.sorted { $0.timestamp < $1.timestamp }
     }
 
@@ -90,7 +83,6 @@ struct UnifiedActivityFeed: View {
                                 removal: .push(from: .bottom).combined(with: .opacity)))
                     }
 
-                    // Bottom padding for better scrolling
                     Color.clear
                         .frame(height: 20)
                         .id("bottom")
@@ -102,7 +94,6 @@ struct UnifiedActivityFeed: View {
                 self.lastActivityCount = self.activities.count
             }
             .onChange(of: self.activities.count) { oldCount, newCount in
-                // Auto-scroll to new content if user isn't manually scrolling
                 if newCount > oldCount, !self.userIsScrolling {
                     withAnimation(.easeInOut(duration: 0.3)) {
                         proxy.scrollTo("bottom", anchor: .bottom)
@@ -110,14 +101,11 @@ struct UnifiedActivityFeed: View {
                 }
                 self.lastActivityCount = newCount
             }
-            // Track scroll position changes to detect user scrolling
             .onPreferenceChange(ScrollViewOffsetPreferenceKey.self) { _ in
-                // User has scrolled, disable auto-scroll temporarily
                 self.userIsScrolling = true
 
-                // Re-enable auto-scroll after a delay
                 Task {
-                    try? await Task.sleep(nanoseconds: 2_000_000_000) // 2 seconds
+                    try? await Task.sleep(for: .seconds(2))
                     self.userIsScrolling = false
                 }
             }
@@ -127,7 +115,6 @@ struct UnifiedActivityFeed: View {
 
 // MARK: - Activity Item View
 
-/// View for individual activity items
 struct ActivityItemView: View {
     let activity: ActivityItem
     @State private var isExpanded = false
@@ -160,7 +147,6 @@ struct ThinkingActivityView: View {
 
     var body: some View {
         HStack(alignment: .top, spacing: 10) {
-            // Animated brain icon
             ZStack {
                 Circle()
                     .fill(Color.purple.opacity(0.1))
@@ -171,7 +157,6 @@ struct ThinkingActivityView: View {
                     .foregroundColor(.purple)
                     .symbolEffect(.pulse, options: .repeating.speed(0.8))
 
-                // Subtle rotation ring
                 Circle()
                     .stroke(
                         LinearGradient(
@@ -222,13 +207,10 @@ struct ThinkingActivityView: View {
 struct ToolActivityView: View {
     let execution: ToolExecution
     @Binding var isExpanded: Bool
-    @State private var showingResult = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            // Main content
             HStack(alignment: .top, spacing: 10) {
-                // Tool icon with status
                 ZStack {
                     Circle()
                         .fill(self.backgroundColorForStatus)
@@ -242,7 +224,6 @@ struct ToolActivityView: View {
                 }
 
                 VStack(alignment: .leading, spacing: 3) {
-                    // Tool name and status
                     HStack(spacing: 6) {
                         Text(self.execution.toolName)
                             .font(.system(size: 11, weight: .medium))
@@ -264,13 +245,11 @@ struct ToolActivityView: View {
                         }
                     }
 
-                    // Compact summary
                     Text(self.toolSummary)
                         .font(.system(size: 11))
                         .foregroundColor(.secondary)
                         .lineLimit(self.isExpanded ? nil : 1)
 
-                    // Result preview (if completed)
                     if self.execution.status == .completed,
                        let resultSummary = ToolFormatter.toolResultSummary(
                            toolName: execution.toolName,
@@ -302,7 +281,6 @@ struct ToolActivityView: View {
 
                 Spacer(minLength: 0)
 
-                // Expand button
                 if self.hasExpandableContent {
                     Button(action: { withAnimation { self.isExpanded.toggle() } }, label: {
                         Image(systemName: self.isExpanded ? "chevron.up.circle" : "chevron.down.circle")
@@ -315,7 +293,6 @@ struct ToolActivityView: View {
             .padding(.horizontal, 12)
             .padding(.vertical, 8)
 
-            // Expanded details
             if self.isExpanded {
                 ToolDetailsView(execution: self.execution)
                     .padding(.horizontal, 12)
@@ -370,7 +347,6 @@ struct ToolDetailsView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            // Arguments
             if let arguments = execution.arguments, !arguments.isEmpty, arguments != "{}" {
                 VStack(alignment: .leading, spacing: 4) {
                     Label("Arguments", systemImage: "arrow.right.square")
@@ -387,7 +363,6 @@ struct ToolDetailsView: View {
                 }
             }
 
-            // Result
             if let result = execution.result, !result.isEmpty {
                 VStack(alignment: .leading, spacing: 4) {
                     Label("Result", systemImage: "checkmark.square")
@@ -405,7 +380,6 @@ struct ToolDetailsView: View {
                 }
             }
 
-            // Error
             if self.execution.status == .failed, let error = execution.result {
                 VStack(alignment: .leading, spacing: 4) {
                     Label("Error", systemImage: "exclamationmark.triangle")
@@ -446,7 +420,6 @@ struct MessageActivityView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .top, spacing: 10) {
-                // Avatar
                 ZStack {
                     Circle()
                         .fill(self.avatarBackgroundColor)
@@ -458,7 +431,6 @@ struct MessageActivityView: View {
                 }
 
                 VStack(alignment: .leading, spacing: 3) {
-                    // Role and timestamp
                     HStack(spacing: 6) {
                         Text(self.roleTitle)
                             .font(.system(size: 11, weight: .medium))
@@ -469,7 +441,6 @@ struct MessageActivityView: View {
                             .foregroundColor(.secondary)
                     }
 
-                    // Message content
                     if self.message.role == .assistant {
                         Text(self.assistantMarkdown)
                             .font(.system(size: 11))
@@ -484,7 +455,6 @@ struct MessageActivityView: View {
 
                 Spacer(minLength: 0)
 
-                // Expand button for long messages
                 if self.message.content.count > 150 {
                     Button(action: { withAnimation { self.isExpanded.toggle() } }, label: {
                         Image(systemName: self.isExpanded ? "chevron.up.circle" : "chevron.down.circle")
@@ -497,7 +467,6 @@ struct MessageActivityView: View {
             .padding(.horizontal, 12)
             .padding(.vertical, 8)
 
-            // Tool calls (if any)
             if !self.message.toolCalls.isEmpty, self.isExpanded {
                 VStack(alignment: .leading, spacing: 4) {
                     ForEach(self.message.toolCalls) { toolCall in

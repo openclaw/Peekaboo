@@ -15,7 +15,6 @@ struct KeyboardView: View {
             VStack(spacing: 20) {
                 SectionHeader(title: "Keyboard Testing", icon: "keyboard")
 
-                // Key press detection
                 GroupBox("Key Press Detection") {
                     VStack(spacing: 15) {
                         Text("Click the field below and press any key:")
@@ -47,7 +46,6 @@ struct KeyboardView: View {
                     }
                 }
 
-                // Modifier keys
                 GroupBox("Modifier Keys") {
                     VStack(alignment: .leading, spacing: 15) {
                         Text("Hold modifier keys and click the buttons:")
@@ -85,12 +83,10 @@ struct KeyboardView: View {
                             }
                         }
 
-                        // Current modifier display
                         ModifierStatusView()
                     }
                 }
 
-                // Hotkey combinations
                 GroupBox("Hotkey Combinations") {
                     VStack(alignment: .leading, spacing: 15) {
                         Text("Common hotkeys to test:")
@@ -139,7 +135,6 @@ struct KeyboardView: View {
                     }
                 }
 
-                // Key sequence recording
                 GroupBox("Key Sequence Recording") {
                     VStack(alignment: .leading, spacing: 15) {
                         HStack {
@@ -204,7 +199,6 @@ struct KeyboardView: View {
                     }
                 }
 
-                // Special keys
                 GroupBox("Special Keys") {
                     VStack(alignment: .leading, spacing: 10) {
                         Text("Test special key handling:")
@@ -217,18 +211,11 @@ struct KeyboardView: View {
                             GridItem(.flexible()),
                             GridItem(.flexible()),
                         ], spacing: 10) {
-                            SpecialKeyButton(key: "Escape", code: .escape)
-                            SpecialKeyButton(key: "Tab", code: .tab)
-                            SpecialKeyButton(key: "Return", code: .return)
-                            SpecialKeyButton(key: "Delete", code: .delete)
-                            SpecialKeyButton(key: "Space", code: .space)
-                            SpecialKeyButton(key: "←", code: .leftArrow)
-                            SpecialKeyButton(key: "→", code: .rightArrow)
-                            SpecialKeyButton(key: "↑", code: .upArrow)
-                            SpecialKeyButton(key: "↓", code: .downArrow)
-                            SpecialKeyButton(key: "Home", code: .home)
-                            SpecialKeyButton(key: "End", code: .end)
-                            SpecialKeyButton(key: "F1", code: .f1)
+                            ForEach([
+                                "Escape", "Tab", "Return", "Delete", "Space", "←", "→", "↑", "↓", "Home", "End", "F1",
+                            ], id: \.self) { key in
+                                SpecialKeyButton(key: key)
+                            }
                         }
                     }
                 }
@@ -243,7 +230,6 @@ struct KeyboardView: View {
     private func handleKeyPress(_ press: KeyPress) {
         var keyDescription = ""
 
-        // Add modifiers
         var modifiers: [String] = []
         if press.modifiers.contains(.command) {
             modifiers.append("⌘")
@@ -262,7 +248,6 @@ struct KeyboardView: View {
             keyDescription = modifiers.joined() + " + "
         }
 
-        // Add key
         keyDescription += press.characters.isEmpty ? "Special Key" : press.characters.uppercased()
 
         self.lastKeyPressed = keyDescription
@@ -382,7 +367,6 @@ struct HotkeyButton: View {
 
 struct SpecialKeyButton: View {
     let key: String
-    let code: KeyCode
     @EnvironmentObject var actionLogger: ActionLogger
 
     var body: some View {
@@ -393,10 +377,4 @@ struct SpecialKeyButton: View {
         .controlSize(.small)
         .accessibilityIdentifier("special-key-\(self.key)")
     }
-}
-
-enum KeyCode {
-    case escape, tab, `return`, delete, space
-    case leftArrow, rightArrow, upArrow, downArrow
-    case home, end, f1
 }

@@ -1,8 +1,3 @@
-//
-//  UIAXHelpers.swift
-//  PeekabooCore
-//
-
 import AppKit
 import AXorcist
 import Foundation
@@ -40,7 +35,6 @@ func sanitizedMenuText(_ value: String?) -> String? {
 @_spi(Testing) public func normalizedMenuTitle(_ value: String?) -> String? {
     guard let sanitized = sanitizedMenuText(value) else { return nil }
 
-    // Normalize common accelerator / ellipsis variants
     let ellipsisReplaced = sanitized
         .replacingOccurrences(of: "…", with: "")
         .replacingOccurrences(of: "\u{2026}", with: "")

@@ -1,8 +1,3 @@
-//
-//  MenuService+List.swift
-//  PeekabooCore
-//
-
 import AppKit
 import AXorcist
 import CoreGraphics

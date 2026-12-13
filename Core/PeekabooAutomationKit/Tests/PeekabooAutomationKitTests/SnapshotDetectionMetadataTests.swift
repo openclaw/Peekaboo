@@ -5,6 +5,54 @@ import Testing
 @MainActor
 struct SnapshotDetectionMetadataTests {
     @Test(arguments: [false, true])
+    func `reconstruction preserves element evidence and cache policy`(inMemory: Bool) async throws {
+        let storage = Self.storage()
+        defer { try? FileManager.default.removeItem(at: storage) }
+        let memory = InMemorySnapshotManager()
+        let manager: any SnapshotManagerProtocol = inMemory ? memory : SnapshotManager(snapshotStorageURL: storage)
+        let id = try await manager.createSnapshot()
+        let truncation = DetectionTruncationInfo(deadlineReached: true)
+        let buttons = [
+            DetectedElement(id: "B1", type: .button, label: "Old", bounds: .zero),
+            DetectedElement(
+                id: "B1",
+                type: .button,
+                label: "New",
+                bounds: .zero,
+                attributes: ["confidence": "0.876", "axEnabledKnown": "false", "isValueSettable": "true"]),
+        ]
+        let result = ElementDetectionResult(
+            snapshotId: id, screenshotPath: "", elements: DetectedElements(buttons: buttons),
+            metadata: DetectionMetadata(
+                detectionTime: 0, elementCount: 2, method: "fixture", warnings: ["APP:Fixture", "WINDOW:Sheet"],
+                isDialog: true, truncationInfo: truncation))
+        try await manager.storeDetectionResult(snapshotId: id, result: result)
+        if inMemory {
+            let direct = try #require(try await memory.getDetectionResult(snapshotId: id))
+            #expect(direct.elements.buttons.count == 2)
+            #expect(direct.metadata.method == "fixture")
+            memory.entries[id]?.detectionResult = nil
+            #expect(try await memory.getDetectionResult(snapshotId: id) == nil)
+            memory.entries[id]?.snapshotData.annotatedPath = "annotated.png"
+        }
+
+        let loaded = try #require(try await manager.getDetectionResult(snapshotId: id))
+        #expect(loaded.screenshotPath == (inMemory ? "annotated.png" : ""))
+        #expect(loaded.metadata.method == (inMemory ? "memory-cache" : "snapshot-cache"))
+        #expect(loaded.metadata.isDialog == !inMemory)
+        #expect(loaded.metadata.truncationInfo == (inMemory ? nil : truncation))
+        #expect(loaded.metadata.windowContext?.applicationName == "Fixture")
+        #expect(loaded.metadata.windowContext?.windowTitle == "Sheet")
+        #expect(loaded.metadata.windowContext?.focusedElement == nil)
+        #expect(loaded.elements.buttons.count == 1)
+        let button = try #require(loaded.elements.buttons.first)
+        #expect(button.label == "New")
+        #expect(button.knownIsEnabled == nil)
+        #expect(button.isValueSettable == true)
+        #expect(button.attributes["confidence"] == "0.88")
+    }
+
+    @Test(arguments: [false, true])
     func `disk detection classification survives reopening the manager`(partial: Bool) async throws {
         let storage = Self.storage()
         defer { try? FileManager.default.removeItem(at: storage) }

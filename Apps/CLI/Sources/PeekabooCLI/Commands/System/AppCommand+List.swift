@@ -22,10 +22,7 @@ extension AppCommand {
             """
         )
 
-        @Flag(help: "Include hidden apps")
         var includeHidden = false
-
-        @Flag(help: "Include background apps")
         var includeBackground = false
         @RuntimeStorage var runtime: CommandRuntime?
 
@@ -56,7 +53,6 @@ extension AppCommand {
             }
         }
 
-        /// Enumerate running applications, apply filtering flags, and emit the chosen output representation.
         @MainActor
         mutating func run(using runtime: CommandRuntime) async throws {
             self.runtime = runtime

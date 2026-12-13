@@ -138,13 +138,10 @@ extension ScriptedUIAutomationActionOutcomeProviding {
         snapshotId: String?,
         targetProcessIdentifier: pid_t) async throws -> UIAutomationActionResult<Void>
     {
-        guard let service = self as? any TargetedClickServiceProtocol,
-              service.supportsTargetedClicks
-        else {
-            throw PeekabooError.serviceUnavailable(
-                self.targetedCapabilityReason(
-                    (self as? any TargetedClickServiceProtocol)?.targetedClickUnavailableReason,
-                    fallback: "This automation test double does not support process-targeted clicks"))
+        let service = try self.targetedClickService(
+            fallback: "This automation test double does not support process-targeted clicks")
+        {
+            $0.supportsTargetedClicks
         }
         let targetIdentity = self.outcomeTargetIdentity(
             targetProcessIdentifier: targetProcessIdentifier)
@@ -166,14 +163,10 @@ extension ScriptedUIAutomationActionOutcomeProviding {
         snapshotId: String?,
         expectedProcessIdentity: ApplicationProcessIdentity) async throws -> UIAutomationActionResult<Void>
     {
-        guard let service = self as? any TargetedClickServiceProtocol,
-              service.supportsTargetedClicks,
-              service.supportsProcessGenerationPinnedClicks
-        else {
-            throw PeekabooError.serviceUnavailable(
-                self.targetedCapabilityReason(
-                    (self as? any TargetedClickServiceProtocol)?.targetedClickUnavailableReason,
-                    fallback: "This automation test double does not support process-generation-pinned clicks"))
+        let service = try self.targetedClickService(
+            fallback: "This automation test double does not support process-generation-pinned clicks")
+        {
+            $0.supportsTargetedClicks && $0.supportsProcessGenerationPinnedClicks
         }
         let targetIdentity = try self.outcomeTargetIdentity(
             expectedProcessIdentity: expectedProcessIdentity)
@@ -196,15 +189,11 @@ extension ScriptedUIAutomationActionOutcomeProviding {
         expectedProcessIdentity: ApplicationProcessIdentity,
         allowsAccessibilityValueDelivery: Bool) async throws -> UIAutomationActionResult<Void>
     {
-        guard let service = self as? any TargetedClickServiceProtocol,
-              service.supportsTargetedClicks,
-              service.supportsProcessGenerationPinnedClicks,
-              allowsAccessibilityValueDelivery || service.supportsTargetedClickAccessibilityValueDelivery
-        else {
-            throw PeekabooError.serviceUnavailable(
-                self.targetedCapabilityReason(
-                    (self as? any TargetedClickServiceProtocol)?.targetedClickUnavailableReason,
-                    fallback: "This automation test double does not support process-generation-pinned clicks"))
+        let service = try self.targetedClickService(
+            fallback: "This automation test double does not support process-generation-pinned clicks")
+        {
+            $0.supportsTargetedClicks && $0.supportsProcessGenerationPinnedClicks &&
+                (allowsAccessibilityValueDelivery || $0.supportsTargetedClickAccessibilityValueDelivery)
         }
         let targetIdentity = try self.outcomeTargetIdentity(
             expectedProcessIdentity: expectedProcessIdentity)
@@ -228,14 +217,7 @@ extension ScriptedUIAutomationActionOutcomeProviding {
         expectedWindowIdentity: WindowMutationIdentity,
         expectedWindowBounds: CGRect) async throws -> UIAutomationActionResult<Void>
     {
-        guard let service = self as? any ExactWindowTargetedClickServiceProtocol,
-              service.supportsExactWindowTargetedClicks
-        else {
-            throw PeekabooError.serviceUnavailable(
-                self.targetedCapabilityReason(
-                    (self as? any TargetedClickServiceProtocol)?.targetedClickUnavailableReason,
-                    fallback: "This automation test double does not support exact-window clicks"))
-        }
+        let service = try self.exactWindowClickService { $0.supportsExactWindowTargetedClicks }
         let targetIdentity = try self.outcomeTargetIdentity(
             expectedWindowIdentity: expectedWindowIdentity,
             expectedWindowBounds: expectedWindowBounds)
@@ -259,14 +241,9 @@ extension ScriptedUIAutomationActionOutcomeProviding {
         windowEvidence: ExactWindowClickEvidence,
         allowsAccessibilityValueDelivery: Bool) async throws -> UIAutomationActionResult<Void>
     {
-        guard let service = self as? any ExactWindowTargetedClickServiceProtocol,
-              service.supportsExactWindowTargetedClicks,
-              allowsAccessibilityValueDelivery || service.supportsTargetedClickAccessibilityValueDelivery
-        else {
-            throw PeekabooError.serviceUnavailable(
-                self.targetedCapabilityReason(
-                    (self as? any TargetedClickServiceProtocol)?.targetedClickUnavailableReason,
-                    fallback: "This automation test double does not support exact-window clicks"))
+        let service = try self.exactWindowClickService {
+            $0.supportsExactWindowTargetedClicks &&
+                (allowsAccessibilityValueDelivery || $0.supportsTargetedClickAccessibilityValueDelivery)
         }
         let targetIdentity = try self.outcomeTargetIdentity(
             expectedWindowIdentity: windowEvidence.identity,
@@ -639,6 +616,31 @@ extension ScriptedUIAutomationActionOutcomeProviding {
             return configuredIdentity
         }
         return (try? expectedIdentity.coalescing(configuredIdentity)) ?? expectedIdentity
+    }
+
+    private func targetedClickService(
+        fallback: String,
+        supports: (any TargetedClickServiceProtocol) -> Bool) throws -> any TargetedClickServiceProtocol
+    {
+        let service = self as? any TargetedClickServiceProtocol
+        guard let service, supports(service) else {
+            throw PeekabooError.serviceUnavailable(
+                self.targetedCapabilityReason(service?.targetedClickUnavailableReason, fallback: fallback))
+        }
+        return service
+    }
+
+    private func exactWindowClickService(
+        supports: (any ExactWindowTargetedClickServiceProtocol) -> Bool) throws
+        -> any ExactWindowTargetedClickServiceProtocol
+    {
+        guard let service = self as? any ExactWindowTargetedClickServiceProtocol, supports(service) else {
+            throw PeekabooError.serviceUnavailable(
+                self.targetedCapabilityReason(
+                    (self as? any TargetedClickServiceProtocol)?.targetedClickUnavailableReason,
+                    fallback: "This automation test double does not support exact-window clicks"))
+        }
+        return service
     }
 
     private func targetedCapabilityReason(_ reason: String?, fallback: String) -> String {

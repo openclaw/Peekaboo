@@ -20,49 +20,23 @@ private struct ClickCommandOutputContext {
     let startTime: Date
 }
 
-/// Click on UI elements identified in the current snapshot using intelligent element finding and smart waiting.
 @available(macOS 14.0, *)
 @MainActor
 struct ClickCommand: ActionOutputFormattable, ErrorHandlingCommand, OutputFormattable, RuntimeBackedCommand {
-    @Argument(help: "Element text or query to click")
     var query: String?
-
-    @Option(help: "Snapshot ID, or 'latest' (uses latest if not specified)")
     var snapshot: String?
-
-    @Option(help: "Opaque element ID copied from current see output")
     var on: String?
-
     @OptionGroup var target: InteractionTargetOptions
-
-    @Option(
-        help: "x,y — background: relative to the snapshot window; foreground: target-relative with " +
-            "target flags, global without them. --global overrides either mode"
-    )
     var at: String?
 
-    @Flag(help: "Treat --at as global screen coordinates instead of snapshot-window or target-relative coordinates")
     var global = false
-
-    @Option(help: "Maximum time to wait for an element (bare values are milliseconds)")
     var waitFor: CLIDuration = .seconds(5)
 
-    @Flag(help: "Double-click instead of single click")
     var double = false
-
-    @Flag(help: "Right-click (secondary click)")
     var right = false
-
-    @Flag(help: "Middle-click with the center mouse button")
     var middle = false
-
-    @Flag(help: "Triple-click instead of single click")
     var triple = false
-
-    @Flag(help: "Press and hold for 1.2 seconds at a stationary point (requires --foreground)")
     var longPress = false
-
-    @Option(help: "Modifier keys for an exact foreground click: cmd,shift,option")
     var modifiers: CLIModifierList?
 
     @OptionGroup var focusOptions: FocusCommandOptions
@@ -155,7 +129,6 @@ struct ClickCommand: ActionOutputFormattable, ErrorHandlingCommand, OutputFormat
                     try await self.focusApplicationIfNeeded(snapshotId: observation.focusSnapshotId(for: self.target))
                 }
 
-                // Use whichever element ID parameter was provided
                 let elementId = self.on
 
                 if let elementId {
@@ -180,7 +153,6 @@ struct ClickCommand: ActionOutputFormattable, ErrorHandlingCommand, OutputFormat
                         snapshotWindowContext = cached.windowContext
                         waitResult = WaitForElementResult(found: true, element: cached.element, waitTime: 0)
                     } else {
-                        // Click by element ID with auto-wait
                         waitResult = try await AutomationServiceBridge.waitForElement(
                             automation: self.services.automation,
                             target: clickTarget,
@@ -205,7 +177,6 @@ struct ClickCommand: ActionOutputFormattable, ErrorHandlingCommand, OutputFormat
                         clickTarget = .elementId(cached.element.id)
                         waitResult = WaitForElementResult(found: true, element: cached.element, waitTime: 0)
                     } else {
-                        // Find element by query with auto-wait
                         clickTarget = .query(searchQuery)
                         waitResult = try await AutomationServiceBridge.waitForElement(
                             automation: self.services.automation,
@@ -224,7 +195,6 @@ struct ClickCommand: ActionOutputFormattable, ErrorHandlingCommand, OutputFormat
                     }
 
                 } else {
-                    // This case should not be reachable due to the validate() method
                     throw ValidationError("No target specified for click.")
                 }
             }
@@ -678,10 +648,7 @@ struct ClickCommand: ActionOutputFormattable, ErrorHandlingCommand, OutputFormat
                 expectedWindowBounds: expectedWindowBounds
             )
         } else {
-            // Foreground delivery is documented as "focus target and send a foreground mouse
-            // click". Element/query targets are resolved to their adjusted screen point and
-            // dispatched as a real coordinate click so double/right-click semantics hold,
-            // instead of silently degrading to an AX press.
+            // Foreground double and right clicks require a real mouse event, not an AX press.
             let resolvedPoint = try await self.foregroundMousePoint(
                 for: target,
                 resolvedElement: context.resolvedElement,
@@ -742,9 +709,7 @@ struct ClickCommand: ActionOutputFormattable, ErrorHandlingCommand, OutputFormat
             // A cancelled interaction must abort, not fall back to stale bounds and still click.
             throw error
         } catch let error as PeekabooError where Self.isUnsafeForegroundPointFallback(error) {
-            // The captured window moved, disappeared, resized, or changed owner. Falling back to the
-            // snapshot midpoint would synthesize a coordinate click at stale screen coordinates in
-            // whatever app is frontmost, so abort instead.
+            // Stale snapshot coordinates could click an unrelated frontmost app.
             throw error
         } catch {
             self.logger.debug("Foreground click point resolution fell back to bounds: \(error.localizedDescription)")
@@ -835,7 +800,7 @@ struct ClickCommand: ActionOutputFormattable, ErrorHandlingCommand, OutputFormat
                 options: self.focusOptions,
                 services: self.services
             )
-            try await Task.sleep(nanoseconds: 100_000_000)
+            try await Task.sleep(for: .milliseconds(100), clock: .suspending)
             return
         }
 
@@ -847,7 +812,7 @@ struct ClickCommand: ActionOutputFormattable, ErrorHandlingCommand, OutputFormat
         )
 
         // Brief delay to ensure focus is complete before interacting
-        try await Task.sleep(nanoseconds: 100_000_000)
+        try await Task.sleep(for: .milliseconds(100), clock: .suspending)
     }
 
     private func validateBackgroundClickOptions() throws {
@@ -864,8 +829,6 @@ struct ClickCommand: ActionOutputFormattable, ErrorHandlingCommand, OutputFormat
             throw ValidationError("Focus options require --foreground for click")
         }
     }
-
-    // Error handling is provided by ErrorHandlingCommand protocol
 }
 
 // MARK: - Click result presentation
@@ -1082,7 +1045,7 @@ extension ClickCommand {
         ) {
             // Brief delay to ensure click is processed. Cancellation is no longer discardable:
             // once delivery returned, every failure must retain its canonical mutation state.
-            try await Task.sleep(nanoseconds: 20_000_000) // 0.02 seconds
+            try await Task.sleep(for: .milliseconds(20), clock: .suspending)
 
             // Advance every host watermark before publishing the bound result.
             await InteractionObservationInvalidator.invalidateAfterClickMutation(

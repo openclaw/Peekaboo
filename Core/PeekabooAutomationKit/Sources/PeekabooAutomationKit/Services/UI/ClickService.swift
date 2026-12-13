@@ -587,7 +587,6 @@ public final class ClickService {
         snapshotId: String?,
         destination: SyntheticClickDestination) async throws -> DesktopActionOutcome
     {
-        // First try to find in snapshot data if available (much faster)
         var found = false
         var clickFrame: CGRect?
         var resolvedElement: DetectedElement?
@@ -618,7 +617,6 @@ public final class ClickService {
             }
         }
 
-        // Perform click if element found
         if found, let frame = clickFrame {
             try self.requireExactWindowForTargetedSynthesis(
                 targetProcessIdentifier: destination.processIdentifier,
@@ -720,7 +718,7 @@ public final class ClickService {
                     captureReceipt: DesktopOperationPlan.CaptureReceipt(target: .foreground),
                     validatesProcessIdentity: false,
                     allowsAccessibilityValueDelivery: true))
-            try await Task.sleep(nanoseconds: 60_000_000) // 60ms
+            try await Task.sleep(for: .milliseconds(60))
 
             if self.isFocusedTextInput(expectedIdentifier: normalizedExpectedIdentifier) {
                 return
@@ -828,7 +826,6 @@ public final class ClickService {
         let axApp = AXApp(app)
         let appElement = axApp.element
 
-        // Search recursively
         return self.searchElement(in: appElement, matching: queryLower)
     }
 
@@ -845,7 +842,6 @@ public final class ClickService {
 
     @MainActor
     private func searchElement(in element: Element, matching query: String) -> Element? {
-        // Check current element
         let title = element.title()?.lowercased() ?? ""
         let label = element.label()?.lowercased() ?? ""
         let value = element.stringValue()?.lowercased() ?? ""
@@ -857,7 +853,6 @@ public final class ClickService {
             return element
         }
 
-        // Search children
         if let children = element.children() {
             for child in children {
                 if let found = searchElement(in: child, matching: query) {
@@ -956,7 +951,7 @@ public final class ClickService {
 
     private func performLongPress(at point: CGPoint) async throws {
         try self.syntheticInputDriver.move(to: point)
-        try await Task.sleep(nanoseconds: 50_000_000) // 50ms
+        try await Task.sleep(for: .milliseconds(50))
         try await self.syntheticInputDriver.pressHold(at: point, button: .left, duration: 1.2)
     }
 }
@@ -1506,7 +1501,3 @@ extension ClickService {
         }
     }
 }
-
-// MARK: - Extensions for ClickType
-
-// CustomStringConvertible conformance is now in PeekabooFoundation

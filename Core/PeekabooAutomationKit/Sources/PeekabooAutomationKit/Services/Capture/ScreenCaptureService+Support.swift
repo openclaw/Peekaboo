@@ -1,8 +1,3 @@
-//
-//  ScreenCaptureService+Support.swift
-//  PeekabooCore
-//
-
 import Foundation
 @preconcurrency import ScreenCaptureKit
 

@@ -123,7 +123,6 @@ extension SnapshotManager {
         let url = self.snapshotStorageURLOverride ?? FileManager.default.homeDirectoryForCurrentUser
             .appendingPathComponent(".peekaboo/snapshots")
 
-        // Ensure the directory exists
         try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
 
         return url
@@ -281,10 +280,6 @@ extension SnapshotManager {
         return watermark
     }
 
-    func writeImplicitLatestInvalidationWatermark(_ date: Date) throws {
-        try self.writeImplicitLatestInvalidationState(through: date, preserving: nil, preservedAt: nil)
-    }
-
     func writeImplicitLatestInvalidationState(
         through cutoff: Date,
         preserving snapshotId: String?,
@@ -392,13 +387,6 @@ extension SnapshotManager {
                 try? FileManager.default.removeItem(at: self.implicitLatestPreservationURL)
             }
             return existed
-        }
-    }
-
-    func clearImplicitLatestPreservation(ifMatching snapshotId: String) throws {
-        try self.withImplicitLatestInvalidationLock(mode: .write) {
-            guard self.readImplicitLatestPreservationUnlocked()?.snapshotId == snapshotId else { return }
-            try? FileManager.default.removeItem(at: self.implicitLatestPreservationURL)
         }
     }
 
@@ -555,162 +543,6 @@ extension SnapshotManager {
             preservation: preservation)
     }
 
-    func convertElementTypeToRole(_ type: ElementType) -> String {
-        switch type {
-        case .button: "AXButton"
-        case .textField: "AXTextField"
-        case .link: "AXLink"
-        case .image: "AXImage"
-        case .group: "AXGroup"
-        case .slider: "AXSlider"
-        case .checkbox: "AXCheckBox"
-        case .menu: "AXMenu"
-        case .staticText: "AXStaticText"
-        case .radioButton: "AXRadioButton"
-        case .menuItem: "AXMenuItem"
-        case .window: "AXWindow"
-        case .dialog: "AXDialog"
-        case .other: "AXUnknown"
-        }
-    }
-
-    func convertRoleToElementType(_ role: String) -> ElementType {
-        switch role {
-        case "AXButton": .button
-        case "AXTextField", "AXTextArea": .textField
-        case "AXLink": .link
-        case "AXImage": .image
-        case "AXGroup": .group
-        case "AXSlider": .slider
-        case "AXCheckBox": .checkbox
-        case "AXMenu": .menu
-        case "AXMenuItem": .menuItem
-        case "AXStaticText": .staticText
-        case "AXRadioButton": .radioButton
-        case "AXWindow": .window
-        case "AXDialog": .dialog
-        default: .other
-        }
-    }
-
-    func organizeElementsByType(_ elements: [DetectedElement]) -> DetectedElements {
-        var buttons: [DetectedElement] = []
-        var textFields: [DetectedElement] = []
-        var links: [DetectedElement] = []
-        var images: [DetectedElement] = []
-        var groups: [DetectedElement] = []
-        var sliders: [DetectedElement] = []
-        var checkboxes: [DetectedElement] = []
-        var menus: [DetectedElement] = []
-        var other: [DetectedElement] = []
-
-        for element in elements {
-            switch element.type {
-            case .button: buttons.append(element)
-            case .textField: textFields.append(element)
-            case .link: links.append(element)
-            case .image: images.append(element)
-            case .group: groups.append(element)
-            case .slider: sliders.append(element)
-            case .checkbox: checkboxes.append(element)
-            case .menu, .menuItem: menus.append(element)
-            case .other, .staticText, .radioButton, .window, .dialog: other.append(element)
-            }
-        }
-
-        return DetectedElements(
-            buttons: buttons,
-            textFields: textFields,
-            links: links,
-            images: images,
-            groups: groups,
-            sliders: sliders,
-            checkboxes: checkboxes,
-            menus: menus,
-            other: other)
-    }
-
-    func applyWindowContext(_ context: WindowContext, to snapshotData: inout UIAutomationSnapshot) {
-        snapshotData.applicationName = context.applicationName ?? snapshotData.applicationName
-        snapshotData.applicationBundleId = context.applicationBundleId ?? snapshotData.applicationBundleId
-        snapshotData.applicationProcessId = context.applicationProcessId ?? snapshotData.applicationProcessId
-        snapshotData.windowTitle = context.windowTitle ?? snapshotData.windowTitle
-        snapshotData.windowBounds = context.windowBounds ?? snapshotData.windowBounds
-        snapshotData.windowMutationIdentity = context.windowMutationIdentity ?? snapshotData.windowMutationIdentity
-        snapshotData.focusedElement = context.focusedElement
-        if let windowID = context.windowID {
-            snapshotData.windowID = CGWindowID(windowID)
-        }
-    }
-
-    func applyLegacyWarnings(_ warnings: [String], to snapshotData: inout UIAutomationSnapshot) {
-        for warning in warnings {
-            if warning.hasPrefix("APP:") || warning.hasPrefix("app:") {
-                snapshotData.applicationName = String(warning.dropFirst(4))
-            } else if warning.hasPrefix("WINDOW:") || warning.hasPrefix("window:") {
-                snapshotData.windowTitle = String(warning.dropFirst(7))
-            } else if warning.hasPrefix("BOUNDS:"),
-                      let boundsData = String(warning.dropFirst(7)).data(using: .utf8),
-                      let bounds = try? JSONDecoder().decode(CGRect.self, from: boundsData)
-            {
-                snapshotData.windowBounds = bounds
-            } else if warning.hasPrefix("WINDOW_ID:"),
-                      let windowID = CGWindowID(String(warning.dropFirst(10)))
-            {
-                snapshotData.windowID = windowID
-            } else if warning.hasPrefix("AX_IDENTIFIER:") {
-                snapshotData.windowAXIdentifier = String(warning.dropFirst(14))
-            }
-        }
-    }
-
-    func buildWarnings(from snapshotData: UIAutomationSnapshot) -> [String] {
-        var warnings: [String] = []
-        if let appName = snapshotData.applicationName {
-            warnings.append("APP:\(appName)")
-        }
-        if let windowTitle = snapshotData.windowTitle {
-            warnings.append("WINDOW:\(windowTitle)")
-        }
-        if let windowBounds = snapshotData.windowBounds,
-           let boundsData = try? JSONEncoder().encode(windowBounds),
-           let boundsString = String(data: boundsData, encoding: .utf8)
-        {
-            warnings.append("BOUNDS:\(boundsString)")
-        }
-        if let windowID = snapshotData.windowID {
-            warnings.append("WINDOW_ID:\(windowID)")
-        }
-        if let axIdentifier = snapshotData.windowAXIdentifier {
-            warnings.append("AX_IDENTIFIER:\(axIdentifier)")
-        }
-        return warnings
-    }
-
-    func windowContext(from snapshotData: UIAutomationSnapshot) -> WindowContext? {
-        guard snapshotData.applicationName != nil ||
-            snapshotData.applicationBundleId != nil ||
-            snapshotData.applicationProcessId != nil ||
-            snapshotData.windowTitle != nil ||
-            snapshotData.windowID != nil ||
-            snapshotData.windowBounds != nil ||
-            snapshotData.windowMutationIdentity != nil
-            || snapshotData.focusedElement != nil
-        else {
-            return nil
-        }
-
-        return WindowContext(
-            applicationName: snapshotData.applicationName,
-            applicationBundleId: snapshotData.applicationBundleId,
-            applicationProcessId: snapshotData.applicationProcessId,
-            windowTitle: snapshotData.windowTitle,
-            windowID: snapshotData.windowID.map(Int.init),
-            windowBounds: snapshotData.windowBounds,
-            windowMutationIdentity: snapshotData.windowMutationIdentity,
-            focusedElement: snapshotData.focusedElement)
-    }
-
     func countScreenshots(in snapshotURL: URL) -> Int {
         let files = try? FileManager.default.contentsOfDirectory(at: snapshotURL, includingPropertiesForKeys: nil)
         return files?.count(where: { $0.pathExtension == "png" }) ?? 0
@@ -741,7 +573,6 @@ extension SnapshotManager {
         if let pid = Int32(snapshotId) {
             return pid
         }
-        // For new timestamp-based IDs, return 0
         return 0
     }
 

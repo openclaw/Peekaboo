@@ -88,8 +88,8 @@ preserve that evidence instead of inferring success from an absence of errors.
 
 The default agent/MCP authority is background-only. Foreground operations require explicit consent, and catalogs expose
 only actions supported by the session's authority. Once an action may have been dispatched, later validation or cleanup
-failure must preserve uncertainty and retry safety. See [automation](automation.md), [security](security.md), and
-[background computer-use testing](https://github.com/openclaw/Peekaboo/blob/main/docs/testing/background-computer-use.md) for the action contract and proof requirements.
+failure must preserve uncertainty and retry safety. See [automation](automation.md) and [security](security.md)
+for the action contract.
 
 Service orchestration and AppKit-facing state use `MainActor`. Blocking native work and socket waits use bounded workers
 or transport queues so they do not hold the main actor or Swift's cooperative executor. A timeout does not necessarily

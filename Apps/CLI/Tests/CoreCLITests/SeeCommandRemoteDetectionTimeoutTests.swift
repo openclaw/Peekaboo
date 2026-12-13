@@ -68,7 +68,7 @@ private final class MockTimeoutAwareAutomationService: DetectElementsRequestTime
     ) async throws -> ElementDetectionResult {
         self.timeoutAwareCalls += 1
         self.recordedRequestTimeoutSec = requestTimeoutSec
-        try await Task.sleep(nanoseconds: 20_000_000)
+        try await Task.sleep(for: .milliseconds(20), clock: .suspending)
 
         if requestTimeoutSec < self.minimumRequestTimeoutSec {
             throw PeekabooError.timeout("remote detectElements request timed out")

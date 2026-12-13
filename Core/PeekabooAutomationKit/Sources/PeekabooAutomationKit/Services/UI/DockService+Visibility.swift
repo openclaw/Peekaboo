@@ -60,14 +60,6 @@ extension DockService {
         }
     }
 
-    func hideDockImpl() async throws {
-        _ = try await self.setDockVisibilityActionResult(hidden: true)
-    }
-
-    func showDockImpl() async throws {
-        _ = try await self.setDockVisibilityActionResult(hidden: false)
-    }
-
     func isDockAutoHiddenImpl() async -> Bool {
         do {
             return try await self.readDockAutoHidden()

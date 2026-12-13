@@ -228,7 +228,7 @@ extension UIAutomationService {
                     warnings: accumulatedWarnings)
             }
 
-            try await Task.sleep(nanoseconds: retryInterval)
+            try await Task.sleep(for: .nanoseconds(retryInterval))
         }
 
         self.logger.debug("Element not found after \(timeout)s timeout")

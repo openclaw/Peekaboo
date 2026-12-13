@@ -1,8 +1,3 @@
-//
-//  MenuService+MenuExtraWindows.swift
-//  PeekabooCore
-//
-
 import AppKit
 import CoreGraphics
 import Foundation
@@ -26,13 +21,11 @@ extension MenuService {
         var items: [MenuExtraInfo] = []
         let displayBounds = self.activeDisplayBounds()
 
-        // Preferred: call LSUIElement helper (AppKit context) to get WindowServer view like Ice.
         if let helperItems = self.getMenuBarItemsViaHelper(displayBounds: displayBounds), !helperItems.isEmpty {
             self.logger.debug("MenuService helper returned \(helperItems.count) items")
             return helperItems
         }
 
-        // Preferred path: CGS menuBarItems window list (private API, mirrored from Ice).
         let cgsIDs = cgsMenuBarWindowIDs(onScreen: true, activeSpace: true)
         let legacyIDs = cgsProcessMenuBarWindowIDs(onScreenOnly: true)
         // Window ordering is part of selected-leaf evidence. A Set's iteration order would make
@@ -45,7 +38,6 @@ extension MenuService {
             """)
         var seenIDs = Set<CGWindowID>()
         if !combinedIDs.isEmpty {
-            // Use CGWindow metadata per window ID to resolve owner/bundle.
             for id in combinedIDs {
                 if let item = self.makeMenuExtra(from: id, displayBounds: displayBounds) {
                     items.append(item)
@@ -58,7 +50,6 @@ extension MenuService {
             self.logger.debug("CGS menuBarItems returned 0 ids; falling back to CGWindowList")
         }
 
-        // Fallback: public CGWindowList heuristics.
         let windowList = CGWindowListCopyWindowInfo(
             [.optionAll, .excludeDesktopElements],
             kCGNullWindowID) as? [[String: Any]] ?? []
@@ -237,7 +228,6 @@ extension MenuService {
               let ids = json["window_ids"] as? [UInt32]
         else { return nil }
 
-        // Enrich each window ID locally via CGWindowList so we can keep coordinates/owner.
         var items: [MenuExtraInfo] = []
         for id in ids {
             if let item = self.makeMenuExtra(from: CGWindowID(id), displayBounds: displayBounds) {
@@ -290,7 +280,6 @@ extension MenuService {
         var bundleID: String?
         if let app = NSRunningApplication(processIdentifier: ownerPID) {
             bundleID = app.bundleIdentifier
-            // If window title is empty, prefer localized app name for display.
             if windowTitle.isEmpty, let appName = app.localizedName {
                 return MenuExtraInfo(
                     title: self.makeMenuExtraDisplayName(

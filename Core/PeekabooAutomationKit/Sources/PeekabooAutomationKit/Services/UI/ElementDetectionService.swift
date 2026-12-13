@@ -823,7 +823,7 @@ extension ElementDetectionService {
 @_spi(Testing) public enum ElementDetectionWebFocusRetryDelay {
     @_spi(Testing) public static func wait(nanoseconds: UInt64 = 150_000_000) async -> Bool {
         do {
-            try await Task.sleep(nanoseconds: nanoseconds)
+            try await Task.sleep(for: .nanoseconds(nanoseconds))
         } catch {
             return false
         }
