@@ -114,7 +114,8 @@ enum InteractionTargetPointResolver {
 
     private static func parsedCoordinateResolution(_ coordinateString: String) throws
     -> InteractionTargetPointResolution {
-        let components = coordinateString.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }
+        let components = coordinateString.split(separator: ",", omittingEmptySubsequences: false)
+            .map { $0.trimmingCharacters(in: .whitespaces) }
         guard components.count == 2,
               let x = Double(components[0]),
               let y = Double(components[1]), x.isFinite, y.isFinite

@@ -60,7 +60,8 @@ extension DragTool {
     }
 
     func parseCoordinates(_ coordString: String, parameterName: String, background: Bool = false) throws -> CGPoint {
-        let parts = coordString.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }
+        let parts = coordString.split(separator: ",", omittingEmptySubsequences: false)
+            .map { $0.trimmingCharacters(in: .whitespaces) }
 
         guard parts.count == 2 else {
             throw CoordinateParseError(
