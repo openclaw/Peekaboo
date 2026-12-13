@@ -165,7 +165,6 @@ public struct SeeTool: MCPTool {
             _ = try await self.generateAnnotationIfNeeded(
                 annotate: request.annotate,
                 observation: observation,
-                elements: elements,
                 detectedElements: detectedElements,
                 snapshot: snapshot)
             let responseImages = try self.responseImageData(
@@ -225,7 +224,6 @@ public struct SeeTool: MCPTool {
         snapshot: UISnapshot, isNew: Bool)
     {
         if let snapshotId {
-            // Try to get existing snapshot
             let hostHasSnapshot = try await self.context.snapshots.listSnapshots().contains {
                 $0.id == snapshotId
             }
@@ -291,7 +289,6 @@ public struct SeeTool: MCPTool {
     private func generateAnnotationIfNeeded(
         annotate: Bool,
         observation: DesktopObservationResult,
-        elements: [UIElement],
         detectedElements: [AutomationDetectedElement],
         snapshot: UISnapshot) async throws -> String?
     {
@@ -453,14 +450,7 @@ public struct SeeTool: MCPTool {
             result: actionResult) ?? diagnostics
     }
 
-    // Removed getRolePrefix - no longer needed after refactoring to use main UIElement struct
-
-    /// Element boxes are opt-in, and this sender-side gate is the single default-off
-    /// decision: skip persisting/dispatching the event entirely unless
-    /// `PEEKABOO_VISUAL_ELEMENT_BOXES` or `visualizer.elementDetectionEnabled` in
-    /// `~/.peekaboo/config.json` turns them on. The Mac app's settings toggle writes
-    /// this same config key, so one switch governs both processes; the renderer draws
-    /// whatever event it receives once the master visualizer switch is on.
+    /// Gate element boxes at the sender so disabled events are neither persisted nor dispatched.
     static func elementDetectionVisualsEnabled(
         environment: [String: String],
         configuration: PeekabooAutomation.Configuration?) -> Bool
@@ -488,10 +478,7 @@ public struct SeeTool: MCPTool {
             return
         }
 
-        // Element bounds use global accessibility coordinates (top-left origin)
-        // but the overlay windows are positioned in global AppKit coordinates
-        // (bottom-left origin). Flip against the primary display — without this
-        // the highlights render vertically mirrored across the screen.
+        // Flip AX's top-left origin to AppKit's bottom-left origin against the primary display.
         let screens = self.context.screens.listScreens()
         let primaryFrame = (screens.first(where: \.isPrimary) ?? screens.first)?.frame
         let map = Dictionary(

@@ -231,7 +231,7 @@ extension ImageTool {
         operation: String) async throws
     {
         do {
-            try await Task.sleep(nanoseconds: 50_000_000)
+            try await Task.sleep(for: .milliseconds(50))
         } catch {
             throw ObservationActionResultSupport.preservingFailure(
                 error,

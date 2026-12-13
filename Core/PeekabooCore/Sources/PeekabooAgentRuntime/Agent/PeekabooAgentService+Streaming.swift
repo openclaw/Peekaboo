@@ -166,8 +166,7 @@ extension PeekabooAgentService {
         configuration: StreamingLoopConfiguration,
         maxSteps: Int,
         initialMessages: [ModelMessage],
-        queueMode: QueueMode = .oneAtATime,
-        pendingUserMessages: [ModelMessage] = [],
+        queueMode _: QueueMode = .oneAtATime,
         imageContextID: String = UUID().uuidString,
         imageStore: AgentToolMCPImageStore = .shared,
         onCheckpoint: ((StreamingLoopOutcome) -> Void)? = nil) async throws -> StreamingLoopOutcome
@@ -190,42 +189,27 @@ extension PeekabooAgentService {
                 configuration: configuration,
                 maxSteps: maxSteps,
                 initialMessages: initialMessages,
-                queueMode: queueMode,
-                pendingUserMessages: pendingUserMessages,
                 toolContext: toolContext,
                 onCheckpoint: onCheckpoint)
         }
     }
 
-    // swiftlint:disable:next function_parameter_count
     private func runStreamingLoopBody(
         configuration: StreamingLoopConfiguration,
         maxSteps: Int,
         initialMessages: [ModelMessage],
-        queueMode: QueueMode,
-        pendingUserMessages: [ModelMessage],
         toolContext: ToolHandlingContext,
         onCheckpoint: ((StreamingLoopOutcome) -> Void)?) async throws -> StreamingLoopOutcome
     {
         var state = StreamingLoopState(messages: initialMessages)
         let resolvedConfiguration = TachikomaConfiguration.resolve(.current)
 
-        // Queue of pending user messages (set by caller). For now, this is empty
-        // and will be injected by higher-level chat loop when we add that support.
-        var queuedMessages: [ModelMessage] = pendingUserMessages
         var reachedStepLimit = false
         var usageAccumulator = AgentUsageAccumulator()
 
         for stepIndex in 0..<maxSteps {
             try Task.checkCancellation()
             self.logStreamingStepStart(stepIndex, tools: configuration.tools)
-
-            // If queue mode is "all" and we have queued messages, inject them
-            // before the next turn so the model sees them together.
-            if queueMode == .all, !queuedMessages.isEmpty {
-                state.messages.append(contentsOf: queuedMessages)
-                queuedMessages.removeAll()
-            }
 
             if let options = configuration.enhancementOptions {
                 _ = await self.refreshDesktopContextIfNeeded(
@@ -352,12 +336,6 @@ extension PeekabooAgentService {
 
             if stepIndex == maxSteps - 1 {
                 reachedStepLimit = true
-            }
-
-            // If queue mode is one-at-a-time, inject exactly one queued message (if any)
-            if queueMode == .oneAtATime, let next = queuedMessages.first {
-                state.messages.append(next)
-                queuedMessages.removeFirst()
             }
         }
 
@@ -584,38 +562,6 @@ extension PeekabooAgentService {
             toolResults: []))
     }
 
-    func appendAnthropicReasoningBlock(
-        text: String,
-        signature: String?,
-        type: String,
-        model: LanguageModel? = nil,
-        configuration: TachikomaConfiguration,
-        peekabooConfiguration: ConfigurationManager? = nil,
-        to messages: inout [ModelMessage])
-    {
-        var customData = ["anthropic.thinking.type": type]
-        if let model, let target = ReasoningReplayTarget(
-            model: model,
-            configuration: configuration,
-            peekabooConfiguration: peekabooConfiguration)
-        {
-            customData["anthropic.thinking.model"] = target.modelId
-            customData["tachikoma.reasoning.provider"] = target.provider
-            customData["tachikoma.reasoning.model"] = target.modelId
-            if let endpointIdentity = target.endpointIdentity {
-                customData["tachikoma.reasoning.base_url"] = endpointIdentity
-            }
-        }
-        if let signature, !signature.isEmpty {
-            customData["anthropic.thinking.signature"] = signature
-        }
-        messages.append(ModelMessage(
-            role: .assistant,
-            content: [.text(text)],
-            channel: .thinking,
-            metadata: .init(customData: customData)))
-    }
-
     func appendReasoningBlock(
         _ block: ProviderReasoningBlock,
         model: LanguageModel,
@@ -650,16 +596,13 @@ extension PeekabooAgentService {
         messages.append(contentsOf: nativeMessages)
 
         for block in response.reasoning where !nativeMessages.containsReasoningBlock(block) {
-            messages.append(ModelMessage(
-                role: .assistant,
-                content: [.text(block.text)],
-                channel: .thinking,
-                metadata: .init(customData: self.reasoningMetadata(
-                    for: block,
-                    model: model,
-                    configuration: configuration,
-                    peekabooConfiguration: peekabooConfiguration,
-                    provider: provider))))
+            self.appendReasoningBlock(
+                block,
+                model: model,
+                configuration: configuration,
+                peekabooConfiguration: peekabooConfiguration,
+                provider: provider,
+                to: &messages)
         }
 
         let toolCalls = response.toolCalls ?? []

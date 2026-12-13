@@ -350,18 +350,15 @@ public final class AgentSessionManager: @unchecked Sendable {
         if let sessionDirectory {
             self.sessionDirectory = sessionDirectory.standardizedFileURL
         } else {
-            // Default to ~/.peekaboo/sessions/
             let homeDir = self.fileManager.homeDirectoryForCurrentUser
             self.sessionDirectory = homeDir.appendingPathComponent(".peekaboo/sessions").standardizedFileURL
         }
 
-        // Create session directory if it doesn't exist
         try self.fileManager.createDirectory(at: self.sessionDirectory, withIntermediateDirectories: true)
     }
 
     /// List all available sessions
     public func listSessions() -> [SessionSummary] {
-        // List all available sessions
         do {
             let sessionFiles = try fileManager.contentsOfDirectory(
                 at: self.sessionDirectory,
@@ -398,7 +395,6 @@ public final class AgentSessionManager: @unchecked Sendable {
 
     /// Save a session to persistent storage
     public func saveSession(_ session: AgentSession) throws {
-        // Save a session to persistent storage
         let sessionFile = try self.sessionFileURL(for: session.id)
         let data = try JSONEncoder().encode(session)
         try data.write(to: sessionFile, options: .atomic)
@@ -414,7 +410,6 @@ public final class AgentSessionManager: @unchecked Sendable {
             return cachedSession
         }
 
-        // Load from disk
         guard self.fileManager.fileExists(atPath: sessionFile.path) else {
             return nil
         }
@@ -433,22 +428,10 @@ public final class AgentSessionManager: @unchecked Sendable {
 
     /// Delete a session
     public func deleteSession(id: String) async throws {
-        // Delete a session
         let sessionFile = try self.sessionFileURL(for: id)
         try self.fileManager.removeItem(at: sessionFile)
 
         self.sessionCache.removeValue(forKey: id)
-    }
-
-    /// Clean up expired sessions
-    public func cleanupExpiredSessions() async throws {
-        // Clean up expired sessions
-        let sessions = self.listSessions()
-        let expiredSessions = sessions.filter { self.isSessionExpired($0.lastAccessedAt) }
-
-        for session in expiredSessions {
-            try await self.deleteSession(id: session.id)
-        }
     }
 
     // MARK: - Private Methods
@@ -510,7 +493,6 @@ public final class AgentSessionManager: @unchecked Sendable {
     private func evictOldCacheEntries() {
         guard self.sessionCache.count > Self.maxCacheSize else { return }
 
-        // Remove oldest entries
         let excess = self.sessionCache.count - Self.maxCacheSize
         guard excess > 0 else { return }
 

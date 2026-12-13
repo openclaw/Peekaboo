@@ -16,12 +16,6 @@ public struct ShellTool: MCPTool {
     /// Max time to wait for pipe EOF after the process deadline fires.
     private static let postTimeoutDrainSeconds: TimeInterval = 0.5
 
-    /// Poll interval while waiting for post-timeout pipe EOF.
-    private static let drainPollNanoseconds: UInt64 = 10_000_000
-
-    /// Poll interval for the detached waitpid reaper.
-    private static let reaperPollNanoseconds: UInt64 = 1_000_000_000
-
     /// Hard ceiling so a detached reaper cannot live forever if waitpid never succeeds.
     static let backgroundReaperMaxDurationSeconds: TimeInterval = 60
 
@@ -162,10 +156,7 @@ public struct ShellTool: MCPTool {
         }
     }
 
-    /// Returns an explicit timeout, or `nil` when the caller omitted timeout (unlimited).
-    ///
-    /// Invalid values (non-finite, <= 0) are treated as omitted so we never invent a
-    /// silent default deadline that changes the legacy MCP contract.
+    /// Omitted and invalid timeouts both mean unlimited under the MCP contract.
     static func resolveTimeout(_ raw: Double?) -> TimeInterval? {
         guard let raw, raw.isFinite, raw > 0 else {
             return nil
@@ -240,10 +231,7 @@ public struct ShellTool: MCPTool {
         return pid
     }
 
-    /// Waits for process exit, or terminates its launch-owned process group after an explicit timeout.
-    ///
-    /// The timeout path deliberately does not reap the group leader between SIGTERM and SIGKILL. Its
-    /// zombie PID therefore cannot be recycled into an unrelated process group during the grace period.
+    /// Keep the group leader unreaped between SIGTERM and SIGKILL so its PID cannot be recycled.
     private static func waitForExit(
         processIdentifier pid: pid_t,
         timeout: TimeInterval?) async -> ShellProcessExit
@@ -316,11 +304,7 @@ public struct ShellTool: MCPTool {
         return await (outputTask.value, errorTask.value)
     }
 
-    /// Waits for pipe EOF, the drain deadline, or caller cancellation.
-    ///
-    /// Cancellation must stop the readers immediately. Swallowing `CancellationError` from
-    /// `Task.sleep` keeps polling until the deadline and can leave an aborted agent turn
-    /// blocked for the remaining drain window.
+    /// Stop readers on cancellation so an aborted turn never waits out the remaining drain window.
     static func waitForPostTimeoutDrain(
         isFinished: @escaping @Sendable () -> Bool,
         stop: @escaping @Sendable () -> Void,
@@ -337,7 +321,7 @@ public struct ShellTool: MCPTool {
                 return
             }
             do {
-                try await Task.sleep(nanoseconds: self.drainPollNanoseconds)
+                try await Task.sleep(for: .milliseconds(10))
             } catch {
                 stop()
                 return
@@ -368,7 +352,7 @@ public struct ShellTool: MCPTool {
                 return
             }
             do {
-                try await Task.sleep(nanoseconds: self.reaperPollNanoseconds)
+                try await Task.sleep(for: .seconds(1))
             } catch {
                 return
             }

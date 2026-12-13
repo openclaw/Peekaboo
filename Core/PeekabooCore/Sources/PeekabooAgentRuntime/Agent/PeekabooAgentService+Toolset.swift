@@ -26,10 +26,7 @@ extension PeekabooAgentService {
         return filtered
     }
 
-    /// Builds the final Agent catalog before acquiring a remote browser scope.
-    ///
-    /// When browser survives filtering, only that already-admitted tool is rebuilt with the session-scoped
-    /// client. This keeps filter evaluation single-shot and prevents browser-disabled runs from opening a scope.
+    /// Filter once before acquiring a remote scope. Only an admitted browser needs a session-scoped client.
     func buildExecutionToolset(
         for model: LanguageModel,
         agentSessionID: String,
@@ -57,7 +54,7 @@ extension PeekabooAgentService {
             Self.$toolConstructionExecutionAuthority.withValue(executionAuthority) {
                 Self.$toolConstructionBrowserClient.withValue(browserClient) {
                     AgentToolConstructionContext.$browserCapabilities.withValue(browserCapabilities) {
-                        self.createBrowserTool()
+                        self.makeAgentTool(from: BrowserTool(context: self.makeToolContext()))
                     }
                 }
             }
@@ -135,60 +132,36 @@ extension PeekabooAgentService {
 
     /// Create AgentTool instances from native Peekaboo tools
     public func createAgentTools() -> [Tachikoma.AgentTool] {
-        // Create AgentTool instances from native Peekaboo tools
-        var agentTools: [Tachikoma.AgentTool] = []
-
-        // Vision tools
-        agentTools.append(createSeeTool())
-        agentTools.append(createInspectUITool())
-        agentTools.append(createVerifyStateTool())
-        agentTools.append(createImageTool())
-        agentTools.append(createCaptureTool())
-        agentTools.append(createAnalyzeTool())
-        agentTools.append(createBrowserTool())
-
-        // UI automation tools
-        agentTools.append(createClickTool())
-        agentTools.append(createTypeTool())
-        agentTools.append(createSetValueTool())
-        agentTools.append(createSelectTextTool())
-        agentTools.append(createActionTool())
-        agentTools.append(createScrollTool())
-        agentTools.append(createPressTool())
-        agentTools.append(createDragTool())
-        agentTools.append(createMoveTool())
-
-        // Window management
-        agentTools.append(createWindowTool())
-
-        // Menu interaction
-        agentTools.append(createMenuTool())
-
-        // Dialog handling
-        agentTools.append(createDialogTool())
-
-        // Dock management
-        agentTools.append(createDockTool())
-
-        // Application tools
-        agentTools.append(createAppTool()) // Full app management (launch, quit, focus, etc.)
-
-        // Space management
-        agentTools.append(createSpaceTool())
-
-        // System tools
-        agentTools.append(createPermissionsTool())
-        agentTools.append(createSleepTool())
-        agentTools.append(createClipboardTool())
-        agentTools.append(createPasteTool())
-
-        // Shell tool
-        agentTools.append(createShellTool())
-
-        // Completion tools
-        agentTools.append(createDoneTool())
-        agentTools.append(createNeedInfoTool())
-
-        return agentTools
+        [
+            self.makeAgentTool(from: SeeTool(context: self.makeToolContext())),
+            self.makeAgentTool(from: InspectUITool(context: self.makeToolContext())),
+            self.createVerifyStateTool(),
+            self.makeAgentTool(from: ImageTool(context: self.makeToolContext())),
+            self.makeAgentTool(from: CaptureTool(context: self.makeToolContext())),
+            self.makeAgentTool(from: AnalyzeTool()),
+            self.makeAgentTool(from: BrowserTool(context: self.makeToolContext())),
+            self.makeAgentTool(from: ClickTool(context: self.makeToolContext())),
+            self.makeAgentTool(from: TypeTool(context: self.makeToolContext())),
+            self.createSetValueTool(),
+            self.makeAgentTool(from: SelectTextTool(context: self.makeToolContext())),
+            self.makeAgentTool(from: ActionTool(context: self.makeToolContext())),
+            self.makeAgentTool(from: ScrollTool(context: self.makeToolContext())),
+            self.makeAgentTool(from: PressTool(context: self.makeToolContext())),
+            self.makeAgentTool(from: DragTool(context: self.makeToolContext())),
+            self.makeAgentTool(from: MoveTool(context: self.makeToolContext())),
+            self.makeAgentTool(from: WindowTool(context: self.makeToolContext())),
+            self.makeAgentTool(from: MenuTool(context: self.makeToolContext())),
+            self.makeAgentTool(from: DialogTool(context: self.makeToolContext())),
+            self.makeAgentTool(from: DockTool(context: self.makeToolContext())),
+            self.makeAgentTool(from: AppTool(context: self.makeToolContext())),
+            self.makeAgentTool(from: SpaceTool(context: self.makeToolContext())),
+            self.makeAgentTool(from: PermissionsTool(context: self.makeToolContext())),
+            self.makeAgentTool(from: SleepTool()),
+            self.makeAgentTool(from: ClipboardTool(context: self.makeToolContext())),
+            self.makeAgentTool(from: PasteTool(context: self.makeToolContext())),
+            self.createShellTool(),
+            self.createDoneTool(),
+            self.createNeedInfoTool(),
+        ]
     }
 }

@@ -400,14 +400,11 @@ extension PeekabooAgentService {
 
     /// List available sessions
     public func listSessions() async throws -> [SessionSummary] {
-        // List available sessions
         self.sessionManager.listSessions()
-        // SessionSummary is already returned from listSessions()
     }
 
     /// Get detailed session information
     public func getSessionInfo(sessionId: String) async throws -> AgentSession? {
-        // Get detailed session information
         try await self.sessionManager.loadSession(id: sessionId)
     }
 

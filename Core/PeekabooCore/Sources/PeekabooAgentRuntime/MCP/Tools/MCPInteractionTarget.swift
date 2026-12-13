@@ -180,37 +180,6 @@ struct MCPInteractionFocusResult {
             failureHint: "Observe the focused target before deciding whether to retry.")
     }
 
-    func preservingLeafResultFailure(
-        _ error: any Error,
-        leafOutcome: DesktopActionOutcome,
-        leafTarget: DesktopActionTargetReceipt?,
-        operation: String) -> DesktopActionFailure
-    {
-        let leafFailure = error as? DesktopActionFailure ?? .preDispatchRefusal(
-            reason: .operationUnsupported,
-            message: error.localizedDescription,
-            causeDescription: String(describing: error))
-        var sequence = self.resultSequence()
-        let step = DesktopActionSequenceAccumulator.Step.reportedOutcome(
-            leafOutcome,
-            defaultDispatchedUnitCount: .one)
-        if let leafTarget {
-            sequence.record(
-                step,
-                targetIdentity: nil,
-                targetReceipt: leafTarget,
-                attribution: .operationTarget)
-        } else {
-            sequence.record(step)
-        }
-        return sequence.failure(
-            combining: leafFailure,
-            operation: operation,
-            message: "\(operation) returned untrustworthy target evidence after its exact setup focus completed.",
-            hint: "Observe the focused target before deciding whether to retry.",
-            causeDescription: leafFailure.causeDescription ?? error.localizedDescription)
-    }
-
     private func resultSequence(
         targetProjectionPolicy: UIAutomationActionResultSequenceAccumulator.TargetProjectionPolicy = .commonScope)
         -> UIAutomationActionResultSequenceAccumulator
