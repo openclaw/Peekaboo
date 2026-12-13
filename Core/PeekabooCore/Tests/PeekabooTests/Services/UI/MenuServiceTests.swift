@@ -1,8 +1,3 @@
-//
-//  MenuServiceTests.swift
-//  PeekabooCore
-//
-
 import CoreGraphics
 import Foundation
 import os
@@ -184,7 +179,7 @@ struct MenuServiceTests {
 
         let firstAllowed = budget.allowVisit(depth: 1, logger: logger, context: "start")
         #expect(firstAllowed)
-        try await Task.sleep(nanoseconds: 2_000_000)
+        try await Task.sleep(for: .milliseconds(2))
         let secondAllowed = budget.allowVisit(depth: 1, logger: logger, context: "later")
         #expect(secondAllowed == false)
     }

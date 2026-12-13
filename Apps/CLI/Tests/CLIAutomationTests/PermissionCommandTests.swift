@@ -133,37 +133,3 @@ private struct PermissionRequestResultForTest: Codable {
     let prompt_triggered: Bool
     let granted: Bool?
 }
-
-#if !PEEKABOO_SKIP_AUTOMATION
-extension PermissionCommandTests {
-    fileprivate static func balancedJSON(in text: Substring) -> String? {
-        var curly = 0
-        var square = 0
-        var end: String.Index?
-
-        for index in text.indices {
-            let char = text[index]
-            if char == "{" {
-                curly += 1
-            }
-            if char == "}" {
-                curly -= 1
-            }
-            if char == "[" {
-                square += 1
-            }
-            if char == "]" {
-                square -= 1
-            }
-
-            if curly == 0 && square == 0 && (char == "}" || char == "]") {
-                end = text.index(after: index)
-                break
-            }
-        }
-
-        guard let end else { return nil }
-        return String(text.prefix(upTo: end))
-    }
-}
-#endif

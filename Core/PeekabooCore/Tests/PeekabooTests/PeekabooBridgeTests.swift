@@ -168,16 +168,7 @@ struct PeekabooBridgeTests {
         #expect(ambiguous.code == .invalidRequest)
     }
 
-    @Test
-    func `handshake negotiates version`() async throws {
-        let server = await MainActor.run {
-            PeekabooBridgeServer(
-                services: PeekabooServices(),
-                hostKind: .gui,
-                allowlistedTeams: [],
-                allowlistedBundles: [])
-        }
-
+    private func performGUIHandshake(_ server: PeekabooBridgeServer) async throws -> PeekabooBridgeHandshakeResponse? {
         let identity = PeekabooBridgeClientIdentity(
             bundleIdentifier: "dev.peeka.cli",
             teamIdentifier: "TEAMID",
@@ -196,8 +187,22 @@ struct PeekabooBridgeTests {
 
         guard case let .handshake(handshake) = response else {
             Issue.record("Expected handshake response, got \(response)")
-            return
+            return nil
         }
+        return handshake
+    }
+
+    @Test
+    func `handshake negotiates version`() async throws {
+        let server = await MainActor.run {
+            PeekabooBridgeServer(
+                services: PeekabooServices(),
+                hostKind: .gui,
+                allowlistedTeams: [],
+                allowlistedBundles: [])
+        }
+
+        guard let handshake = try await self.performGUIHandshake(server) else { return }
 
         #expect(handshake.negotiatedVersion == PeekabooBridgeConstants.protocolVersion)
         #expect(handshake.supportedOperations.contains(PeekabooBridgeOperation.permissionsStatus))
@@ -592,26 +597,7 @@ struct PeekabooBridgeTests {
                 allowlistedBundles: [])
         }
 
-        let identity = PeekabooBridgeClientIdentity(
-            bundleIdentifier: "dev.peeka.cli",
-            teamIdentifier: "TEAMID",
-            processIdentifier: getpid(),
-            hostname: Host.current().name)
-
-        let request = PeekabooBridgeRequest.handshake(
-            .init(
-                protocolVersion: PeekabooBridgeConstants.protocolVersion,
-                client: identity,
-                requestedHostKind: .gui))
-
-        let requestData = try JSONEncoder.peekabooBridgeEncoder().encode(request)
-        let responseData = await server.decodeAndHandle(requestData, peer: nil)
-        let response = try self.decode(responseData)
-
-        guard case let .handshake(handshake) = response else {
-            Issue.record("Expected handshake response, got \(response)")
-            return
-        }
+        guard let handshake = try await self.performGUIHandshake(server) else { return }
 
         #expect(handshake.supportedOperations.contains(.daemonStatus) == false)
         #expect(handshake.supportedOperations.contains(.relaunchApplicationWithOptions) == false)
@@ -627,26 +613,7 @@ struct PeekabooBridgeTests {
                 allowlistedBundles: [])
         }
 
-        let identity = PeekabooBridgeClientIdentity(
-            bundleIdentifier: "dev.peeka.cli",
-            teamIdentifier: "TEAMID",
-            processIdentifier: getpid(),
-            hostname: Host.current().name)
-
-        let request = PeekabooBridgeRequest.handshake(
-            .init(
-                protocolVersion: PeekabooBridgeConstants.protocolVersion,
-                client: identity,
-                requestedHostKind: .gui))
-
-        let requestData = try JSONEncoder.peekabooBridgeEncoder().encode(request)
-        let responseData = await server.decodeAndHandle(requestData, peer: nil)
-        let response = try self.decode(responseData)
-
-        guard case let .handshake(handshake) = response else {
-            Issue.record("Expected handshake response, got \(response)")
-            return
-        }
+        guard let handshake = try await self.performGUIHandshake(server) else { return }
 
         #expect(!handshake.supportedOperations.contains(.targetedHotkey))
         #expect(handshake.enabledOperations?.contains(.targetedHotkey) != true)
@@ -662,26 +629,7 @@ struct PeekabooBridgeTests {
                 allowlistedBundles: [])
         }
 
-        let identity = PeekabooBridgeClientIdentity(
-            bundleIdentifier: "dev.peeka.cli",
-            teamIdentifier: "TEAMID",
-            processIdentifier: getpid(),
-            hostname: Host.current().name)
-
-        let request = PeekabooBridgeRequest.handshake(
-            .init(
-                protocolVersion: PeekabooBridgeConstants.protocolVersion,
-                client: identity,
-                requestedHostKind: .gui))
-
-        let requestData = try JSONEncoder.peekabooBridgeEncoder().encode(request)
-        let responseData = await server.decodeAndHandle(requestData, peer: nil)
-        let response = try self.decode(responseData)
-
-        guard case let .handshake(handshake) = response else {
-            Issue.record("Expected handshake response, got \(response)")
-            return
-        }
+        guard let handshake = try await self.performGUIHandshake(server) else { return }
 
         #expect(!handshake.supportedOperations.contains(.setValue))
         #expect(!handshake.supportedOperations.contains(.performAction))
@@ -1585,9 +1533,7 @@ extension PeekabooBridgeTests {
         do {
             try await remote.hotkey(keys: "cmd,l", holdDuration: 50, targetProcessIdentifier: getpid())
             Issue.record("Expected Event Synthesizing permission error")
-        } catch PeekabooError.permissionDeniedEventSynthesizing {
-            // Expected.
-        }
+        } catch PeekabooError.permissionDeniedEventSynthesizing {}
     }
 
     @Test
@@ -1966,9 +1912,6 @@ extension PeekabooBridgeTests {
             socketPath: "/tmp/nonexistent-\(UUID().uuidString).sock",
             requestTimeoutSec: 1)
 
-        // The resolved capabilities are rebuilt inside RemotePeekabooServices; every advertised
-        // dialog capability must survive that rebuild, or a no-target `dialog click` refuses even
-        // though the host advertises system-alert discovery.
         let discoveryCapable = RemotePeekabooServices(
             client: client,
             dialogCapabilities: RemoteDialogCapabilities(
@@ -2179,25 +2122,7 @@ extension PeekabooBridgeTests {
                 allowlistedBundles: [])
         }
 
-        let identity = PeekabooBridgeClientIdentity(
-            bundleIdentifier: "dev.peeka.cli",
-            teamIdentifier: "TEAMID",
-            processIdentifier: getpid(),
-            hostname: Host.current().name)
-
-        let request = PeekabooBridgeRequest.handshake(
-            .init(
-                protocolVersion: PeekabooBridgeConstants.protocolVersion,
-                client: identity,
-                requestedHostKind: .gui))
-        let requestData = try JSONEncoder.peekabooBridgeEncoder().encode(request)
-        let responseData = await server.decodeAndHandle(requestData, peer: nil)
-        let response = try self.decode(responseData)
-
-        guard case let .handshake(handshake) = response else {
-            Issue.record("Expected handshake response, got \(response)")
-            return
-        }
+        guard let handshake = try await self.performGUIHandshake(server) else { return }
 
         #expect(!handshake.supportedOperations.contains(.targetedHotkey))
         #expect(!handshake.supportedOperations.contains(.exactWindowTargetedClick))

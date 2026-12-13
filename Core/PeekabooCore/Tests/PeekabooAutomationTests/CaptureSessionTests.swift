@@ -543,7 +543,7 @@ private final class AlwaysFailingScreenCaptureService: ScreenCaptureServiceProto
     }
 }
 
-private struct NoOpScreenCaptureService: ScreenCaptureServiceProtocol {
+struct NoOpScreenCaptureService: ScreenCaptureServiceProtocol {
     func captureScreen(
         displayIndex: Int?,
         visualizerMode: CaptureVisualizerMode,

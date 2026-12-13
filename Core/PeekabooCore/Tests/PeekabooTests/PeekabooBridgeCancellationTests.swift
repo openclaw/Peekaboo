@@ -581,7 +581,9 @@ struct PeekabooBridgeCancellationTests {
         let dialogs = CancellationTestDialogService()
         defer { dialogs.releaseWorker() }
         let server = PeekabooBridgeServer(
-            services: CancellationTestDialogServices(dialogs: dialogs),
+            services: DialogOverrideServices(
+                base: StubServices(snapshots: InMemorySnapshotManager()),
+                dialogs: dialogs),
             allowlistedTeams: [],
             allowlistedBundles: [],
             allowedOperations: [.prepareDialogAction, .exactDialogClickButton, .permissionsStatus],
@@ -751,52 +753,6 @@ struct PeekabooBridgeCancellationTests {
 
 private enum CancellationTestError: Error {
     case timedOutWaitingForCondition
-}
-
-@MainActor
-private final class CancellationTestDialogServices: PeekabooBridgeServiceProviding {
-    private let base = StubServices(snapshots: InMemorySnapshotManager())
-    let dialogs: any DialogServiceProtocol
-
-    init(dialogs: any DialogServiceProtocol) {
-        self.dialogs = dialogs
-    }
-
-    var permissions: PermissionsService {
-        self.base.permissions
-    }
-
-    var screenCapture: any ScreenCaptureServiceProtocol {
-        self.base.screenCapture
-    }
-
-    var automation: any UIAutomationServiceProtocol {
-        self.base.automation
-    }
-
-    var windows: any WindowManagementServiceProtocol {
-        self.base.windows
-    }
-
-    var applications: any ApplicationServiceProtocol {
-        self.base.applications
-    }
-
-    var menu: any MenuServiceProtocol {
-        self.base.menu
-    }
-
-    var dock: any DockServiceProtocol {
-        self.base.dock
-    }
-
-    var snapshots: any SnapshotManagerProtocol {
-        self.base.snapshots
-    }
-
-    var desktopObservation: any DesktopObservationServiceProtocol {
-        self.base.desktopObservation
-    }
 }
 
 private enum CancellationTestDialogReadStage: Sendable, Equatable {

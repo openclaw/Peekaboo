@@ -40,7 +40,6 @@ struct MCPToolExecutionTests {
     func `Sleep tool execution with valid duration`() async throws {
         try await MCPToolTestHelpers.withContext {
             let tool = SleepTool()
-            // Use a shorter duration for testing
             let args = ToolArguments(raw: ["duration": 1])
 
             let start = Date()
@@ -700,25 +699,6 @@ struct MCPToolExecutionTests {
                 applicationInfo: application,
                 windowInfo: window))
         })
-    }
-
-    private static func observationSpanNames(from response: ToolResponse) -> [String] {
-        guard case let .object(meta) = response.meta,
-              case let .object(observation)? = meta["observation"],
-              case let .object(timings)? = observation["timings"],
-              case let .array(spans)? = timings["spans"]
-        else {
-            return []
-        }
-
-        return spans.compactMap { span in
-            guard case let .object(spanPayload) = span,
-                  case let .string(name)? = spanPayload["name"]
-            else {
-                return nil
-            }
-            return name
-        }
     }
 
     private static func coordinateContext(from response: ToolResponse) -> [String: Value]? {
@@ -1441,13 +1421,10 @@ struct MCPToolErrorHandlingTests {
         try await MCPToolTestHelpers.withContext(automation: automation) {
             let tool = TypeTool()
 
-            // Pass number where string expected
             let args = ToolArguments(raw: ["text": 12345, "foreground": true])
 
             let response = try await tool.execute(arguments: args)
 
-            // Tool should either convert or error gracefully
-            // TypeTool should convert number to string
             #expect(response.isError == false)
         }
 
@@ -1464,14 +1441,12 @@ struct MCPToolErrorHandlingTests {
         try await MCPToolTestHelpers.withContext {
             let tool = ClickTool()
 
-            // ClickTool actually has no required parameters - it will error if no valid input is provided
             let args = ToolArguments(raw: [:])
 
             let response = try await tool.execute(arguments: args)
             #expect(response.isError == true)
 
             if case let .text(text: error, annotations: _, _meta: _) = response.content.first {
-                // Should mention that it needs some input like query, on, or coords
                 #expect(error.lowercased().contains("specify") || error.lowercased().contains("provide") || error
                     .lowercased().contains("must"))
             }
@@ -1653,7 +1628,6 @@ struct MCPToolIntegrationTests {
 
     @Test
     func `Tool execution with complex arguments`() async throws {
-        // Test tools that accept complex nested arguments
         let automation = await MainActor.run { MockAutomationService(accessibilityGranted: true) }
         let screenCapture = await MainActor.run { MockScreenCaptureService(screenRecordingGranted: true) }
         try await MCPToolTestHelpers.withContext(automation: automation, screenCapture: screenCapture) {
@@ -1668,7 +1642,6 @@ struct MCPToolIntegrationTests {
 
             let response = try await tool.execute(arguments: args)
 
-            // Can't guarantee Safari is running, but we can verify the tool handles arguments
             if response.isError {
                 if case let .text(text: error, annotations: _, _meta: _) = response.content.first {
                     #expect(!error.isEmpty)
