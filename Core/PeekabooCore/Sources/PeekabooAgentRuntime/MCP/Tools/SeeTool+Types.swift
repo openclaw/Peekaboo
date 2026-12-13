@@ -27,14 +27,7 @@ struct SeeRequest {
         self.annotate = arguments.getBool("annotate") ?? false
         self.ocr = arguments.getBool("ocr") ?? false
         self.webFocus = arguments.getBool("web_focus") ?? false
-        switch arguments.getValue(for: "fresh") {
-        case nil:
-            self.fresh = false
-        case let .bool(value)?:
-            self.fresh = value
-        default:
-            throw PeekabooError.invalidInput("fresh must be a boolean")
-        }
+        self.fresh = try arguments.observationFreshness()
         self.includeElements = arguments.getBool(ObservedElementTableMetadata.argumentName) ?? false
         if let rawROI = arguments.getString("roi")?.trimmingCharacters(in: .whitespacesAndNewlines),
            !rawROI.isEmpty
@@ -49,18 +42,7 @@ struct SeeRequest {
         } else {
             self.roi = nil
         }
-        self.traversalBudget = try AXTraversalBudget.resolved(
-            maxDepth: Self.positiveInt("max_depth", in: arguments),
-            maxElementCount: Self.positiveInt("max_elements", in: arguments),
-            maxChildrenPerNode: Self.positiveInt("max_children", in: arguments))
-    }
-
-    private static func positiveInt(_ key: String, in arguments: ToolArguments) throws -> Int? {
-        guard let value = try arguments.validatedInt(key) else { return nil }
-        guard value > 0 else {
-            throw PeekabooError.invalidInput("\(key) must be a positive integer")
-        }
-        return value
+        self.traversalBudget = try arguments.observationTraversalBudget()
     }
 
     private static func captureEngine(_ rawValue: String?) throws -> CaptureEnginePreference {

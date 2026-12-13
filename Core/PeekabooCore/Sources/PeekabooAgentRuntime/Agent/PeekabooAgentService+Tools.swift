@@ -570,137 +570,13 @@ extension PeekabooAgentService {
             })
     }
 
-    // MARK: - Vision Tools
-
-    public func createSeeTool() -> AgentTool {
-        self.makeAgentTool(from: SeeTool(context: self.makeToolContext()))
-    }
-
-    public func createInspectUITool() -> AgentTool {
-        self.makeAgentTool(from: InspectUITool(context: self.makeToolContext()))
-    }
-
     public func createVerifyStateTool() -> AgentTool {
         self.makeAgentTool(from: VerifyStateTool(context: self.makeToolContext()))
-    }
-
-    public func createImageTool() -> AgentTool {
-        self.makeAgentTool(from: ImageTool(context: self.makeToolContext()))
-    }
-
-    public func createCaptureTool() -> AgentTool {
-        self.makeAgentTool(from: CaptureTool(context: self.makeToolContext()))
-    }
-
-    public func createBrowserTool() -> AgentTool {
-        self.makeAgentTool(from: BrowserTool(context: self.makeToolContext()))
-    }
-
-    // MARK: - UI Automation Tools
-
-    public func createClickTool() -> AgentTool {
-        self.makeAgentTool(from: ClickTool(context: self.makeToolContext()))
-    }
-
-    public func createTypeTool() -> AgentTool {
-        self.makeAgentTool(from: TypeTool(context: self.makeToolContext()))
     }
 
     public func createSetValueTool() -> AgentTool {
         self.makeAgentTool(from: SetValueTool(context: self.makeToolContext()))
     }
-
-    public func createSelectTextTool() -> AgentTool {
-        self.makeAgentTool(from: SelectTextTool(context: self.makeToolContext()))
-    }
-
-    public func createActionTool() -> AgentTool {
-        self.makeAgentTool(from: ActionTool(context: self.makeToolContext()))
-    }
-
-    public func createScrollTool() -> AgentTool {
-        self.makeAgentTool(from: ScrollTool(context: self.makeToolContext()))
-    }
-
-    public func createPressTool() -> AgentTool {
-        self.makeAgentTool(from: PressTool(context: self.makeToolContext()))
-    }
-
-    public func createDragTool() -> AgentTool {
-        self.makeAgentTool(from: DragTool(context: self.makeToolContext()))
-    }
-
-    public func createMoveTool() -> AgentTool {
-        self.makeAgentTool(from: MoveTool(context: self.makeToolContext()))
-    }
-
-    // MARK: - Vision Tools
-
-    public func createAnalyzeTool() -> AgentTool {
-        self.makeAgentTool(from: AnalyzeTool())
-    }
-
-    // MARK: - Space Management
-
-    public func createSpaceTool() -> AgentTool {
-        self.makeAgentTool(from: SpaceTool(context: self.makeToolContext()))
-    }
-
-    // MARK: - Window Management
-
-    public func createWindowTool() -> AgentTool {
-        self.makeAgentTool(from: WindowTool(context: self.makeToolContext()))
-    }
-
-    // MARK: - Menu Interaction
-
-    public func createMenuTool() -> AgentTool {
-        self.makeAgentTool(from: MenuTool(context: self.makeToolContext()))
-    }
-
-    // MARK: - Dialog Handling
-
-    public func createDialogTool() -> AgentTool {
-        self.makeAgentTool(from: DialogTool(context: self.makeToolContext()))
-    }
-
-    // MARK: - Dock Management
-
-    public func createDockTool() -> AgentTool {
-        self.makeAgentTool(from: DockTool(context: self.makeToolContext()))
-    }
-
-    // MARK: - Timing Control
-
-    public func createSleepTool() -> AgentTool {
-        self.makeAgentTool(from: SleepTool())
-    }
-
-    // MARK: - Clipboard
-
-    public func createClipboardTool() -> AgentTool {
-        self.makeAgentTool(from: ClipboardTool(context: self.makeToolContext()))
-    }
-
-    // MARK: - Paste
-
-    public func createPasteTool() -> AgentTool {
-        self.makeAgentTool(from: PasteTool(context: self.makeToolContext()))
-    }
-
-    // MARK: - Permissions Check
-
-    public func createPermissionsTool() -> AgentTool {
-        self.makeAgentTool(from: PermissionsTool(context: self.makeToolContext()))
-    }
-
-    // MARK: - Full App Management
-
-    public func createAppTool() -> AgentTool {
-        self.makeAgentTool(from: AppTool(context: self.makeToolContext()))
-    }
-
-    // MARK: - Shell Tool
 
     public func createShellTool() -> AgentTool {
         self.makeAgentTool(from: ShellTool())

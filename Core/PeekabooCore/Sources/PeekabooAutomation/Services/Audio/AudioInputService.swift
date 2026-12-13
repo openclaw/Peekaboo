@@ -1,15 +1,9 @@
-//
-//  AudioInputService.swift
-//  PeekabooCore
-//
-
 import Foundation
 import Observation
 import os.log
-import Tachikoma // For TachikomaError
+import Tachikoma
 import TachikomaAudio
 
-/// Error types for audio input operations
 public enum AudioInputError: LocalizedError, Equatable {
     case alreadyRecording
     case notRecording
@@ -45,12 +39,9 @@ public enum AudioInputError: LocalizedError, Equatable {
     }
 }
 
-/// Service for handling audio input and transcription
 @MainActor
 @Observable
 public final class AudioInputService {
-    // MARK: - Properties
-
     @ObservationIgnored
     private let aiService: PeekabooAIService
     @ObservationIgnored
@@ -73,8 +64,6 @@ public final class AudioInputService {
     @ObservationIgnored
     private let supportedExtensions = ["wav", "mp3", "m4a", "mp4", "mpeg", "mpga", "webm"]
 
-    // MARK: - Initialization
-
     public convenience init(aiService: PeekabooAIService) {
         self.init(
             aiService: aiService,
@@ -96,14 +85,9 @@ public final class AudioInputService {
         self.stateObservationTask?.cancel()
     }
 
-    // MARK: - Public Properties
-
-    /// Check if audio recording is available
     public var isAvailable: Bool {
         self.recorder.isAvailable
     }
-
-    // MARK: - Private Methods
 
     private func observeRecorderState() async {
         while !Task.isCancelled {
@@ -129,18 +113,13 @@ public final class AudioInputService {
         self.stateObservationTask = nil
     }
 
-    // MARK: - Recording Methods
-
-    /// Start recording audio from the microphone
     public func startRecording() async throws {
-        // Start recording audio from the microphone
         do {
             try await self.recorder.startRecording()
             self.isRecording = true
             self.startStateObservationIfNeeded()
             self.logger.info("Started audio recording")
         } catch let error as AudioRecordingError {
-            // Convert AudioRecordingError to AudioInputError
             switch error {
             case .alreadyRecording:
                 throw AudioInputError.alreadyRecording
@@ -156,21 +135,17 @@ public final class AudioInputService {
         }
     }
 
-    /// Stop recording and return the transcription
     public func stopRecording() async throws -> String {
-        // Stop recording and return the transcription
         do {
-            let audioData = try await recorder.stopRecording()
+            let audioData = try await self.recorder.stopRecording()
             self.isRecording = false
             self.recordingDuration = 0
             self.stopStateObservation()
             self.logger.info("Stopped audio recording")
 
-            // Transcribe the recorded audio using TachikomaAudio
             let credential = try self.transcriptionCredential()
             return try await self.aiService.transcribeAudio(audioData, openAICredential: credential)
         } catch let error as AudioRecordingError {
-            // Convert AudioRecordingError to AudioInputError
             switch error {
             case .notRecording:
                 throw AudioInputError.notRecording
@@ -181,46 +156,28 @@ public final class AudioInputService {
             }
         } catch let error as AudioInputError {
             throw error
-        } catch let error as TachikomaError {
-            // Convert TachikomaError to AudioInputError
-            switch error {
-            case let .authenticationFailed(message) where message.contains("API_KEY"):
-                throw AudioInputError.apiKeyMissing
-            case let .invalidInput(message), let .apiError(message):
-                throw AudioInputError.transcriptionFailed(message)
-            default:
-                throw AudioInputError.transcriptionFailed(error.localizedDescription)
-            }
         } catch {
-            throw AudioInputError.transcriptionFailed(error.localizedDescription)
+            throw transcriptionError(error)
         }
     }
 
-    /// Cancel recording without transcription
     public func cancelRecording() async {
-        // Cancel recording without transcription
         await self.recorder.cancelRecording()
         self.isRecording = false
         self.stopStateObservation()
         self.logger.info("Cancelled audio recording")
     }
 
-    // MARK: - Transcription Methods
-
-    /// Transcribe an audio file using OpenAI Whisper
     public func transcribeAudioFile(_ url: URL) async throws -> String {
-        // Validate file exists
         guard FileManager.default.fileExists(atPath: url.path) else {
             throw AudioInputError.fileNotFound(url)
         }
 
-        // Validate file extension
         let fileExtension = url.pathExtension.lowercased()
         guard self.supportedExtensions.contains(fileExtension) else {
             throw AudioInputError.unsupportedFileType(fileExtension)
         }
 
-        // Validate file size
         let attributes = try FileManager.default.attributesOfItem(atPath: url.path)
         if let fileSize = attributes[.size] as? Int {
             guard fileSize <= self.maxFileSize else {
@@ -229,18 +186,9 @@ public final class AudioInputService {
         }
 
         let credential = try self.transcriptionCredential()
-
-        // Use AI service to transcribe
-        do {
-            let transcription = try await aiService.transcribeAudio(at: url, openAICredential: credential)
-            self.logger.info("Successfully transcribed audio file")
-            return transcription
-        } catch let audioError as AudioInputError {
-            throw audioError
-        } catch {
-            self.logger.error("Transcription failed: \(error)")
-            throw AudioInputError.transcriptionFailed(error.localizedDescription)
-        }
+        let transcription = try await self.aiService.transcribeAudio(at: url, openAICredential: credential)
+        self.logger.info("Successfully transcribed audio file")
+        return transcription
     }
 
     private func transcriptionCredential() throws -> String {
@@ -253,8 +201,6 @@ public final class AudioInputService {
     }
 }
 
-// MARK: - Credential Provider
-
 protocol AudioTranscriptionCredentialProviding: Sendable {
     func currentOpenAIKey() -> String?
 }
@@ -265,7 +211,16 @@ struct ConfigurationCredentialProvider: AudioTranscriptionCredentialProviding {
     }
 }
 
-// MARK: - PeekabooAIService Extension
+private func transcriptionError(_ error: any Error) -> AudioInputError {
+    switch error {
+    case let TachikomaError.authenticationFailed(message) where message.contains("API_KEY"):
+        .apiKeyMissing
+    case let TachikomaError.invalidInput(message), let TachikomaError.apiError(message):
+        .transcriptionFailed(message)
+    default:
+        .transcriptionFailed(error.localizedDescription)
+    }
+}
 
 extension PeekabooAIService {
     public func transcribeAudio(_ audioData: AudioData, openAICredential: String? = nil) async throws -> String {
@@ -273,27 +228,12 @@ extension PeekabooAIService {
         return try await transcribe(audioData, configuration: configuration)
     }
 
-    /// Transcribe audio using TachikomaAudio's transcription API
     public func transcribeAudio(at url: URL, openAICredential: String? = nil) async throws -> String {
         let configuration = self.audioConfiguration(openAICredential: openAICredential)
-        // Use TachikomaAudio's convenient transcribe function
         do {
             return try await transcribe(contentsOf: url, configuration: configuration)
         } catch {
-            // Convert errors to AudioInputError for compatibility
-            if let tachikomaError = error as? TachikomaError {
-                switch tachikomaError {
-                case let .authenticationFailed(message) where message.contains("API_KEY"):
-                    throw AudioInputError.apiKeyMissing
-                case let .invalidInput(message):
-                    throw AudioInputError.transcriptionFailed(message)
-                case let .apiError(message):
-                    throw AudioInputError.transcriptionFailed(message)
-                default:
-                    throw AudioInputError.transcriptionFailed(error.localizedDescription)
-                }
-            }
-            throw AudioInputError.transcriptionFailed(error.localizedDescription)
+            throw transcriptionError(error)
         }
     }
 

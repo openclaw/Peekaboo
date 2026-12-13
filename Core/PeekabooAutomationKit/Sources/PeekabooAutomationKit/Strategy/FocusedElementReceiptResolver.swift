@@ -47,7 +47,7 @@ public enum FocusedElementReceiptResolver {
         return FocusedElementIdentity(
             processIdentifier: processIdentifier,
             windowID: windowID,
-            role: element.attributes["role"] ?? Self.role(for: element.type),
+            role: element.attributes["role"] ?? element.type.snapshotRole,
             title: element.attributes["title"],
             identifier: element.attributes["identifier"],
             frame: element.bounds)
@@ -146,24 +146,5 @@ public enum FocusedElementReceiptResolver {
     public static func clearingObservedFocus(from context: WindowContext?) -> WindowContext? {
         guard let context else { return nil }
         return context.replacingFocusedElement(nil)
-    }
-
-    private static func role(for type: ElementType) -> String {
-        switch type {
-        case .button: "AXButton"
-        case .textField: "AXTextField"
-        case .link: "AXLink"
-        case .image: "AXImage"
-        case .group: "AXGroup"
-        case .slider: "AXSlider"
-        case .checkbox: "AXCheckBox"
-        case .menu: "AXMenu"
-        case .staticText: "AXStaticText"
-        case .radioButton: "AXRadioButton"
-        case .menuItem: "AXMenuItem"
-        case .window: "AXWindow"
-        case .dialog: "AXDialog"
-        case .other: "AXUnknown"
-        }
     }
 }

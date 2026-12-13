@@ -867,7 +867,7 @@ extension ClickTool {
             if remaining <= 0 {
                 break
             }
-            try await Task.sleep(nanoseconds: UInt64(min(remaining, 0.2) * 1_000_000_000))
+            try await Task.sleep(for: .seconds(min(remaining, 0.2)))
         }
         throw wait.timeoutError
     }
@@ -1260,18 +1260,7 @@ private struct ClickIntent {
     }
 }
 
-private struct ClickToolError: Error {
-    let message: String
-    let refusalReason: DesktopActionOutcome.RefusalReason
-
-    init(
-        _ message: String,
-        refusalReason: DesktopActionOutcome.RefusalReason = .invalidRequest)
-    {
-        self.message = message
-        self.refusalReason = refusalReason
-    }
-}
+private typealias ClickToolError = ToolValidationError<ClickTool>
 
 extension UIElement {
     fileprivate var centerPoint: CGPoint {

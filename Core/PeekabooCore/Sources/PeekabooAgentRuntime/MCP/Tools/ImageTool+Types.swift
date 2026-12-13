@@ -129,14 +129,6 @@ extension ImageRequest {
     }
 }
 
-func saveTemporaryImage(_ data: Data) throws -> String {
-    let tempDir = FileManager.default.temporaryDirectory
-    let fileName = "peekaboo-\(UUID().uuidString).png"
-    let url = tempDir.appendingPathComponent(fileName)
-    try data.write(to: url)
-    return url.path
-}
-
 func describeCapture(_ metadata: CaptureMetadata) -> String {
     if let appInfo = metadata.applicationInfo {
         if let windowInfo = metadata.windowInfo {

@@ -220,7 +220,7 @@ final class RecordingUIAutomationService: UIAutomationServiceProtocol {
                     }
                 }
             } else {
-                try await Task.sleep(nanoseconds: UInt64(self.delay * 1_000_000_000))
+                try await Task.sleep(for: .seconds(self.delay))
             }
         }
         self.detectCalls += 1

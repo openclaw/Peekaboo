@@ -16,9 +16,6 @@ final class CaptureOutput: NSObject, @unchecked Sendable {
 
     @MainActor
     fileprivate func finish(_ result: Result<CGImage, any Error>) {
-        // Single exit hatch for all completion paths: ensures timeout is canceled and continuation
-        // is resumed exactly once, eliminating the racey scatter of resumes that existed before.
-        // Cancel any pending timeout
         self.pendingCancellation = false
         self.timeoutTask?.cancel()
         self.timeoutTask = nil
@@ -44,10 +41,8 @@ final class CaptureOutput: NSObject, @unchecked Sendable {
     }
 
     deinit {
-        // Cancel timeout task first to prevent race condition
         timeoutTask?.cancel()
 
-        // Ensure continuation is resumed if object is deallocated
         if let continuation = self.continuation {
             continuation.resume(throwing: OperationError.captureFailed(
                 reason: "CaptureOutput deallocated before frame captured"))
@@ -61,9 +56,8 @@ final class CaptureOutput: NSObject, @unchecked Sendable {
             try await withCheckedThrowingContinuation { continuation in
                 self.setContinuation(continuation)
 
-                // Add a timeout to ensure the continuation is always resumed.
                 self.timeoutTask = Task { [weak self] in
-                    try? await Task.sleep(nanoseconds: 3_000_000_000) // 3 seconds
+                    try? await Task.sleep(for: .seconds(3))
                     await MainActor.run {
                         guard let self else { return }
                         self.finish(.failure(OperationError.timeout(

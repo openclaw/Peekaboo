@@ -1,5 +1,3 @@
-import AXorcist
-import Combine
 import PeekabooCore
 import PeekabooUICore
 import PeekabooVisualizer
@@ -10,13 +8,8 @@ import Testing
 @MainActor
 final class OverlayManagerTests {
     var manager: OverlayManager!
-    var mockDelegate: MockOverlayManagerDelegate!
-    private var cancellables: Set<AnyCancellable> = []
-
     init() {
         self.manager = OverlayManager(enableMonitoring: false)
-        self.mockDelegate = MockOverlayManagerDelegate()
-        self.manager.delegate = self.mockDelegate
     }
 
     @Test
@@ -68,24 +61,4 @@ private final class StubVisualizerSettings: VisualizerSettingsProviding {
     var agentCursorEnabled = true
     var inputHUDEnabled = true
     var captureIndicatorsEnabled = true
-}
-
-// MARK: - Mock Delegate
-
-class MockOverlayManagerDelegate: OverlayManagerDelegate {
-    var shouldShowElementHandler: ((OverlayManager.UIElement) -> Bool)?
-    var didSelectElementHandler: ((OverlayManager.UIElement) -> Void)?
-    var didHoverElementHandler: ((OverlayManager.UIElement?) -> Void)?
-
-    func overlayManager(_ manager: OverlayManager, shouldShowElement element: OverlayManager.UIElement) -> Bool {
-        self.shouldShowElementHandler?(element) ?? true
-    }
-
-    func overlayManager(_ manager: OverlayManager, didSelectElement element: OverlayManager.UIElement) {
-        self.didSelectElementHandler?(element)
-    }
-
-    func overlayManager(_ manager: OverlayManager, didHoverElement element: OverlayManager.UIElement?) {
-        self.didHoverElementHandler?(element)
-    }
 }

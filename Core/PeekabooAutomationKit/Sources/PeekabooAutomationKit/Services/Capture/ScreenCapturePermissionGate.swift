@@ -98,7 +98,7 @@ struct ScreenRecordingPermissionChecker: ScreenRecordingPermissionEvaluating {
                 logger.warning(
                     "Screen recording permission probe hit transient ScreenCaptureKit denial; retrying once")
                 do {
-                    try await Task.sleep(nanoseconds: delay)
+                    try await Task.sleep(for: .nanoseconds(delay))
                     try Task.checkCancellation()
                 } catch {
                     return false

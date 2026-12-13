@@ -34,7 +34,7 @@ extension DockService {
                 try refreshedTarget.element.performAction(.press)
             })
 
-        try? await Task.sleep(nanoseconds: 200_000_000)
+        try? await Task.sleep(for: .milliseconds(200))
         return refreshedTarget.evidence
     }
 
@@ -387,7 +387,7 @@ extension DockService {
         delayNanoseconds: UInt64 = 300_000_000) async throws -> DockContextMenuSelection
     {
         if delayNanoseconds > 0 {
-            try await Task.sleep(nanoseconds: delayNanoseconds)
+            try await Task.sleep(for: .nanoseconds(delayNanoseconds))
         }
 
         let childMenus = (dockElement.children() ?? []).filter {

@@ -2,8 +2,6 @@ import Foundation
 import PeekabooAutomation
 import Tachikoma
 
-/// Central registry for all Peekaboo tools
-/// This registry collects tool definitions from various tool implementation files
 @available(macOS 14.0, *)
 public enum ToolRegistry {
     @MainActor
@@ -11,7 +9,6 @@ public enum ToolRegistry {
 
     // MARK: - Registry Access
 
-    /// All registered tools collected from various definition structs
     @MainActor
     public static func configureDefaultServices(using factory: @escaping () -> any PeekabooServiceProviding) {
         self.defaultServicesFactory = factory
@@ -19,8 +16,6 @@ public enum ToolRegistry {
 
     @MainActor
     public static func allTools(using services: (any PeekabooServiceProviding)? = nil) -> [PeekabooToolDefinition] {
-        // Tools have been refactored into PeekabooAgentService+Tools.swift
-        // We now create PeekabooToolDefinitions from the agent service
         let resolvedServices = services ?? MainActor.assumeIsolated {
             guard let factory = self.defaultServicesFactory else {
                 fatalError("ToolRegistry default services factory not configured.")
@@ -35,7 +30,6 @@ public enum ToolRegistry {
         // Use the same background-only, Shell-free catalog that a public Agent session receives.
         let agentTools = agentService.publicAgentTools()
 
-        // Convert AgentTools to PeekabooToolDefinitions
         return agentTools.map { agentTool in
             self.convertAgentToolToDefinition(agentTool)
         }
@@ -55,7 +49,6 @@ public enum ToolRegistry {
 
     /// Get parameter by name from a tool
     public static func parameter(named name: String, from tool: PeekabooToolDefinition) -> ParameterDefinition? {
-        // Get parameter by name from a tool
         tool.parameters.first { $0.name == name }
     }
 
@@ -63,7 +56,6 @@ public enum ToolRegistry {
 
     /// Convert an AgentTool to PeekabooToolDefinition
     private static func convertAgentToolToDefinition(_ tool: AgentTool) -> PeekabooToolDefinition {
-        // Map common tool names to categories
         let category: ToolCategory = switch tool.name {
         case "see", "image", "capture", "analyze":
             .vision
@@ -91,7 +83,6 @@ public enum ToolRegistry {
             .system
         }
 
-        // Convert parameters from agent tool schema
         let parameters = self.convertAgentParameters(tool.parameters)
 
         return PeekabooToolDefinition(
@@ -106,12 +97,10 @@ public enum ToolRegistry {
 
     /// Convert agent tool parameters to parameter definitions
     private static func convertAgentParameters(_ params: AgentToolParameters?) -> [ParameterDefinition] {
-        // Convert agent tool parameters to parameter definitions
         guard let params else { return [] }
 
         var definitions: [ParameterDefinition] = []
 
-        // Extract properties from the schema
         for (name, property) in params.properties {
             let type: UnifiedParameterType = switch property.type {
             case .string:

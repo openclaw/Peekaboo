@@ -1,55 +1,5 @@
-// Space (Virtual Desktop) Management Utilities
-//
-// This file provides utilities for managing macOS Spaces (virtual desktops) using
-// private CoreGraphics APIs. These APIs enable advanced window management features
-// that are not available through public frameworks.
-//
-// ## \(AgentDisplayTokens.Status.warning) Important Warning
-//
-// This implementation relies on private CGS (CoreGraphics Services) APIs that:
-// - Are undocumented and unsupported by Apple
-// - May change or break between macOS versions
-// - Could cause crashes if used incorrectly
-// - May require special entitlements in the future
-//
-// ## Key Features
-//
-// 1. **Space Information**: List all Spaces and their properties
-// 2. **Space Navigation**: Switch between Spaces programmatically
-// 3. **Window Movement**: Move windows between Spaces
-// 4. **Space Detection**: Find which Space contains a window
-//
-// ## Requirements (macOS 15 Sequoia+)
-//
-// - Screen Recording permission (for CGSCopySpacesForWindows)
-// - Accessibility permission (for window manipulation)
-// - Must be called from main thread
-// - NSApplication must be initialized
-//
-// ## Usage Examples
-//
-// ```swift
-// let service = SpaceManagementService()
-//
-// // List all Spaces
-// let spaces = service.getAllSpaces()
-// for space in spaces {
-//     print("Space \(space.id): \(space.type) - Active: \(space.isActive)")
-// }
-//
-// // Switch to a Space
-// try await service.switchToSpace(spaceNumber: 2)
-//
-// // Move window to current Space
-// try service.moveWindowToCurrentSpace(windowID: 1234)
-// ```
-//
-// ## References
-//
-// - Based on reverse-engineered CGS APIs
-// - Similar implementations: yabai, Amethyst, Rectangle
-// - No official documentation available
-
+// Private CGS calls need NSApplication initialized on the main thread.
+// Window Space queries require Screen Recording; manipulation requires Accessibility.
 import AppKit
 @preconcurrency import CoreFoundation
 import Foundation
@@ -64,14 +14,10 @@ public final class SpaceManagementService {
 
     private var connection: CGSConnectionID {
         if self._connection == nil {
-            // We're guaranteed to be on main thread due to @MainActor
-
-            // Initialize NSApplication if needed
             _ = NSApplication.shared
 
             self._connection = _CGSDefaultConnection()
 
-            // Verify we got a valid connection
             if self._connection == 0 {
                 print("WARNING: Failed to get CGS connection")
             }
@@ -81,7 +27,6 @@ public final class SpaceManagementService {
 
     public init(feedbackClient: any AutomationFeedbackClient = NoopAutomationFeedbackClient()) {
         self.feedbackClient = feedbackClient
-        // Defer connection initialization until first use
         Task { @MainActor in
             self.feedbackClient.connect()
         }
@@ -91,7 +36,6 @@ public final class SpaceManagementService {
 
     /// Get information about all Spaces
     public func getAllSpaces() -> [SpaceInfo] {
-        // Check if we have a valid connection
         guard self.connection != 0 else {
             print("ERROR: Invalid CGS connection")
             return []
@@ -102,55 +46,7 @@ public final class SpaceManagementService {
             return []
         }
 
-        // Try to interpret the result as an array
-        let spacesArray = spacesRef as NSArray
-        let activeSpace = CGSGetActiveSpace(connection)
-
-        var spaces: [SpaceInfo] = []
-
-        // Handle both array of IDs and array of dictionaries
-        for element in spacesArray {
-            var spaceID: CGSSpaceID?
-
-            if let id = element as? Int {
-                // Direct space ID
-                spaceID = CGSSpaceID(id)
-            } else if let dict = element as? [String: Any] {
-                // Dictionary with space info - try different keys
-                if let id = dict["ManagedSpaceID"] as? Int {
-                    spaceID = CGSSpaceID(id)
-                } else if let id = dict["id64"] as? Int {
-                    spaceID = CGSSpaceID(id)
-                } else if let id = dict["id"] as? Int {
-                    spaceID = CGSSpaceID(id)
-                }
-            }
-
-            guard let validSpaceID = spaceID else { continue }
-
-            let spaceType = CGSSpaceGetType(connection, validSpaceID)
-            let type: SpaceInfo.SpaceType = switch spaceType {
-            case kCGSSpaceUser: .user
-            case kCGSSpaceFullscreen: .fullscreen
-            case kCGSSpaceSystem: .system
-            case kCGSSpaceTiled: .tiled
-            default: .unknown
-            }
-
-            // Get additional space information
-            let spaceName = CGSSpaceCopyName(connection, validSpaceID) as String?
-            let ownerPIDsArray = CGSSpaceCopyOwners(connection, validSpaceID) as? [Int] ?? []
-
-            spaces.append(SpaceInfo(
-                id: validSpaceID,
-                type: type,
-                isActive: validSpaceID == activeSpace,
-                displayID: nil,
-                name: spaceName,
-                ownerPIDs: ownerPIDsArray))
-        }
-
-        return spaces
+        return self.decodeSpaces(spacesRef)
     }
 
     /// Get information about all Spaces organized by display
@@ -171,7 +67,6 @@ public final class SpaceManagementService {
 
     /// Get the current active Space
     public func getCurrentSpace() -> SpaceInfo? {
-        // Check if we have a valid connection
         guard self.connection != 0 else {
             print("ERROR: Invalid CGS connection")
             return nil
@@ -179,36 +74,14 @@ public final class SpaceManagementService {
 
         let activeSpaceID = CGSGetActiveSpace(connection)
         guard activeSpaceID != 0 else {
-            // Failed to get active Space
             return nil
         }
 
-        let spaceType = CGSSpaceGetType(connection, activeSpaceID)
-        let type: SpaceInfo.SpaceType = switch spaceType {
-        case kCGSSpaceUser: .user
-        case kCGSSpaceFullscreen: .fullscreen
-        case kCGSSpaceSystem: .system
-        case kCGSSpaceTiled: .tiled
-        default: .unknown
-        }
-
-        // Get additional space information
-        let spaceName = CGSSpaceCopyName(connection, activeSpaceID) as String?
-        let ownerPIDsArray = CGSSpaceCopyOwners(connection, activeSpaceID) as? [Int] ?? []
-        let displayID: CGDirectDisplayID? = nil // Simplified for now
-
-        return SpaceInfo(
-            id: activeSpaceID,
-            type: type,
-            isActive: true,
-            displayID: displayID,
-            name: spaceName,
-            ownerPIDs: ownerPIDsArray)
+        return self.spaceInfo(id: activeSpaceID, activeSpace: activeSpaceID)
     }
 
     /// Get Spaces that contain a specific window
     public func getSpacesForWindow(windowID: CGWindowID) -> [SpaceInfo] {
-        // Check if we have a valid connection
         guard self.connection != 0 else {
             print("ERROR: Invalid CGS connection")
             return []
@@ -217,59 +90,45 @@ public final class SpaceManagementService {
         let windowArray = [windowID] as CFArray
 
         guard let spacesRef = CGSCopySpacesForWindows(connection, kCGSAllSpacesMask, windowArray) else {
-            // Failed to get Spaces for window
             return []
         }
 
-        // Try to interpret the result as an array
-        let spacesArray = spacesRef as NSArray
-        let activeSpace = CGSGetActiveSpace(connection)
+        return self.decodeSpaces(spacesRef)
+    }
 
-        var spaces: [SpaceInfo] = []
-
-        // Handle both array of IDs and array of dictionaries
-        for element in spacesArray {
-            var spaceID: CGSSpaceID?
-
-            if let id = element as? Int {
-                // Direct space ID
-                spaceID = CGSSpaceID(id)
-            } else if let dict = element as? [String: Any] {
-                // Dictionary with space info - try different keys
-                if let id = dict["ManagedSpaceID"] as? Int {
-                    spaceID = CGSSpaceID(id)
-                } else if let id = dict["id64"] as? Int {
-                    spaceID = CGSSpaceID(id)
-                } else if let id = dict["id"] as? Int {
-                    spaceID = CGSSpaceID(id)
-                }
-            }
-
-            guard let validSpaceID = spaceID else { continue }
-
-            let spaceType = CGSSpaceGetType(connection, validSpaceID)
-            let type: SpaceInfo.SpaceType = switch spaceType {
-            case kCGSSpaceUser: .user
-            case kCGSSpaceFullscreen: .fullscreen
-            case kCGSSpaceSystem: .system
-            case kCGSSpaceTiled: .tiled
-            default: .unknown
-            }
-
-            // Get additional space information
-            let spaceName = CGSSpaceCopyName(connection, validSpaceID) as String?
-            let ownerPIDsArray = CGSSpaceCopyOwners(connection, validSpaceID) as? [Int] ?? []
-
-            spaces.append(SpaceInfo(
-                id: validSpaceID,
-                type: type,
-                isActive: validSpaceID == activeSpace,
-                displayID: nil,
-                name: spaceName,
-                ownerPIDs: ownerPIDsArray))
+    private func decodeSpaces(_ records: CFArray) -> [SpaceInfo] {
+        let activeSpace = CGSGetActiveSpace(self.connection)
+        return (records as NSArray).compactMap { record in
+            guard let id = Self.spaceID(from: record) else { return nil }
+            return self.spaceInfo(id: id, activeSpace: activeSpace)
         }
+    }
 
-        return spaces
+    nonisolated static func spaceID(from record: Any) -> CGSSpaceID? {
+        if let id = record as? Int {
+            return CGSSpaceID(id)
+        }
+        guard let fields = record as? [String: Any],
+              let id = fields["ManagedSpaceID"] as? Int ?? fields["id64"] as? Int ?? fields["id"] as? Int
+        else { return nil }
+        return CGSSpaceID(id)
+    }
+
+    private func spaceInfo(id: CGSSpaceID, activeSpace: CGSSpaceID) -> SpaceInfo {
+        let type: SpaceInfo.SpaceType = switch CGSSpaceGetType(self.connection, id) {
+        case kCGSSpaceUser: .user
+        case kCGSSpaceFullscreen: .fullscreen
+        case kCGSSpaceSystem: .system
+        case kCGSSpaceTiled: .tiled
+        default: .unknown
+        }
+        return SpaceInfo(
+            id: id,
+            type: type,
+            isActive: id == activeSpace,
+            displayID: nil,
+            name: CGSSpaceCopyName(self.connection, id) as String?,
+            ownerPIDs: CGSSpaceCopyOwners(self.connection, id) as? [Int] ?? [])
     }
 
     // MARK: - Space Switching
@@ -288,7 +147,7 @@ public final class SpaceManagementService {
         CGSManagedDisplaySetCurrentSpace(self.connection, kCGSPackagesMainDisplayIdentifier, spaceID)
 
         do {
-            try await Task.sleep(nanoseconds: 300_000_000) // 0.3s
+            try await Task.sleep(for: .milliseconds(300))
         } catch {
             throw DesktopActionFailure.indeterminate(
                 delivery: Self.switchDelivery,
@@ -313,16 +172,13 @@ public final class SpaceManagementService {
 
     /// Switch to the Space containing a specific window
     public func switchToWindowSpace(windowID: CGWindowID) async throws {
-        // Switch to the Space containing a specific window
         let spaces = self.getSpacesForWindow(windowID: windowID)
 
         guard let targetSpace = spaces.first else {
             throw SpaceError.windowNotInAnySpace(windowID)
         }
 
-        // If already on the correct Space, no need to switch
         if targetSpace.isActive {
-            // Window is already on active Space
             return
         }
 
@@ -354,7 +210,7 @@ public final class SpaceManagementService {
                         destination)
                 },
                 settle: {
-                    try await Task.sleep(nanoseconds: 300_000_000)
+                    try await Task.sleep(for: .milliseconds(300))
                 }))
     }
 
@@ -362,17 +218,14 @@ public final class SpaceManagementService {
 
     /// Get the window level (z-order) for a window
     public func getWindowLevel(windowID: CGWindowID) -> Int32? {
-        // Check if we have a valid connection
         guard self.connection != 0 else {
             print("ERROR: Invalid CGS connection")
             return nil
         }
 
-        // Get the window level
         var level: CGWindowLevel = 0
         let error = CGSGetWindowLevel(connection, windowID, &level)
 
-        // Check for error
         if error != .success {
             return nil
         }
@@ -384,23 +237,17 @@ public final class SpaceManagementService {
 
     /// Move a window to a specific Space
     public func moveWindowToSpace(windowID: CGWindowID, spaceID: CGSSpaceID) throws {
-        // Move a window to a specific Space
         let windowArray = [windowID] as CFArray
         let spaceArray = [spaceID] as CFArray
 
-        // First, get current Spaces for the window
         let currentSpaces = self.getSpacesForWindow(windowID: windowID)
 
-        // Remove from current Spaces
         if !currentSpaces.isEmpty {
             let currentSpaceIDs = currentSpaces.map(\.id) as CFArray
             CGSRemoveWindowsFromSpaces(self.connection, windowArray, currentSpaceIDs)
         }
 
-        // Add to target Space
         CGSAddWindowsToSpaces(self.connection, windowArray, spaceArray)
-
-        // Moved window to Space
     }
 
     /// Move one generation-pinned exact window to a specific Space.
@@ -438,7 +285,6 @@ public final class SpaceManagementService {
 
     /// Move a window to the current Space
     public func moveWindowToCurrentSpace(windowID: CGWindowID) throws {
-        // Move a window to the current Space
         guard let currentSpace = getCurrentSpace() else {
             throw SpaceError.failedToGetCurrentSpace
         }

@@ -43,8 +43,7 @@ public struct SleepTool: MCPTool {
 
         let startTime = Date()
 
-        // Perform sleep
-        try await Task.sleep(nanoseconds: UInt64(milliseconds) * 1_000_000)
+        try await Task.sleep(for: .milliseconds(milliseconds))
 
         let actualDuration = Date().timeIntervalSince(startTime) * 1000 // Convert to ms
         let seconds = Double(milliseconds) / 1000.0

@@ -1,8 +1,3 @@
-//
-//  MenuService+Actions.swift
-//  PeekabooCore
-//
-
 import AppKit
 import AXorcist
 import Foundation

@@ -1,10 +1,3 @@
-//
-//  OverlayView.swift
-//  PeekabooUICore
-//
-//  Individual element overlay visualization
-//
-
 import AppKit
 import PeekabooCore
 import SwiftUI
@@ -22,14 +15,12 @@ public struct OverlayView: View {
 
     public var body: some View {
         let style = self.preset.style(
-            for: self.roleToCategory(self.element.role),
+            for: self.element.category,
             state: self.elementState)
 
         ZStack(alignment: .topLeading) {
-            // Main overlay shape
             self.overlayShape(style: style)
 
-            // Label if enabled
             if self.preset.showsLabels || self.isHovered {
                 self.labelView(style: style)
                     .offset(x: 0, y: -28)
@@ -44,7 +35,6 @@ public struct OverlayView: View {
                 self.animateIn = true
             }
 
-            // Debug logging for troubleshooting
             #if DEBUG
             if self.element.elementID.hasPrefix("B") || self.element.elementID.hasPrefix("C") || self.element.elementID
                 .hasPrefix("Peekaboo")
@@ -87,7 +77,6 @@ public struct OverlayView: View {
                     x: style.shadow?.offsetX ?? 0,
                     y: style.shadow?.offsetY ?? 0)
         case .circle, .custom:
-            // Corner indicators
             CornerIndicatorsView(
                 style: style,
                 size: CGSize(width: self.element.frame.width, height: self.element.frame.height))
@@ -132,33 +121,6 @@ public struct OverlayView: View {
         }
     }
 
-    private func roleToCategory(_ role: String) -> ElementCategory {
-        switch role {
-        case "AXButton", "AXPopUpButton":
-            .button
-        case "AXTextField", "AXTextArea":
-            .textInput
-        case "AXLink":
-            .link
-        case "AXStaticText":
-            .text
-        case "AXGroup":
-            .container
-        case "AXSlider":
-            .slider
-        case "AXCheckBox":
-            .checkbox
-        case "AXRadioButton":
-            .radioButton
-        case "AXMenu", "AXMenuItem", "AXMenuBar":
-            .menu
-        case "AXTable", "AXOutline", "AXScrollArea":
-            .container
-        default:
-            .text
-        }
-    }
-
     #if DEBUG
     private func logElementInfo() {
         print("🔍 Element \(self.element.elementID) (\(self.element.displayName)): frame = \(self.element.frame)")
@@ -181,25 +143,21 @@ struct CornerIndicatorsView: View {
 
     var body: some View {
         ZStack {
-            // Top-left corner
             CornerShape(corner: .topLeft)
                 .stroke(Color(cgColor: self.style.primaryColor), lineWidth: self.cornerThickness)
                 .frame(width: self.cornerSize, height: self.cornerSize)
                 .position(x: 0, y: 0)
 
-            // Top-right corner
             CornerShape(corner: .topRight)
                 .stroke(Color(cgColor: self.style.primaryColor), lineWidth: self.cornerThickness)
                 .frame(width: self.cornerSize, height: self.cornerSize)
                 .position(x: self.size.width, y: 0)
 
-            // Bottom-left corner
             CornerShape(corner: .bottomLeft)
                 .stroke(Color(cgColor: self.style.primaryColor), lineWidth: self.cornerThickness)
                 .frame(width: self.cornerSize, height: self.cornerSize)
                 .position(x: 0, y: self.size.height)
 
-            // Bottom-right corner
             CornerShape(corner: .bottomRight)
                 .stroke(Color(cgColor: self.style.primaryColor), lineWidth: self.cornerThickness)
                 .frame(width: self.cornerSize, height: self.cornerSize)

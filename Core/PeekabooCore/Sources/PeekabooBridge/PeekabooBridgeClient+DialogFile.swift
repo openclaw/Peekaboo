@@ -27,16 +27,7 @@ extension PeekabooBridgeClient {
                     message: "Bridge file execution did not return its exact target and canonical outcome.",
                     hint: "Observe the file dialog before retrying and update the selected host.")
             }
-            return DialogActionResult(
-                success: result.success,
-                action: result.action,
-                details: result.details,
-                outcome: outcome.routed(to: .bridge),
-                targetReceipt: targetReceipt,
-                targetWindowIdentity: result.targetWindowIdentity,
-                targetWindowBounds: result.targetWindowBounds,
-                focusedElement: result.focusedElement,
-                resolvedTarget: result.resolvedTarget)
+            return result.replacingOutcome(outcome.routed(to: .bridge))
         case let .error(envelope):
             if let failure = envelope.desktopActionFailure {
                 throw failure.routed(to: .bridge)

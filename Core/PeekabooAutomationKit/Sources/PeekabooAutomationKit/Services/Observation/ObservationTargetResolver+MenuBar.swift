@@ -15,15 +15,6 @@ extension ObservationTargetResolver {
             captureScaleHint: screen.scaleFactor)
     }
 
-    func resolveMenuBarPopover(
-        hints: [String],
-        openIfNeeded: MenuBarPopoverOpenOptions?) async throws -> ResolvedObservationTarget
-    {
-        try await self.resolveMenuBarPopoverActionResult(
-            hints: hints,
-            openIfNeeded: openIfNeeded).payload
-    }
-
     func resolveMenuBarPopoverActionResult(
         hints: [String],
         openIfNeeded: MenuBarPopoverOpenOptions?) async throws
@@ -125,7 +116,7 @@ extension ObservationTargetResolver {
         DesktopObservationActionProgressContext.record(clickResult)
         do {
             if options.settleDelayNanoseconds > 0 {
-                try await Task.sleep(nanoseconds: options.settleDelayNanoseconds)
+                try await Task.sleep(for: .nanoseconds(options.settleDelayNanoseconds))
             }
 
             if let target = try? self.resolveOpenMenuBarPopover(hints: hints) {

@@ -1,8 +1,3 @@
-//
-//  MenuService+MenuExtraAccessibility.swift
-//  PeekabooCore
-//
-
 import AppKit
 import AXorcist
 import Foundation
@@ -286,7 +281,6 @@ extension MenuService {
                     ?? sanitizedMenuText(baseTitle)
                     ?? baseTitle
 
-                // Fallbacks to app name when placeholder/short/common menu words.
                 if isPlaceholderMenuTitle(effectiveTitle) ||
                     effectiveTitle.count <= 2 ||
                     commonMenuTitles.contains(effectiveTitle.lowercased())

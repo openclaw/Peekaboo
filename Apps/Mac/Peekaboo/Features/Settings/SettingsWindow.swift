@@ -362,7 +362,6 @@ struct AgentSettingsView: View {
         let customProviderIDs = Set(enabledCustomProviders.keys.map { $0.lowercased() })
         models.removeAll { customProviderIDs.contains($0.provider.lowercased()) }
 
-        // Add custom providers
         for (id, provider) in enabledCustomProviders.sorted(by: { $0.key < $1.key }) {
             var providerModels = provider.models?.map { (id: $0.key, name: $0.value.name) } ?? []
             if providerModels.isEmpty,
@@ -377,13 +376,8 @@ struct AgentSettingsView: View {
             }
         }
 
-        let resolved = Self.appendingSelectedOpenRouterModel(
-            to: models,
-            selectedProvider: self.settings.selectedProvider,
-            selectedModel: self.settings.selectedModel,
-            customProviderIDs: customProviderIDs)
         return Self.appendingCurrentSelectionIfMissing(
-            to: resolved,
+            to: models,
             selectedProvider: self.settings.selectedProvider,
             selectedModel: self.settings.selectedModel)
     }
@@ -409,31 +403,8 @@ struct AgentSettingsView: View {
         return models
     }
 
-    static func appendingSelectedOpenRouterModel(
-        to models: [(provider: String, models: [(id: String, name: String)])],
-        selectedProvider: String,
-        selectedModel: String,
-        customProviderIDs: Set<String>) -> [(provider: String, models: [(id: String, name: String)])]
-    {
-        guard selectedProvider.caseInsensitiveCompare("openrouter") == .orderedSame,
-              !selectedModel.isEmpty,
-              !customProviderIDs.contains("openrouter"),
-              !models.contains(where: { group in
-                  group.provider == selectedProvider && group.models.contains(where: { $0.id == selectedModel })
-              })
-        else {
-            return models
-        }
-
-        var models = models
-        let name = Self.builtinName(forModelId: selectedModel) ?? selectedModel
-        models.append((selectedProvider, [(id: selectedModel, name: name)]))
-        return models
-    }
-
     private var modelDescriptions: [String: String] {
         [
-            // OpenAI models
             "gpt-5.6-sol": "GPT-5.6 Sol with 372K context and up to 128K output.",
             "gpt-5.6-terra": "GPT-5.6 Terra with 372K context and up to 128K output.",
             "gpt-5.6-luna": "GPT-5.6 Luna with 372K context and up to 128K output.",
@@ -449,7 +420,6 @@ struct AgentSettingsView: View {
                 "coding + automation skills.",
             "gpt-5-mini": "Cost-optimized GPT-5 Mini with the same tools + 400K context " +
                 "at a friendlier price.",
-            // Anthropic models
             "claude-fable-5": "Claude Fable 5 with 1M context for demanding " +
                 "reasoning and long-horizon agent tasks.",
             "claude-sonnet-5": "Claude Sonnet 5 with 1M context for fast, capable agent tasks.",
@@ -472,7 +442,6 @@ struct AgentSettingsView: View {
                 "Anthropic-compatible API.",
             "openai/gpt-oss-120b": "Local GPT-OSS 120B through LM Studio.",
             "openai/gpt-oss-20b": "Local GPT-OSS 20B through LM Studio.",
-            // Ollama models
             "llava:latest": "Open-source multimodal model that runs locally. Good for " +
                 "privacy-conscious users and offline usage.",
             "llama3.2-vision:latest": "Meta's latest vision-capable model with strong " +
@@ -516,7 +485,6 @@ struct AgentSettingsView: View {
                     self.settings.selectedProvider = selection.provider
                 } else {
                     self.settings.selectedModel = newTag
-                    // Update provider based on model selection
                     if let provider = self.provider(for: newTag) {
                         self.settings.selectedProvider = provider
                     }
@@ -579,9 +547,7 @@ struct AgentSettingsView: View {
 
             Section("Model") {
                 LabeledContent("Model") {
-                    // Menu of plain buttons: a Menu wrapping a Picker is promoted to a
-                    // pop-up button on macOS, which drops the custom label and renders
-                    // the raw selection tag.
+                    // A Picker inside a macOS Menu replaces the custom label with the raw selection tag.
                     Menu {
                         ForEach(self.allModels, id: \.provider) { provider, models in
                             Section(provider.capitalized) {
@@ -792,5 +758,3 @@ struct VisualizerSettingsTabView: View {
 }
 
 // MARK: - Shortcuts Settings (Wrapper)
-
-// ShortcutsSettingsView is now in its own file

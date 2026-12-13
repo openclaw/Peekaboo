@@ -10,7 +10,7 @@ public enum BackgroundHotkeyPolicy {
     /// window-management shortcuts therefore use Peekaboo's semantic commands, which can verify their effects.
     public static func validate(keys: String) throws {
         let parsedKeys = try HotkeyService.parsedKeys(keys)
-        let plan = try HotkeyService.HotkeyChord(keys: parsedKeys).plan
+        let plan = try HotkeyService.HotkeyPlan(keys: parsedKeys)
 
         guard plan.modifierFlags == .maskCommand,
               let alternative = Self.semanticAlternative(for: plan.primaryKey)

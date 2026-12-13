@@ -1,7 +1,6 @@
 import Algorithms
 import AppKit
 import Foundation
-import os
 import PeekabooFoundation
 
 /// Information about a display screen
@@ -36,13 +35,10 @@ public struct ScreenInfo: Codable, Sendable {
 /// Service for managing and querying display screens
 @MainActor
 public final class ScreenService: ScreenServiceProtocol {
-    private static let logger = Logger(subsystem: "boo.peekaboo.core", category: "ScreenService")
-
     public init() {}
 
     /// List all available screens
     public func listScreens() -> [ScreenInfo] {
-        // List all available screens
         let screens = NSScreen.screens
 
         return screens.indexed().map { index, screen in
@@ -84,15 +80,12 @@ public final class ScreenService: ScreenServiceProtocol {
             fromGlobalDisplay: bounds,
             primaryScreenFrame: primaryScreenFrame)
 
-        // Find the screen that contains the center of the window
         let windowCenter = CGPoint(x: appKitBounds.midX, y: appKitBounds.midY)
 
-        // First, try to find a screen that contains the window center
         if let index = appKitScreenFrames.firstIndex(where: { $0.contains(windowCenter) }) {
             return index
         }
 
-        // If center is not on any screen, find the screen with the most overlap
         var bestIndex: Int?
         var maxOverlap: CGFloat = 0
 
@@ -111,7 +104,6 @@ public final class ScreenService: ScreenServiceProtocol {
 
     /// Get screen by index
     public func screen(at index: Int) -> ScreenInfo? {
-        // Get screen by index
         let screens = self.listScreens()
         guard index >= 0, index < screens.count else { return nil }
         return screens[index]
@@ -128,20 +120,16 @@ public final class ScreenService: ScreenServiceProtocol {
 extension NSScreen {
     /// Get a human-readable name for this screen
     var localizedName: String {
-        // Try to get the display name from Core Graphics
         var name = "Display"
 
         let displayID = self.displayID
         if displayID != 0 {
-            // Check if it's the built-in display
             if CGDisplayIsBuiltin(displayID) != 0 {
                 name = "Built-in Display"
             } else {
-                // Try to get manufacturer info
                 if let info = getDisplayInfo(for: displayID) {
                     name = info
                 } else {
-                    // Fallback to generic external display
                     name = "External Display"
                 }
             }
@@ -151,14 +139,11 @@ extension NSScreen {
     }
 
     private func getDisplayInfo(for displayID: CGDirectDisplayID) -> String? {
-        // Get display info dictionary
         guard let info = CGDisplayCopyDisplayMode(displayID) else { return nil }
 
-        // Try to extract meaningful information
         let width = info.pixelWidth
         let height = info.pixelHeight
 
-        // Return resolution-based name
         return "\(width)×\(height) Display"
     }
 }

@@ -2,11 +2,7 @@ import Darwin
 import Foundation
 import PeekabooBridge
 
-/// A concurrent Unix-socket peer whose responses are released explicitly by tests.
-///
-/// Unlike ``ScriptedBridgePeer``, every accepted connection is drained independently. Tests can therefore await
-/// exact request arrival and complete connections in a different order without using scheduling delays.
-/// Socket waits suspend so idle peers cannot starve the cooperative executor running the test.
+/// Drains each connection independently so tests can release replies out of order.
 public final class ConcurrentGatedBridgePeer: @unchecked Sendable {
     public struct Request: Sendable {
         public let id: UInt64
@@ -52,7 +48,7 @@ public final class ConcurrentGatedBridgePeer: @unchecked Sendable {
         }
 
         do {
-            try Self.bindAndListen(descriptor: listener, socketPath: socketPath)
+            try PeerSocket.bindAndListen(descriptor: listener, socketPath: socketPath, backlog: SOMAXCONN)
         } catch {
             Darwin.close(listener)
             try? FileManager.default.removeItem(atPath: socketPath)
@@ -168,7 +164,7 @@ public final class ConcurrentGatedBridgePeer: @unchecked Sendable {
         while let listener = descriptors.listenerForAccept {
             let client = accept(listener, nil, nil)
             if client >= 0 {
-                guard Self.makeNonblocking(client) else {
+                guard PeerSocket.makeNonblocking(client) else {
                     Darwin.close(client)
                     return nil
                 }
@@ -188,35 +184,6 @@ public final class ConcurrentGatedBridgePeer: @unchecked Sendable {
             return nil
         }
         return nil
-    }
-
-    private nonisolated static func bindAndListen(descriptor: Int32, socketPath: String) throws {
-        var address = sockaddr_un()
-        address.sun_family = sa_family_t(AF_UNIX)
-        address.sun_len = UInt8(MemoryLayout.size(ofValue: address))
-        let copied = socketPath.withCString { source in
-            strlcpy(&address.sun_path.0, source, MemoryLayout.size(ofValue: address.sun_path))
-        }
-        guard copied < MemoryLayout.size(ofValue: address.sun_path) else {
-            throw POSIXError(.ENAMETOOLONG)
-        }
-
-        let length = socklen_t(MemoryLayout.size(ofValue: address))
-        let bindResult = withUnsafePointer(to: &address) { pointer in
-            Darwin.bind(descriptor, UnsafePointer<sockaddr>(OpaquePointer(pointer)), length)
-        }
-        guard bindResult == 0,
-              listen(descriptor, SOMAXCONN) == 0,
-              Self.makeNonblocking(descriptor)
-        else {
-            throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
-        }
-    }
-
-    private nonisolated static func makeNonblocking(_ descriptor: Int32) -> Bool {
-        let flags = fcntl(descriptor, F_GETFL)
-        guard flags >= 0 else { return false }
-        return fcntl(descriptor, F_SETFL, flags | O_NONBLOCK) == 0
     }
 
     private nonisolated static func disableSigPipe(fd: Int32) {

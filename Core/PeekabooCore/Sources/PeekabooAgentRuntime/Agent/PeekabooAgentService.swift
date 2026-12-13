@@ -237,73 +237,6 @@ public final class PeekabooAgentService: AgentServiceProtocol {
         PeekabooAIService(configuration: self.services.configuration).resolveConfiguredModel(selection)
     }
 
-    /// Get the masked API key for the current model
-    public var maskedApiKey: String? {
-        get async {
-            // Get the current model
-            let model = self.currentModel ?? self.defaultLanguageModel
-
-            // Get the configuration
-            let config = TachikomaConfiguration.current
-
-            // Determine the provider based on the model
-            let apiKey: String? = switch model {
-            case .ollama, .lmstudio:
-                "local"
-            case .openai:
-                config.getAPIKey(for: .openai)
-            case .anthropic:
-                config.getAPIKey(for: .anthropic)
-            case .google:
-                config.getAPIKey(for: .google)
-            case .minimax:
-                config.getAPIKey(for: .minimax)
-            case .minimaxCN:
-                config.getAPIKey(for: .minimaxCN)
-            case .kimi:
-                config.getAPIKey(for: .kimi)
-            case .mistral:
-                config.getAPIKey(for: .mistral)
-            case .groq:
-                config.getAPIKey(for: .groq)
-            case .grok:
-                config.getAPIKey(for: .grok)
-            case .azureOpenAI:
-                config.getAPIKey(for: .azureOpenAI)
-            case .openRouter:
-                config.getAPIKey(for: .custom("openrouter"))
-            case .together:
-                config.getAPIKey(for: .custom("together"))
-            case .replicate:
-                config.getAPIKey(for: .custom("replicate"))
-            case .openaiCompatible, .anthropicCompatible:
-                nil // Custom endpoints may have keys embedded
-            case let .custom(provider):
-                provider.apiKey
-            }
-
-            // Mask the API key
-            guard let key = apiKey, !key.isEmpty else {
-                return nil
-            }
-
-            // Show first 5 and last 5 characters
-            if key.count > 15 {
-                let prefix = String(key.prefix(5))
-                let suffix = String(key.suffix(5))
-                return "\(prefix)...\(suffix)"
-            } else if key.count > 8 {
-                // For shorter keys, show less
-                let prefix = String(key.prefix(3))
-                let suffix = String(key.suffix(3))
-                return "\(prefix)...\(suffix)"
-            } else {
-                // Very short keys, just show asterisks
-                return String(repeating: "*", count: key.count)
-            }
-        }
-    }
-
     public init(
         services: any PeekabooServiceProviding,
         defaultModel: LanguageModel = .anthropic(.opus5),
@@ -456,13 +389,11 @@ public final class PeekabooAgentService: AgentServiceProtocol {
         toolExecutionAuthority: MCPToolExecutionAuthority) async throws -> AgentExecutionResult
     {
         let maxSteps = try AgentStepBudget.validate(maxSteps)
-        // Store the verbose flag for this execution
         self.isVerbose = verbose
         if verbose {
             print("DEBUG: Verbose mode enabled in PeekabooAgentService")
         }
 
-        // Set verbose mode in Tachikoma configuration
         TachikomaConfiguration.current.setVerbose(verbose)
 
         let selectedModel = self.resolveModel(model)
@@ -510,7 +441,6 @@ public final class PeekabooAgentService: AgentServiceProtocol {
                 }
             }
         } else {
-            // Non-streaming execution
             let sessionContext = try await self.prepareSession(
                 task: task,
                 model: selectedModel,
@@ -549,7 +479,6 @@ public final class PeekabooAgentService: AgentServiceProtocol {
         toolExecutionAuthority: MCPToolExecutionAuthority,
         streamHandler: @Sendable @escaping (String) async -> Void) async throws -> AgentExecutionResult
     {
-        // Execute a task with streaming output
         let selectedModel = self.resolveModel(model)
         if !selectedModel.supportsStreaming {
             let sessionContext = try await self.prepareSession(
