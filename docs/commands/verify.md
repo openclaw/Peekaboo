@@ -50,4 +50,8 @@ peekaboo verify --pid 1234 --window-bounds 40,80,1200,800,2 --timeout 10s
 
 The command executes the same `verify_state` MCP tool used by agents, including its 100 ms fresh-observation polling, stability sampling, exact process/window identity checks, and hard ten-second deadline.
 
-For a live explicit PID, polling reads that target's application metadata rather than a full application inventory. Target-specific warnings, failed lookups and process-generation changes remain `unknown`. Proving absence when the native generation is unavailable still requires complete inventory evidence, as do named-app selectors during polling. Optional final screenshots revalidate the pinned process generation and exact window before and after capture, without repeating application inventory.
+For a live explicit PID, polling reads that target's application metadata rather than a full application inventory. Target-specific warnings, failed lookups and process-generation changes remain `unknown`. Named-app lookups and checks for PID absence require a complete inventory of possible matches. A missing process-generation identity on an unrelated row is harmless only when its name and bundle ID or its PID rule out a match. An omitted row, an ambiguous match, or an unreadable target identity still yields `unknown`.
+
+For `--window-exists` alone, if the app reports a single window ID, verification can confirm that exact window through CoreGraphics without Accessibility window enrichment. Each sample still checks the owner, process generation, and window identity. This shortcut cannot prove absence or evaluate bounds, title, index, or element selectors.
+
+Optional final screenshots revalidate the pinned process generation and exact window before and after capture, without repeating application inventory.
