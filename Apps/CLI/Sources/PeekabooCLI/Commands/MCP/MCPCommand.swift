@@ -1,13 +1,6 @@
-//
-//  MCPCommand.swift
-//  PeekabooCLI
-//
-
 import Commander
 import Foundation
-import PeekabooCore
 
-/// Entry point for Model Context Protocol related subcommands.
 @MainActor
 struct MCPCommand: ParsableCommand {
     static let commandDescription = CommandDescription(

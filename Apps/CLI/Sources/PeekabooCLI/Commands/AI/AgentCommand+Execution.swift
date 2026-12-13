@@ -118,7 +118,6 @@ extension AgentCommand {
         )
     }
 
-    /// Render the agent execution result using either JSON output or a rich CLI transcript.
     @MainActor
     func displayResult(_ result: AgentExecutionResult, delegate: AgentOutputDelegate? = nil) {
         if self.jsonOutput {
@@ -273,10 +272,6 @@ extension AgentCommand {
             return
         }
         self.emitAgentError(message: message, code: .AGENT_ERROR)
-    }
-
-    func printAgentValidationError(_ message: String) {
-        self.emitAgentError(message: message, code: .VALIDATION_ERROR)
     }
 
     func emitAgentError(message: String, code: ErrorCode, hint: String? = nil) {

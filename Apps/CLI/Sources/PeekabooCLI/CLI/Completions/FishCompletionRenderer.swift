@@ -1,8 +1,6 @@
 import Foundation
 
-/// Renders a fish completion script using fish-native helper functions and a
-/// single dynamic `complete -a` callback.
-struct FishCompletionRenderer: ShellCompletionRendering {
+struct FishCompletionRenderer {
     func render(document: CompletionScriptDocument) -> String {
         let lines = [
             "# Fish completion for peekaboo",
@@ -108,37 +106,19 @@ struct FishCompletionRenderer: ShellCompletionRendering {
         var lines = ["    switch $argv[1]"]
         for path in paths {
             lines.append("        case '\(self.fishEscaped(path.key))'")
-            for choice in path[keyPath: accessor] {
-                lines.append(self.printfLine(value: choice.value, help: choice.help ?? ""))
-            }
+            lines.append(contentsOf: self.choiceLines(path[keyPath: accessor]))
         }
-        lines.append(contentsOf: [
-            "        case '*'",
-            "    end",
-        ])
-        return lines.joined(separator: "\n")
+        return self.finishSwitch(lines)
     }
 
     private func renderFishOptionSwitch(document: CompletionScriptDocument) -> String {
         var lines = ["    switch $argv[1]", "        case ''"]
-        for option in document.rootOptions {
-            for name in option.names {
-                lines.append(self.printfLine(value: name, help: option.help))
-            }
-        }
+        lines.append(contentsOf: self.optionLines(document.rootOptions))
         for path in document.flattenedPaths {
             lines.append("        case '\(self.fishEscaped(path.key))'")
-            for option in path.options {
-                for name in option.names {
-                    lines.append(self.printfLine(value: name, help: option.help))
-                }
-            }
+            lines.append(contentsOf: self.optionLines(path.options))
         }
-        lines.append(contentsOf: [
-            "        case '*'",
-            "    end",
-        ])
-        return lines.joined(separator: "\n")
+        return self.finishSwitch(lines)
     }
 
     private func renderFishArgumentSwitch(_ paths: [CompletionPath]) -> String {
@@ -146,16 +126,10 @@ struct FishCompletionRenderer: ShellCompletionRendering {
         for path in paths {
             for (index, argument) in path.arguments.enumerated() where !argument.choices.isEmpty {
                 lines.append("        case '\(self.fishEscaped(path.key)):\(index)'")
-                for choice in argument.choices {
-                    lines.append(self.printfLine(value: choice.value, help: choice.help ?? ""))
-                }
+                lines.append(contentsOf: self.choiceLines(argument.choices))
             }
         }
-        lines.append(contentsOf: [
-            "        case '*'",
-            "    end",
-        ])
-        return lines.joined(separator: "\n")
+        return self.finishSwitch(lines)
     }
 
     private func renderFishOptionValueSwitch(_ paths: [CompletionPath]) -> String {
@@ -164,17 +138,25 @@ struct FishCompletionRenderer: ShellCompletionRendering {
             for option in path.options where !option.valueChoices.isEmpty {
                 for name in option.names {
                     lines.append("        case '\(self.fishEscaped(path.key)):\(self.fishEscaped(name))'")
-                    for choice in option.valueChoices {
-                        lines.append(self.printfLine(value: choice.value, help: choice.help ?? ""))
-                    }
+                    lines.append(contentsOf: self.choiceLines(option.valueChoices))
                 }
             }
         }
-        lines.append(contentsOf: [
-            "        case '*'",
-            "    end",
-        ])
-        return lines.joined(separator: "\n")
+        return self.finishSwitch(lines)
+    }
+
+    private func finishSwitch(_ lines: [String]) -> String {
+        (lines + ["        case '*'", "    end"]).joined(separator: "\n")
+    }
+
+    private func choiceLines(_ choices: [CompletionChoice]) -> [String] {
+        choices.map { self.printfLine(value: $0.value, help: $0.help ?? "") }
+    }
+
+    private func optionLines(_ options: [CompletionOption]) -> [String] {
+        options.flatMap { option in
+            option.names.map { self.printfLine(value: $0, help: option.help) }
+        }
     }
 
     private func printfLine(value: String, help: String) -> String {

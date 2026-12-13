@@ -177,7 +177,7 @@ RuntimeOptionsConfigurable, InjectedRuntimeBackedCommand {
 
         try self.resolvedRuntime.requireCompatibleHost()
         let scope = try await resolveScope()
-        let options = try buildOptions()
+        let options = try self.buildOptions(duration: self.durationLimit)
         let timing = try resolveActionTiming(durationLimit: options.duration)
         let requestedEngine = try CaptureCommandOptionParser.enginePreference(
             cliValue: self.captureEngine,
@@ -585,35 +585,6 @@ RuntimeOptionsConfigurable, InjectedRuntimeBackedCommand {
 // MARK: - Capture configuration and publication custody
 
 extension CaptureActionCommand {
-    private func buildOptions() throws -> CaptureOptions {
-        let duration = max(1, min(durationLimit?.seconds ?? 60, 180))
-        let cadence = try CaptureCadence.validated(idleFps: self.idleFps, activeFps: self.activeFps)
-        let threshold = min(max(threshold ?? 2.5, 0), 100)
-        let heartbeat = max(heartbeat?.seconds ?? 5, 0)
-        let quiet = max(quiet?.roundedMilliseconds ?? 1000, 0)
-        let maxFrames = max(maxFrames ?? 800, 1)
-        let resolutionCap = resolutionCap ?? 1440
-        let diffStrategy = try CaptureCommandOptionParser.diffStrategy(diffStrategy)
-        let diffBudgetMs = self.diffBudget?.roundedMilliseconds ?? (diffStrategy == .quality ? 30 : nil)
-        let maxMb = maxMb.flatMap { $0 > 0 ? $0 : nil }
-
-        return CaptureOptions(
-            duration: duration,
-            idleFps: cadence.idleFps,
-            activeFps: cadence.activeFps,
-            changeThresholdPercent: threshold,
-            heartbeatSeconds: heartbeat,
-            quietMsToIdle: quiet,
-            maxFrames: maxFrames,
-            maxMegabytes: maxMb,
-            highlightChanges: self.highlightChanges,
-            captureFocus: self.captureFocus,
-            resolutionCap: resolutionCap,
-            diffStrategy: diffStrategy,
-            diffBudgetMs: diffBudgetMs
-        )
-    }
-
     private func resolveActionTiming(durationLimit: TimeInterval) throws -> CaptureActionTiming {
         let preRoll = max(preRoll?.roundedMilliseconds ?? 250, 0)
         let postRoll = max(postRoll?.roundedMilliseconds ?? 500, 0)
@@ -851,7 +822,7 @@ extension CaptureActionCommand {
     private static func sleep(milliseconds: Int) async throws {
         try Task.checkCancellation()
         guard milliseconds > 0 else { return }
-        try await Task.sleep(nanoseconds: UInt64(milliseconds) * 1_000_000)
+        try await Task.sleep(for: .milliseconds(milliseconds), clock: .suspending)
         try Task.checkCancellation()
     }
 
@@ -859,7 +830,7 @@ extension CaptureActionCommand {
         try Task.checkCancellation()
         let nowNs = DispatchTime.now().uptimeNanoseconds
         if deadlineNs > nowNs {
-            try await Task.sleep(nanoseconds: deadlineNs - nowNs)
+            try await Task.sleep(for: .nanoseconds(deadlineNs - nowNs), clock: .suspending)
         }
         try Task.checkCancellation()
     }
@@ -970,7 +941,7 @@ extension CaptureActionCommand {
                 let preRollTask = Task {
                     do {
                         if milliseconds > 0 {
-                            try await Task.sleep(nanoseconds: UInt64(milliseconds) * 1_000_000)
+                            try await Task.sleep(for: .milliseconds(milliseconds), clock: .suspending)
                         }
                         try Task.checkCancellation()
                         race.resolve(.success(nil))
@@ -1270,61 +1241,6 @@ extension CaptureActionCommand {
             throw ValidationError("capture action does not support multi-mode captures")
         }
     }
-
-    func resolveMode() throws -> LiveCaptureMode {
-        if let explicit = mode {
-            let normalized = explicit.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-            if normalized == "region" {
-                return .area
-            }
-            guard let mode = LiveCaptureMode(rawValue: normalized) else {
-                throw ValidationError(
-                    "Unsupported capture action mode '\(explicit)'. Use screen, window, frontmost, or area."
-                )
-            }
-            return mode
-        }
-        if self.region != nil {
-            return .area
-        }
-        if self.app != nil || self.pid != nil || self.windowTitle != nil || self.windowIndex != nil {
-            return .window
-        }
-        return .frontmost
-    }
-
-    func parseRegion() throws -> CGRect {
-        guard let region = region?.trimmingCharacters(in: .whitespacesAndNewlines),
-              !region.isEmpty
-        else {
-            throw PeekabooError.invalidInput("Region must be provided when --mode area is set")
-        }
-        let parts = region
-            .split(separator: ",", omittingEmptySubsequences: false)
-            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-        guard parts.count == 4,
-              let x = Double(parts[0]),
-              let y = Double(parts[1]),
-              let width = Double(parts[2]),
-              let height = Double(parts[3]),
-              [x, y, width, height].allSatisfy(\.isFinite)
-        else {
-            throw PeekabooError.invalidInput("Region must be x,y,width,height")
-        }
-        guard width > 0, height > 0 else {
-            throw PeekabooError.invalidInput("Region width and height must be greater than zero")
-        }
-        return CGRect(x: x, y: y, width: width, height: height)
-    }
-
-    private func displayInfo(for index: Int?) async throws -> (index: Int, uuid: String)? {
-        guard let index else { return nil }
-        let screens = self.services.screens.listScreens()
-        guard let match = screens.first(where: { $0.index == index }) else {
-            throw PeekabooError.invalidInput("Screen index \(index) not found")
-        }
-        return (index, "\(match.displayID)")
-    }
 }
 
 extension CaptureActionCommand: ParsableCommand {}
@@ -1336,20 +1252,17 @@ extension CaptureActionCommand: CommanderSignatureProviding {
         let options = live.options.filter { $0.label != "duration" } + [
             .commandOption(
                 "durationLimit",
-                help: "Hard capture limit; bare values are milliseconds (default 60s, max 180s)",
-                long: "duration-limit"
+                help: "Hard capture limit; bare values are milliseconds (default 60s, max 180s)"
             ),
             .commandOption("preRoll", help: "Capture time before running the action", long: "pre-roll"),
             .commandOption("postRoll", help: "Capture time after the action exits", long: "post-roll"),
             .commandOption(
                 "actionTimeout",
-                help: "Action timeout within the capture/cleanup budget; bare values are milliseconds",
-                long: "action-timeout"
+                help: "Action timeout within the capture/cleanup budget; bare values are milliseconds"
             ),
             .commandOption(
                 "command",
                 help: "Command to run; usually pass after --",
-                long: "command",
                 parsing: .remaining
             ),
         ]
@@ -1372,37 +1285,12 @@ extension CaptureActionCommand: CommanderSignatureProviding {
 @MainActor
 extension CaptureActionCommand: CommanderBindableCommand {
     mutating func applyCommanderValues(_ values: CommanderBindableValues) throws {
-        self.app = values.singleOption("app")
-        self.pid = try values.decodeOption("pid", as: Int32.self)
-        self.mode = values.singleOption("mode")
-        self.windowTitle = values.singleOption("windowTitle")
-        self.windowIndex = try values.decodeOption("windowIndex", as: Int.self)
-        self.screenIndex = try values.decodeOption("screenIndex", as: Int.self)
-        self.region = values.singleOption("region")
-        if let parsedFocus: LiveCaptureFocus = try values.decodeOptionEnum("captureFocus") {
-            self.captureFocus = parsedFocus
-        }
-        self.captureEngine = values.singleOption("captureEngine")
+        try self.bindCaptureTarget(values)
         self.durationLimit = try values.decodeOption("durationLimit", as: CLIDuration.self)
         self.preRoll = try values.decodeOption("preRoll", as: CLIDuration.self)
         self.postRoll = try values.decodeOption("postRoll", as: CLIDuration.self)
         self.actionTimeout = try values.decodeOption("actionTimeout", as: CLIDuration.self)
-        self.idleFps = try values.decodeOption("idleFps", as: Double.self)
-        self.activeFps = try values.decodeOption("activeFps", as: Double.self)
-        self.threshold = try values.decodeOption("threshold", as: Double.self)
-        self.heartbeat = try values.decodeOption("heartbeat", as: CLIDuration.self)
-        self.quiet = try values.decodeOption("quiet", as: CLIDuration.self)
-        self.maxFrames = try values.decodeOption("maxFrames", as: Int.self)
-        self.maxMb = try values.decodeOption("maxMb", as: Int.self)
-        self.resolutionCap = try values.decodeOption("resolutionCap", as: Double.self)
-        self.diffStrategy = values.singleOption("diffStrategy")
-        self.diffBudget = try values.decodeOption("diffBudget", as: CLIDuration.self)
-        if values.flag("highlightChanges") {
-            self.highlightChanges = true
-        }
-        self.path = values.singleOption("path")
-        self.autoclean = try values.decodeOption("autoclean", as: CLIDuration.self)
-        self.videoOut = values.singleOption("videoOut")
+        try self.bindCaptureSamplingAndOutput(values)
         let optionCommand = values.optionValues("command")
         if !values.positional.isEmpty, !optionCommand.isEmpty {
             throw ValidationError("Provide the action command after -- or with --command, not both")

@@ -94,9 +94,8 @@ for architecture in arm64 x86_64; do
   assert_argv build --only-use-versions-from-resolved-file "${expected_target[@]}" \
     -c release -Xswiftc -Osize -Xlinker -dead_strip
 
-  # Keep the four-argument architecture contract, including both CLI products.
   for configuration in release debug; do
-    for binary_name in peekaboo peekaboo-certification-controller; do
+    for binary_name in peekaboo fixture-tool; do
       : > "$FAKE_SWIFT_BIN_DIRECTORY/$binary_name"
       actual_path="$(/bin/bash "$ROOT_DIR/scripts/resolve-swift-binary-path.sh" \
         "$SWIFT_PROJECT_PATH" "$architecture" "$configuration" "$binary_name")"

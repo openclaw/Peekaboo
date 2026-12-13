@@ -4,7 +4,6 @@ import Foundation
 import PeekabooCore
 import PeekabooFoundation
 
-/// Menu-specific errors
 enum MenuError: Error {
     case menuBarNotFound
     case menuItemNotFound(String)
@@ -30,7 +29,6 @@ extension MenuError: LocalizedError {
     }
 }
 
-/// Interact with application menu bar items.
 @MainActor
 struct MenuCommand: ParsableCommand {
     nonisolated(unsafe) static var commandDescription: CommandDescription {
@@ -61,45 +59,6 @@ struct MenuCommand: ParsableCommand {
                 ],
                 showHelpOnEmptyInvocation: true
             )
-        }
-    }
-}
-
-// MARK: - Focus Helpers
-
-@MainActor
-struct FocusIgnoringMissingWindowsRequest {
-    let windowID: CGWindowID?
-    let applicationName: String
-    let windowTitle: String?
-}
-
-@MainActor
-@discardableResult
-func ensureFocusIgnoringMissingWindows(
-    request: FocusIgnoringMissingWindowsRequest,
-    options: any FocusOptionsProtocol,
-    services: any PeekabooServiceProviding,
-    logger: Logger
-) async throws -> UIAutomationActionResult<Void>? {
-    do {
-        return try await ensureFocused(
-            windowID: request.windowID,
-            applicationName: request.applicationName,
-            windowTitle: request.windowTitle,
-            options: options,
-            services: services
-        )
-    } catch let focusError as FocusError {
-        switch focusError {
-        case .noWindowsFound:
-            logger.debug("Skipping focus: no windows found for '\(request.applicationName)'")
-            return nil
-        case .windowNotFound, .axElementNotFound:
-            logger.debug("Skipping focus: window lookup failed for '\(request.applicationName)': \(focusError)")
-            return nil
-        default:
-            throw focusError
         }
     }
 }
@@ -164,7 +123,6 @@ struct MenuClickResult: Codable {
     let clicked_item: String
 }
 
-/// Typed menu structures for JSON output
 struct MenuListData: Codable {
     let app: String
     let owner_name: String?

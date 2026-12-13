@@ -9,15 +9,11 @@ extension DialogCommand.ClickSubcommand: CommanderSignatureProviding {
             flags: [
                 .commandFlag(
                     "foreground",
-                    help: "Focus the target before the exact AXPress action",
-                    long: "foreground"
+                    help: "Focus the target before the exact AXPress action"
                 ),
             ],
 
-            optionGroups: [
-                InteractionTargetOptions.commanderSignature(),
-                FocusCommandOptions.commanderSignature(includeForeground: false),
-            ]
+            optionGroups: InteractionTargetOptions.withFocus(includeForeground: false)
         )
     }
 }
@@ -34,15 +30,11 @@ extension DialogCommand.InputSubcommand: CommanderSignatureProviding {
                 .commandFlag("clear", help: "Clear existing text first", long: "clear"),
                 .commandFlag(
                     "foreground",
-                    help: "Use foreground keyboard input; exact targeted input defaults to background AXValue",
-                    long: "foreground"
+                    help: "Use foreground keyboard input; exact targeted input defaults to background AXValue"
                 ),
             ],
 
-            optionGroups: [
-                InteractionTargetOptions.commanderSignature(),
-                FocusCommandOptions.commanderSignature(includeForeground: false),
-            ]
+            optionGroups: InteractionTargetOptions.withFocus(includeForeground: false)
         )
     }
 }
@@ -55,32 +47,25 @@ extension DialogCommand.FileSubcommand: CommanderSignatureProviding {
                 .commandOption("name", help: "File name to enter", long: "name"),
                 .commandOption(
                     "select",
-                    help: "Button to click after entering path/name (omit or 'default' to click OKButton)",
-                    long: "select"
+                    help: "Button to click after entering path/name (omit or 'default' to click OKButton)"
                 ),
                 .commandOption(
                     "timeout",
-                    help: "File-dialog timeout; bare values are milliseconds, or use ms/s suffixes",
-                    long: "timeout"
+                    help: "File-dialog timeout; bare values are milliseconds, or use ms/s suffixes"
                 ),
             ],
             flags: [
                 .commandFlag(
                     "ensureExpanded",
-                    help: "Ensure file dialogs are expanded (Show Details)",
-                    long: "ensure-expanded"
+                    help: "Ensure file dialogs are expanded (Show Details)"
                 ),
                 .commandFlag(
                     "foreground",
-                    help: "Focus the file dialog before keyboard or coordinate interaction",
-                    long: "foreground"
+                    help: "Focus the file dialog before keyboard or coordinate interaction"
                 ),
             ],
 
-            optionGroups: [
-                InteractionTargetOptions.commanderSignature(),
-                FocusCommandOptions.commanderSignature(includeForeground: false),
-            ]
+            optionGroups: InteractionTargetOptions.withFocus(includeForeground: false)
         )
     }
 }
@@ -92,15 +77,11 @@ extension DialogCommand.DismissSubcommand: CommanderSignatureProviding {
                 .commandFlag("force", help: "Force dismiss with Escape", long: "force"),
                 .commandFlag(
                     "foreground",
-                    help: "Focus the target before dismissal; required with --force",
-                    long: "foreground"
+                    help: "Focus the target before dismissal; required with --force"
                 ),
             ],
 
-            optionGroups: [
-                InteractionTargetOptions.commanderSignature(),
-                FocusCommandOptions.commanderSignature(includeForeground: false),
-            ]
+            optionGroups: InteractionTargetOptions.withFocus(includeForeground: false)
         )
     }
 }
@@ -111,8 +92,7 @@ extension DialogCommand.ListSubcommand: CommanderSignatureProviding {
             options: [
                 .commandOption(
                     "timeout",
-                    help: "Dialog-list timeout; bare values are milliseconds, or use ms/s suffixes",
-                    long: "timeout"
+                    help: "Dialog-list timeout; bare values are milliseconds, or use ms/s suffixes"
                 ),
             ],
             optionGroups: [

@@ -1,8 +1,3 @@
-//
-//  AgentOutputDelegate+Formatting.swift
-//  Peekaboo
-//
-
 import Foundation
 import PeekabooCore
 
@@ -158,51 +153,6 @@ extension AgentOutputDelegate {
             return (ToolFormatterRegistry.shared.formatter(for: type), type)
         }
         return (UnknownToolFormatter(toolName: name), nil)
-    }
-
-    /// Produce a compact diff summary between previous and new arguments for the same tool name.
-    func diffSummary(for toolName: String, newArgs: [String: Any]) -> String? {
-        guard let previous = self.lastToolArguments[toolName] else { return nil }
-
-        var changes: [String] = []
-        for (key, newValue) in newArgs {
-            guard let prevValue = previous[key] else {
-                changes.append("+\(key)")
-                continue
-            }
-            if !self.valuesEqual(prevValue, newValue) {
-                let rendered = self.renderValue(newValue)
-                changes.append("\(key): \(rendered)")
-            }
-            if changes.count >= 3 {
-                break
-            }
-        }
-
-        if changes.isEmpty {
-            return nil
-        }
-
-        return changes.joined(separator: ", ")
-    }
-
-    func valuesEqual(_ lhs: Any, _ rhs: Any) -> Bool {
-        switch (lhs, rhs) {
-        case let (l as String, r as String): l == r
-        case let (l as Int, r as Int): l == r
-        case let (l as Double, r as Double): l == r
-        case let (l as Bool, r as Bool): l == r
-        default:
-            false
-        }
-    }
-
-    func dictionariesEqual(_ lhs: [String: Any], _ rhs: [String: Any]) -> Bool {
-        guard lhs.count == rhs.count else { return false }
-        for (key, lval) in lhs {
-            guard let rval = rhs[key], self.valuesEqual(lval, rval) else { return false }
-        }
-        return true
     }
 
     func renderValue(_ value: Any) -> String {
@@ -364,7 +314,6 @@ extension AgentOutputDelegate {
 
 // MARK: - Supporting Types
 
-/// Formatter for unknown tools.
 private class UnknownToolFormatter: BaseToolFormatter {
     private let toolName: String
 

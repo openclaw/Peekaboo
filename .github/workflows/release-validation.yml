@@ -332,7 +332,7 @@ jobs:
             printf '\nThe unchanged command is a fail-fast chain. Later stages are not run after a failure.\n'
             printf 'The complete stage/test output is in full-safe/test.log; failures-skips.txt is only an index.\n'
             printf 'A running/not-run status or unavailable exit is incomplete, never a pass.\n'
-            printf 'Built-in automation/provider skips and synthetic certification are not live proof.\n'
+            printf 'Built-in automation/provider skips are not live proof.\n'
             printf 'Hosted suite evidence does not replace signed isolated desktop proof.\n'
           } | tee "$VALIDATION_RESULTS/summary.md" >> "$GITHUB_STEP_SUMMARY"
           cmp "$VALIDATION_RESULTS/workspace-Package.resolved" \
