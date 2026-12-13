@@ -18,4 +18,4 @@ read_when:
 
 Use `pnpm run docs:list` for a searchable summary of all docs.
 
-The listing reads JSON inline `read_when` arrays without rewriting apostrophes or escaped characters, and retains the existing simple single-quoted-array fallback. It is not a general YAML parser. Checked-in documentation should continue using block-list `read_when` entries as required by the separate docs linter; this listing compatibility does not change that lint contract.
+Docs lint requires a block list for `read_when`. The listing also accepts inline JSON arrays (including apostrophes and escapes) and simple single-quoted arrays, but not arbitrary YAML.

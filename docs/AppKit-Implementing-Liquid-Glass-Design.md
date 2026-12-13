@@ -1,22 +1,21 @@
 ---
-summary: 'Review Implementing Liquid Glass Design in AppKit guidance'
+summary: 'Liquid Glass materials and transitions in AppKit'
 read_when:
-  - 'planning work related to implementing liquid glass design in appkit'
-  - 'debugging or extending features described here'
+  - 'Adding glass effects to AppKit views'
 ---
 
 # Implementing Liquid Glass Design in AppKit
 
 ## Overview
 
-Liquid Glass is a dynamic material design introduced by Apple that combines the optical properties of glass with a sense of fluidity. It creates a modern, immersive user interface by:
+In AppKit, Apple’s Liquid Glass material responds to its surroundings by:
 
 - Blurring content behind it
 - Reflecting color and light from surrounding content
 - Reacting to touch and pointer interactions in real time
 - Creating fluid animations and transitions between elements
 
-Liquid Glass is available across Apple platforms, with specific implementations in SwiftUI, UIKit, and AppKit. This guide focuses on implementing Liquid Glass design in AppKit applications.
+SwiftUI and UIKit also support Liquid Glass. The examples here use AppKit.
 
 ## Key Classes
 

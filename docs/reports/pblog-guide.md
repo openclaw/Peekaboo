@@ -1,13 +1,12 @@
 ---
-summary: 'Review pblog - Peekaboo Log Viewer guidance'
+summary: 'Peekaboo unified log queries with pblog'
 read_when:
-  - 'planning work related to pblog - peekaboo log viewer'
-  - 'debugging or extending features described here'
+  - 'Filtering logs by subsystem or searching for literal text'
 ---
 
 # pblog - Peekaboo Log Viewer
 
-pblog is a powerful log viewer for monitoring all Peekaboo applications and services through macOS's unified logging system.
+`./scripts/pblog.sh` queries the macOS unified log for Peekaboo events. Run `./scripts/pblog.sh --help` for the option list.
 
 ## Quick Start
 
@@ -25,7 +24,7 @@ pblog is a powerful log viewer for monitoring all Peekaboo applications and serv
 ./scripts/pblog.sh -c ClickService -d
 ```
 
-## The Privacy Problem
+## Private values
 
 By default, macOS redacts dynamic values in logs, showing `<private>` instead:
 
@@ -33,13 +32,13 @@ By default, macOS redacts dynamic values in logs, showing `<private>` instead:
 Peekaboo: Clicked element <private> at coordinates <private>
 ```
 
-This makes debugging difficult. See [logging-profiles/README.md](logging-profiles/README.md) for the solution.
+See [logging profiles](../logging-profiles/README.md) for private logging options and their risks.
 
 ## Options
 
 | Flag | Long Option | Description | Default |
 |------|-------------|-------------|---------|
-| `-n` | `--lines` | Number of lines to show | 50 |
+| `-n` | `--lines` | Last lines of a completed text query | 50 |
 | `-l` | `--last` | Time range to search | 5m |
 | `-c` | `--category` | Filter by category | all |
 | `-s` | `--search` | Search for specific text | none |
@@ -50,16 +49,28 @@ This makes debugging difficult. See [logging-profiles/README.md](logging-profile
 | `--all` | | Show all logs without tail limit | last 50 |
 | `--json` | | Output in JSON format | text |
 | `--subsystem` | | Filter by specific subsystem | all Peekaboo |
+| `-p` | `--private` | Run `sudo -n log` (requires passwordless sudo) | off |
+
+Quote search, category and subsystem values in the shell. They are literal text, not predicates. The script preserves quotes, apostrophes, backslashes and trailing newlines. macOS may reject control characters.
+
+A missing final argument prints `<option> requires a value` to stderr and exits 2 before querying logs. Empty and dash-prefixed arguments count as values.
+
+`--errors` filters by severity (`logType == "error"`), not by event type.
+
+`--json` preserves the producer's framing. Both JSON and `--follow` bypass `tail`, so events stream immediately. A live JSON stream need not be a single JSON document.
+
+Check the exit status even if you see partial output. Failed queries, sudo refusals, invalid tail limits and file errors return nonzero, including when piping through `tail` or writing to a file.
 
 ## Peekaboo Subsystems
 
 pblog monitors these subsystems by default:
 - `boo.peekaboo.core` - Core services and automation
+- `boo.peekaboo.cli` - CLI tool
 - `boo.peekaboo.app` - Mac app
 - `boo.peekaboo.inspector` - Inspector app
 - `boo.peekaboo.playground` - Playground test app
 - `boo.peekaboo.axorcist` - AXorcist accessibility library
-- `boo.peekaboo` - General components
+- `boo.peekaboo` - Mac app components
 
 ## Common Usage Patterns
 
@@ -123,15 +134,13 @@ log stream --predicate 'subsystem == "boo.peekaboo.core"' --level debug
 
 ### Seeing `<private>` in Logs?
 
-This is macOS's privacy protection. To see the actual values:
+For a one-off query with elevated privileges, run:
 
-1. **Quick Fix**: Use sudo (requires password each time)
-   ```bash
-   sudo log show --predicate 'subsystem == "boo.peekaboo.core"' --info --last 5m
-   ```
+```bash
+sudo log show --predicate 'subsystem == "boo.peekaboo.core"' --info --last 5m
+```
 
-2. **Better Solution**: Configure passwordless sudo for the log command.
-   See [logging-profiles/README.md](logging-profiles/README.md) for instructions.
+For repeated queries with `--private`, see the [passwordless sudo instructions](../logging-profiles/README.md). Elevated privileges alone may not reveal values redacted when the event was recorded.
 
 ### No Logs Appearing?
 
@@ -146,13 +155,3 @@ For large log volumes:
 - Use specific time ranges (`-l 5m` instead of `-l 1h`)
 - Filter by category (`-c ServiceName`)
 - Use search to narrow results (`-s "specific text"`)
-
-## Implementation Details
-
-pblog is a bash script that wraps the macOS `log` command with:
-- Predefined predicates for Peekaboo subsystems
-- Convenient shortcuts for common operations
-- Automatic formatting and tail limiting
-- Support for both streaming and historical logs
-
-The script is located at `./scripts/pblog.sh` and can be customized for your needs.

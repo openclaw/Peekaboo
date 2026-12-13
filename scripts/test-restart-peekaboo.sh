@@ -1065,7 +1065,7 @@ mkdir -p "${build_signing_dir}/bin"
 build_signing_source="${build_signing_dir}/source"
 mkdir -p "${build_signing_source}/scripts" "${build_signing_source}/Apps/Peekaboo.xcworkspace"
 : >"${build_signing_source}/Apps/Peekaboo.xcworkspace/contents.xcworkspacedata"
-cp "${ROOT_DIR}/scripts/build-mac-debug.sh" "${build_signing_source}/scripts/build-mac-debug.sh"
+cp "${ROOT_DIR}/scripts/"{build-mac-debug,build-output}.sh "${build_signing_source}/scripts/"
 cp "${ROOT_DIR}/scripts/source-provenance.sh" "${build_signing_source}/scripts/source-provenance.sh"
 git -C "${build_signing_source}" init -q
 git -C "${build_signing_source}" add scripts Apps
@@ -1471,7 +1471,7 @@ assert_text "${restored_health_target}/build-id" old
 [[ -f "$(dirname "${restored_health_target}")/.Peekaboo.install.journal" ]] || \
   fail 'restored Bridge readiness failure discarded its recovery journal'
 find "$(dirname "${restored_health_target}")" -maxdepth 1 -type d \
-  -name '.Peekaboo.install.*' | grep -q . || \
+  -name '.Peekaboo.install.*' | grep . >/dev/null || \
   fail 'restored Bridge readiness failure discarded its recovery bundle'
 
 # Modern restored hosts prove exact ownership despite lsof retaining the temporary bind name.

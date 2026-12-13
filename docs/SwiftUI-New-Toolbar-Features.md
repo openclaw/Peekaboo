@@ -1,15 +1,14 @@
 ---
-summary: 'Review SwiftUI New Toolbar Features guidance'
+summary: 'SwiftUI toolbar customization, placement, search and transitions'
 read_when:
-  - 'planning work related to swiftui new toolbar features'
-  - 'debugging or extending features described here'
+  - 'Choosing toolbar item placements and grouping controls'
 ---
 
 # SwiftUI New Toolbar Features
 
 ## Overview
 
-SwiftUI has introduced significant enhancements to its toolbar system, providing developers with more flexibility, customization options, and improved user experiences. These new features enable the creation of more sophisticated and interactive toolbars across Apple platforms, including iOS, iPadOS, and macOS. Key improvements include customizable toolbars, enhanced search integration, new placement options, and transition effects.
+On iOS, iPadOS and macOS, SwiftUI supports customizable toolbars, search integration, item placement and transitions.
 
 ## Customizable Toolbars
 
@@ -175,7 +174,7 @@ Use system-defined toolbar items with custom placements:
 }
 ```
 
-The `DefaultToolbarItem` initializer creates system-defined toolbar items with specific placements, allowing you to leverage system functionality while controlling positioning.
+Use `DefaultToolbarItem` to place a system-defined item in the toolbar.
 
 ## Platform-Specific Considerations
 

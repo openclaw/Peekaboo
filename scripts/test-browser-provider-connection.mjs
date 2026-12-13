@@ -1,19 +1,9 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { delimiter } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { once } from 'node:events';
 import { spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
 import { devtoolsFixture } from '../tests/fixtures/devtools-websocket.mjs';
-
-const swift = readFileSync(new URL('../Core/PeekabooCore/Sources/PeekabooAgentRuntime/Browser/BrowserMCPProviderBootstrap.swift', import.meta.url), 'utf8');
-const bootstrap = swift.match(/static let source = #"""\n([\s\S]*?)\n    """#/)[1].replace(/^    /gm, '');
-process.env.PATH = fileURLToPath(new URL('../node_modules/.bin', import.meta.url)) + delimiter + process.env.PATH;
-await import('data:text/javascript,' + encodeURIComponent(bootstrap.split('process.argv =')[0]));
-const { McpServer } = await import('../node_modules/chrome-devtools-mcp/out/Default/gen/src/index.js');
-const { BrowserManager } = await import('../node_modules/chrome-devtools-mcp/out/Default/gen/src/BrowserManager.js');
-const { ServerConfig } = await import('../node_modules/chrome-devtools-mcp/out/Default/gen/src/config/ServerConfig.js');
+import { bootstrap, BrowserManager, McpServer, ServerConfig } from '../tests/browser-provider-fixture.mjs';
 
 // Exercise the real bundled Puppeteer against an approval-mode-shaped listener.
 const fixture = await devtoolsFixture();

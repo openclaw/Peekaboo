@@ -7,11 +7,7 @@ read_when:
 
 # Setting Up Homebrew Tap for Peekaboo
 
-This guide explains how the shipped universal CLI archive reaches the Peekaboo formula in [github.com/openclaw/homebrew-tap](https://github.com/openclaw/homebrew-tap).
-
-## Repository Structure
-
-The tap owns the installable `Formula/peekaboo.rb`. This repository keeps `homebrew/peekaboo.rb` as the formula template and includes:
+[openclaw/homebrew-tap](https://github.com/openclaw/homebrew-tap) owns the installable `Formula/peekaboo.rb`. This repository keeps the template in `homebrew/peekaboo.rb` and provides:
 
 - `scripts/update-homebrew-formula.sh` for a manual version/SHA update.
 - `.github/workflows/update-homebrew.yml`, which dispatches the tap's `update-formula.yml` workflow after a GitHub Release is published.
@@ -55,7 +51,7 @@ SHA256="$(shasum -a 256 "$ARCHIVE" | awk '{print $1}')"
 ./scripts/update-homebrew-formula.sh "$VERSION" "$SHA256"
 ```
 
-The helper updates the formula URL, `sha256`, and `version` for the current package version. Review the diff, then copy the resulting `homebrew/peekaboo.rb` to `Formula/peekaboo.rb` in the tap and commit it there.
+The helper updates the archive URL and `sha256`. Homebrew infers the version from the release tag in the URL; the template has no `version` stanza. Review the diff, then copy `homebrew/peekaboo.rb` to `Formula/peekaboo.rb` in the tap and commit it there.
 
 ## Testing
 
@@ -79,7 +75,7 @@ brew install --build-from-source ./homebrew/peekaboo.rb
 ### SHA256 Mismatch
 
 - Hash the exact `peekaboo-macos-universal.tar.gz` uploaded to the published release.
-- Confirm the formula URL and version point at the same tag.
+- Check that the release tag in the URL matches the version you intended to install.
 
 ### Download Failures
 

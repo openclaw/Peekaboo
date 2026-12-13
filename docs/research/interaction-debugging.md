@@ -1,20 +1,13 @@
 ---
-summary: 'Track active interaction-layer bugs and reproduction steps'
+summary: 'Historical CLI interaction regressions and reproduction steps'
 read_when:
-  - Debugging CLI interaction regressions
-  - Triaging Peekaboo automation failures
+  - 'Comparing a failure with the November 2025 observations'
 ---
 
 # Interaction Debugging Notes
 
 > **Historical record:** Commands and outputs are preserved as observed when these notes were written. See the
 > [Peekaboo 4 migration guide](../v4-migration.md) for current CLI syntax.
-
-> **Mission Reminder (Nov 12, 2025):** The mandate for this doc is to *continuously* exercise every Peekaboo CLI feature until automation covers everything a human can do on macOS. That means:
-> - Systematically try every command/subcommand/flag combination (see/see, menu, dialog, window, list, type, drag, press, etc.) and capture regressions here.
-> - Treat each bug as blocking mission readiness—fix it or write down why it’s pending.
-> - Assume future user prompts can request any macOS action; keep tightening Peekaboo until every tool path (focus, screenshot, menu, dialog, shell, automation) is battle‑tested.
-> - When in doubt, reopen TextEdit or another stock app, try to automate the workflow end-to-end via Peekaboo, and log the outcome below.
 
 ## Open interaction blockers (Nov 13, 2025)
 
@@ -272,7 +265,7 @@ Investigate `MenuService.clickMenuPath` once `menu list` is fixed; ensure both s
 - AXorcist’s CF-type downcasts are now `unsafeDowncast`, so `swift test --package-path Core/PeekabooCore --filter MenuServiceTests` completes cleanly instead of dying in ValueUnwrapper/ValueParser.
 - Control Center GUIDs now flow through a preference-backed lookup (`ControlCenterIdentifierLookup`) and the fallback merge prefers owner names whenever the raw title looks like a GUID/`Item-#`. The new debug-only helper `makeDebugDisplayName` lets tests poke the private formatter directly.
 - When we can’t extract a friendly title (no identifier, placeholder raw title), the CLI now emits `Control Center #N` so list output remains deterministic and agents have a stable handle even before a better label is available. Those synthetic names are accepted by `menubar click` (e.g., `polter peekaboo menubar click "Control Center #3"` focuses the third status icon); the command’s result still surfaces the original description (`Menu bar item [3]: Control Center`).
-- After restarting Poltergeist (`tmux` + `pnpm run poltergeist:haunt`) and letting it rebuild both targets, `polter peekaboo menubar list --json-output` reflects the new formatter in the running CLI (the `#N` suffixes show up immediately instead of the old GUIDs). This confirms the CLI picks up the formatter changes once the daemon rebuilds the targets.
+- After restarting Poltergeist (`tmux` + `pnpm run poltergeist:haunt`) and letting it rebuild both targets, `polter peekaboo menubar list --json-output` reflects the new formatter in the running CLI (the `#N` suffixes show up immediately instead of the old GUIDs).
 
 ## `window focus` reports INTERNAL_SWIFT_ERROR instead of WINDOW_NOT_FOUND
 - **Command**: `polter peekaboo window focus --app Finder --json-output`
