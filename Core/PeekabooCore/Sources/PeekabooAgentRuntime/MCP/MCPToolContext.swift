@@ -1071,9 +1071,8 @@ extension MCPToolContext {
                 rejection: nil,
                 targetPlan: targetPlan)
         } catch let error as BackgroundTargetResolutionError {
-            let detail = if toolName == "app",
-                            arguments.getString("action")?.lowercased() == "launch"
-            {
+            let isLaunch = toolName == "app" && arguments.getString("action")?.lowercased() == "launch"
+            let detail = if isLaunch {
                 "background launch is limited to an exact already-running application readiness check; " +
                     "cold launch requires explicit foreground consent: \(error.detail)"
             } else {
@@ -1083,7 +1082,8 @@ extension MCPToolContext {
                 arguments: arguments,
                 rejection: self.executionPolicy.unresolvedTargetRejection(
                     toolName: toolName,
-                    detail: detail),
+                    detail: detail,
+                    errorCode: isLaunch ? nil : error.code),
                 targetPlan: nil)
         } catch {
             return BackgroundTargetAuthorization(

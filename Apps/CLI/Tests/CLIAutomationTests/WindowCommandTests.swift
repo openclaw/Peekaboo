@@ -175,17 +175,26 @@ struct WindowCommandTests {
             self.makeStrictSelectionContext(titles: ["Draft"])
         }
 
-        let result = try await self.runWindowCommand(
-            ["window", "focus", "--app", "Fixture", "--verify", "--json"],
-            context: context,
-            allowedExitStatuses: [1]
+        let services = await MainActor.run {
+            context.windowService.actionOutcome = .confirmedChange(
+                delivery: .init(mechanism: .accessibilityAction, mode: .foreground),
+                unitCount: .one
+            )
+            return InputExecutionHostServices(host: .remote, base: context.services)
+        }
+        let result = try await InProcessCommandRunner.runWithOwnedRuntime(
+            ["window", "focus", "--app", "Fixture", "--verify", "--json", "--no-remote"],
+            services: services
         )
+        #expect(result.exitStatus == 1)
 
         let response = try JSONDecoder().decode(
             JSONResponse.self,
             from: Data((result.stdout + result.stderr).utf8)
         )
         #expect(!response.success)
+        #expect(response.error?.details?.contains("Window focus verification failed") == true)
+        #expect(response.error?.retry_safe == false)
         #expect(response.error?.mutation_dispatched == true)
         #expect(await MainActor.run { context.windowService.focusCalls.map(\.description) } == [
             "windowId(101)",
@@ -412,10 +421,12 @@ struct WindowCommandTests {
     @Test
     func `window list command`() async throws {
         let appName = "Finder"
+        let bounds = CGRect(x: 0, y: 0, width: 800, height: 600)
         let context = await MainActor.run {
             self.makeWindowContext(
                 appInfo: ServiceApplicationInfo(
                     processIdentifier: 1234,
+                    processStartIdentity: 7,
                     bundleIdentifier: "com.apple.finder",
                     name: appName
                 ),
@@ -424,14 +435,20 @@ struct WindowCommandTests {
                         ServiceWindowInfo(
                             windowID: 1,
                             title: "Finder Window",
-                            bounds: CGRect(x: 0, y: 0, width: 800, height: 600),
+                            bounds: bounds,
                             isMainWindow: true,
                             isKeyWindow: true,
                             isFrontmost: true,
                             subrole: "AXStandardWindow",
                             windowLevel: 0,
                             index: 0,
-                            observationCapability: .combinedEligible
+                            observationCapability: .combinedEligible,
+                            mutationIdentity: WindowMutationIdentity(
+                                windowID: 1,
+                                ownerProcessIdentifier: 1234,
+                                ownerProcessStartIdentity: 7,
+                                capturedBounds: bounds
+                            )
                         ),
                     ],
                 ]

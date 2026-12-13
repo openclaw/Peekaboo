@@ -1,3 +1,5 @@
+import AppKit
+import Darwin
 import Foundation
 import Testing
 @testable import PeekabooCLI
@@ -38,7 +40,7 @@ struct AppCommandTests {
     func `App launch command help`() async throws {
         let output = try await runAppCommand(["app", "launch", "--help"])
 
-        #expect(output.contains("Launch an application"))
+        #expect(output.contains("Verify a running app or explicitly launch it in the foreground"))
         #expect(output.contains("--bundle-id"))
         #expect(output.contains("--open"))
         #expect(output.contains("--wait-ready"))
@@ -119,11 +121,11 @@ struct AppCommandTests {
     @Test
     func `App relaunch JSON returns the new launch-bound process receipt`() async throws {
         let generation = UInt64.max - 2
-        let (output, _) = try await runAppCommandWithService([
+        let (output, service) = try await runAppCommandWithService([
             "app", "relaunch", "TextEdit", "--wait", "0", "--foreground", "--json",
         ]) { service in
-            service.launchResults["com.apple.TextEdit"] = ServiceApplicationInfo(
-                processIdentifier: 202,
+            service.launchResults["/System/Applications/TextEdit.app"] = ServiceApplicationInfo(
+                processIdentifier: 303,
                 processStartIdentity: generation,
                 bundleIdentifier: "com.apple.TextEdit",
                 name: "TextEdit"
@@ -132,7 +134,10 @@ struct AppCommandTests {
         let object = try #require(JSONSerialization.jsonObject(with: Data(output.utf8)) as? [String: Any])
         let data = try #require(object["data"] as? [String: Any])
 
-        #expect((data["new_pid"] as? NSNumber)?.int32Value == 202)
+        #expect(await appServiceState(service) { $0.launchCalls } == ["/System/Applications/TextEdit.app"])
+        #expect((data["old_pid"] as? NSNumber)?.int32Value == 202)
+        #expect(data["previous_process_start_identity_decimal"] as? String == "2002")
+        #expect((data["new_pid"] as? NSNumber)?.int32Value == 303)
         #expect((data["new_process_start_identity"] as? NSNumber)?.uint64Value == generation)
         #expect(data["new_process_start_identity_decimal"] as? String == String(generation))
     }
@@ -312,18 +317,31 @@ struct AppCommandTests {
 struct AppCommandIntegrationTests {
     @Test
     func `Launch TextEdit via external CLI`() throws {
+        struct LaunchPID: Decodable {
+            struct Process: Decodable {
+                let pid: Int32
+            }
+
+            let data: Process
+        }
         struct LaunchResult: Codable {
             let action: String
             let app_name: String
             let bundle_id: String
             let pid: Int32
+            let process_start_identity: UInt64
+            let process_start_identity_decimal: String
+            let new_instance: Bool
             let is_ready: Bool
         }
 
+        let existingPIDs = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.TextEdit")
+            .map(\.processIdentifier)
         let result = try ExternalCommandRunner.runPeekabooCLI(
             [
                 "app", "launch",
                 "TextEdit",
+                "--foreground", "--new-instance", "--no-remote",
                 "--wait-ready",
                 "--json",
             ],
@@ -340,13 +358,40 @@ struct AppCommandIntegrationTests {
             return
         }
 
+        // Bind cleanup to the live generation independently of the launch receipt fields under test.
+        let pid = try ExternalCommandRunner.decodeJSONResponse(from: result, as: LaunchPID.self).data.pid
+        try #require(pid > 0 && !existingPIDs.contains(pid))
+        let generation = try #require(SystemIdentityResolver.processStartIdentity(pid))
+        // AppKit's running-application cache can lag the external launch.
+        let capacity = 4 * Int(MAXPATHLEN)
+        var path = [UInt8](repeating: 0, count: capacity)
+        try #require(proc_pidpath(pid, &path, UInt32(capacity)) > 0)
+        let executable = try #require(String(bytes: path.prefix { $0 != 0 }, encoding: .utf8))
+        try #require(executable == "/System/Applications/TextEdit.app/Contents/MacOS/TextEdit")
+        defer {
+            do {
+                try ExternalCommandRunner.runPeekabooCLI([
+                    "app", "quit", "--pid", String(pid),
+                    "--expected-process-start-identity", String(generation),
+                    "--no-remote", "--json",
+                ])
+            } catch {
+                Issue.record(error)
+            }
+        }
+
         let response = try ExternalCommandRunner.decodeJSONResponse(
             from: result,
             as: CodableJSONResponse<LaunchResult>.self
         )
         #expect(response.success == true)
         #expect(response.data.action == "launch")
-        #expect(response.data.pid > 0)
+        #expect(response.data.bundle_id == "com.apple.TextEdit")
+        #expect(response.data.pid == pid)
+        #expect(response.data.process_start_identity == generation)
+        #expect(response.data.process_start_identity_decimal == String(generation))
+        #expect(response.data.new_instance)
+        #expect(response.data.is_ready)
     }
 
     @Test

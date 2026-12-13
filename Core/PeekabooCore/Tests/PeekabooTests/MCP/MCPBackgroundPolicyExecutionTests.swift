@@ -10,6 +10,34 @@ import Testing
 struct MCPBackgroundPolicyExecutionTests {
     private static let uiSnapshots = MCPToolUISnapshotStore(owner: MCPToolSnapshotOwner())
 
+    @Test(arguments: ["app", "window", "menu"])
+    func `missing exact app refuses background mutation before tool entry`(_ toolName: String) async throws {
+        let context = await MCPToolTestHelpers.makeContext(
+            applications: MainActor.run { MockApplicationService() },
+            snapshotOwner: Self.uiSnapshots.owner,
+            executionPolicy: .backgroundOnly)
+        let counter = BackgroundPolicyInvocationCounter()
+        let action = switch toolName {
+        case "app": "hide"
+        case "menu": "click"
+        default: "close"
+        }
+        let response = try await context.execute(
+            tool: BackgroundPolicyMutationProbe(name: toolName, counter: counter),
+            arguments: ToolArguments(raw: [
+                "action": action,
+                toolName == "app" ? "name" : "app": "Absent",
+            ]))
+
+        #expect(response.isError)
+        #expect(await counter.invocationCount == 0)
+        let meta = try #require(response.meta?.objectValue)
+        #expect(meta["error_code"] == .string("APP_NOT_FOUND"))
+        #expect(meta["execution_policy"] == .string("background_only"))
+        #expect(meta["mutation_dispatched"] == .bool(false))
+        #expect(meta["retry_safe"] == .bool(true))
+    }
+
     @Test
     func `background-only refuses shared system UI through non-element mutation tools`() async throws {
         let dock = ServiceApplicationInfo(

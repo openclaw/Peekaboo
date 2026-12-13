@@ -28,6 +28,8 @@ private struct MenuItemData: Codable {
 
 @Suite(.serialized, .tags(.automation), .enabled(if: CLITestEnvironment.runAutomationRead))
 struct MenuCommandTests {
+    private static let finderIdentity = ApplicationProcessIdentity(processIdentifier: 101, processStartIdentity: 1001)
+
     @Test
     func `Menu command exists`() {
         let config = MenuCommand.commandDescription
@@ -111,6 +113,12 @@ struct MenuCommandTests {
         ]
         let (result, context) = try await self.runMenuCommandWithContext(args)
         #expect(result.exitStatus == 0)
+        let requests = await MainActor.run { context.menuService.namedMenuItemRequests }
+        let request = try #require(requests.first)
+        #expect(requests.count == 1)
+        #expect(request.appIdentifier == "PID:101")
+        #expect(request.expectedIdentity == Self.finderIdentity)
+        #expect(request.deliveryMode == .background)
         let calls = await self.menuState(context.menuService) { $0.clickItemCalls }
         #expect(calls.contains { $0.app == "Finder" && $0.item == "Open" })
     }
@@ -125,6 +133,12 @@ struct MenuCommandTests {
         ]
         let (result, context) = try await self.runMenuCommandWithContext(args)
         #expect(result.exitStatus == 0)
+        let requests = await MainActor.run { context.menuService.menuItemRequests }
+        let request = try #require(requests.first)
+        #expect(requests.count == 1)
+        #expect(request.appIdentifier == "PID:101")
+        #expect(request.expectedIdentity == Self.finderIdentity)
+        #expect(request.deliveryMode == .background)
         let pathCalls = await self.menuState(context.menuService) { $0.clickPathCalls }
         #expect(pathCalls.contains { $0.app == "Finder" && $0.path == "File > Save" })
     }
@@ -141,7 +155,7 @@ struct MenuCommandTests {
         _ args: [String],
         configure: (@MainActor (StubMenuService, StubApplicationService) -> Void)? = nil
     ) async throws -> (CommandRunResult, MenuHarnessContext) {
-        let context = await MainActor.run { self.makeMenuContext() }
+        let context = try await MainActor.run { try self.makeMenuContext() }
         if let configure {
             await MainActor.run {
                 configure(context.menuService, context.applicationService)
@@ -165,9 +179,15 @@ struct MenuCommandTests {
     }
 
     @MainActor
-    private func makeMenuContext() -> MenuHarnessContext {
+    private func makeMenuContext() throws -> MenuHarnessContext {
         let data = Self.defaultMenuData()
-        let menuService = StubMenuService(menusByApp: data.menusByApp, menuExtras: data.extras)
+        let menuService = OutcomeStubMenuService(menusByApp: data.menusByApp, menuExtras: data.extras)
+        menuService.actionTargetIdentity = try DesktopTargetIdentity(processIdentity: Self.finderIdentity)
+        menuService.actionOutcome = .dispatchedUnverified(
+            delivery: .init(mechanism: .accessibilityAction, mode: .background),
+            evidence: .deliveryAccepted,
+            unitCount: .one
+        )
         let applicationService = StubApplicationService(applications: [data.appInfo])
         let services = TestServicesFactory.makePeekabooServices(
             applications: applicationService,
@@ -180,7 +200,8 @@ struct MenuCommandTests {
     private static func defaultMenuData()
     -> (appInfo: ServiceApplicationInfo, menusByApp: [String: MenuStructure], extras: [MenuExtraInfo]) {
         let appInfo = ServiceApplicationInfo(
-            processIdentifier: 101,
+            processIdentifier: self.finderIdentity.processIdentifier,
+            processStartIdentity: self.finderIdentity.processStartIdentity,
             bundleIdentifier: "com.apple.finder",
             name: "Finder",
             bundlePath: "/System/Library/CoreServices/Finder.app",
@@ -215,7 +236,7 @@ struct MenuCommandTests {
 
     private struct MenuHarnessContext {
         let services: PeekabooServices
-        let menuService: StubMenuService
+        let menuService: OutcomeStubMenuService
         let applicationService: StubApplicationService
     }
 }

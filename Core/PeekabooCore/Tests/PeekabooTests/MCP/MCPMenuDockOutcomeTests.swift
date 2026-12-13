@@ -10,6 +10,26 @@ import Testing
 @Suite(.serialized)
 struct MCPMenuDockOutcomeTests {
     @Test
+    func `menu click reports a missing exact application outside background policy`() async throws {
+        let menu = GenerationPinnedMenuService()
+        let context = await Self.makeContext(
+            menu: menu,
+            applications: MockApplicationService(),
+            executionPolicy: .unrestricted)
+        let response = try await context.execute(
+            tool: MenuTool(context: context),
+            arguments: ToolArguments(raw: ["action": "click", "app": "Absent", "item": "Open"]))
+
+        #expect(response.isError)
+        #expect(menu.requests.isEmpty)
+        #expect(menu.legacyResultCallCount == 0)
+        let meta = try #require(response.meta?.objectValue)
+        #expect(meta["error_code"] == .string("APP_NOT_FOUND"))
+        #expect(meta["mutation_dispatched"] == .bool(false))
+        #expect(meta["retry_safe"] == .bool(true))
+    }
+
+    @Test
     func `background menu click carries the authorized process generation into the dispatch leaf`() async throws {
         let identity = ApplicationProcessIdentity(processIdentifier: 844, processStartIdentity: 100)
         let applications = MenuGenerationApplicationService(generations: [100, 100, 100])

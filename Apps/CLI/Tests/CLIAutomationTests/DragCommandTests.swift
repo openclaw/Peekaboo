@@ -300,7 +300,18 @@ struct DragCommandTests {
     }
 
     @Test
-    func `Drag requires explicit foreground consent`() async throws {
+    func `Cross-app drag requires foreground consent even with a snapshot`() async throws {
+        let (result, context) = try await self.runDragCommandWithContext([
+            "drag", "--from", "10,20", "--to-app", "Finder", "--snapshot", SnapshotReference.generate().rawValue,
+        ])
+
+        #expect(result.exitStatus != 0)
+        #expect(self.output(from: result).contains("--to-app require --foreground"))
+        #expect(await self.automationState(context) { $0.dragCalls }.isEmpty)
+    }
+
+    @Test
+    func `Drag without foreground consent requires a fresh explicit snapshot`() async throws {
         let arguments = [
             "drag",
             "--from", "10,20",
@@ -309,7 +320,7 @@ struct DragCommandTests {
         let (result, context) = try await self.runDragCommandWithContext(arguments)
 
         #expect(result.exitStatus != 0)
-        #expect(self.output(from: result).contains("requires explicit consent"))
+        #expect(self.output(from: result).contains("Background drag requires one explicit fresh --snapshot ID"))
         #expect(await self.automationState(context) { $0.dragCalls }.isEmpty)
     }
 }

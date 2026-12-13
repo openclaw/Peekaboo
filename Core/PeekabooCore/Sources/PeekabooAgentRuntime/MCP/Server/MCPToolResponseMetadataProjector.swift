@@ -205,6 +205,9 @@ enum MCPToolResponseMetadataProjector {
         additionalFields: [String: Value] = [:]) throws -> ToolResponse
     {
         var fields = additionalFields
+        if failure.standardErrorCode == .applicationNotFound, fields["error_code"] == nil {
+            fields["error_code"] = .string(StandardErrorCode.applicationNotFound.rawValue)
+        }
         try fields.merge(self.fields(for: failure.outcome.projection)) { _, canonical in canonical }
         if let invalidatedSnapshotID {
             fields["invalidated_snapshot"] = .string(invalidatedSnapshotID)

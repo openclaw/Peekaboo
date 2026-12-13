@@ -80,14 +80,19 @@ public enum MCPToolExecutionPolicy: String, Codable, Sendable {
             reason: .foregroundConsentRequired)
     }
 
-    func unresolvedTargetRejection(toolName: String, detail: String) -> ToolResponse? {
+    func unresolvedTargetRejection(
+        toolName: String,
+        detail: String,
+        errorCode: StandardErrorCode? = nil) -> ToolResponse?
+    {
         guard self == .backgroundOnly else {
             return nil
         }
         return self.refusal(
             toolName: toolName,
             message: "the selected operation target could not be proven background-safe: \(detail)",
-            reason: .targetUnavailable)
+            reason: .targetUnavailable,
+            errorCode: errorCode)
     }
 
     func nestedAgentAuthorityRejection() -> ToolResponse? {
@@ -102,7 +107,8 @@ public enum MCPToolExecutionPolicy: String, Codable, Sendable {
     private func refusal(
         toolName: String,
         message: String,
-        reason: DesktopActionOutcome.RefusalReason) -> ToolResponse
+        reason: DesktopActionOutcome.RefusalReason,
+        errorCode: StandardErrorCode? = nil) -> ToolResponse
     {
         MCPToolResponseMetadataProjector.preDispatchRefusalResponse(
             message: "Execution policy refused '\(toolName)' before dispatch because \(message). " +
@@ -110,7 +116,7 @@ public enum MCPToolExecutionPolicy: String, Codable, Sendable {
                 "support it use --foreground.",
             reason: reason,
             additionalFields: [
-                "error_code": .string(Self.refusalErrorCode),
+                "error_code": .string(errorCode?.rawValue ?? Self.refusalErrorCode),
                 "execution_policy": .string(self.rawValue),
             ])
     }

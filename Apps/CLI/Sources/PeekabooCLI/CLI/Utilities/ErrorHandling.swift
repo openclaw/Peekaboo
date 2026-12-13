@@ -131,6 +131,8 @@ nonisolated func desktopActionFailureErrorCode(_ failure: DesktopActionFailure) 
         return captureCode
     }
     return switch failure.standardErrorCode {
+    case .applicationNotFound:
+        .APP_NOT_FOUND
     case .snapshotStale:
         .SNAPSHOT_STALE
     case .snapshotNotFound:
