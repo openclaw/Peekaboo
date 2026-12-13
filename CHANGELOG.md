@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Reject empty coordinate components in `peekaboo move --at` and in MCP click, move, and drag. `1,,2` is no longer the point (1, 2).
+- Reject empty coordinate components in `peekaboo move --at` and in MCP click, move, and drag. `1,,2` is no longer the point (1, 2). MCP move returns that coordinate format error instead of a generic move failure.
 
 ## 4.9.12 - 2026-12-13
 

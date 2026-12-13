@@ -43,4 +43,24 @@ struct EmptyCoordinateComponentTests {
         #expect(clicks.0.isEmpty)
         #expect(clicks.1.isEmpty)
     }
+
+    @Test
+    func `move returns the coordinate format error before dispatch`() async throws {
+        let automation = await MainActor.run { MockAutomationService(accessibilityGranted: true) }
+        let context = await MCPToolTestHelpers.makeContext(automation: automation)
+        let response = try await MoveTool(context: context).execute(arguments: ToolArguments(raw: [
+            "coordinates": "1,,2",
+            "foreground": true,
+        ]))
+
+        guard case let .text(message, _, _) = response.content.first else {
+            Issue.record("Move response had no text")
+            return
+        }
+        #expect(response.isError)
+        #expect(message.contains("Invalid coordinates"))
+        #expect(message.contains("x,y"))
+        let moved = await MainActor.run { automation.lastMoveTarget }
+        #expect(moved == nil)
+    }
 }
