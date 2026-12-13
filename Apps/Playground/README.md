@@ -86,9 +86,7 @@ All actions are logged using Apple's OSLog framework with the subsystem `boo.pee
 ## Building and Running
 
 Follow the [building guide](../../docs/building.md) for Swift workspace setup before a direct Xcode build.
-For background qualification, use the [signed fixture workflow](../../docs/testing/background-computer-use.md), which
-records source identity and separates unsigned compilation from signing. Do not launch an unsigned/ad-hoc build against
-an existing trusted installation's permissions or Keychain state.
+Do not launch an unsigned/ad-hoc build against an existing trusted installation's permissions or Keychain state.
 
 ```bash
 # From the repository root, build the app with its Xcode project
