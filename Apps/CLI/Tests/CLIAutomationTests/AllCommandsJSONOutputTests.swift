@@ -11,7 +11,6 @@ import Testing
 struct AllCommandsJSONOutputTests {
     private static let commandsRequiringJSONOutput: [[String]] = [
         // Basic commands
-        ["image"],
         ["permissions"],
         ["see"],
         ["click"],

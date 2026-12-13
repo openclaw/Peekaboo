@@ -125,8 +125,13 @@ struct AppHideExactTargetTests {
         )
 
         #expect(result.exitStatus == 1)
-        #expect(result.combinedOutput.contains("Application 'frontmost' is not a mutation-safe target"))
-        #expect(!result.combinedOutput.contains("not found"))
+        let object = try Self.jsonObject(result.stdout)
+        let error = try #require(object["error"] as? [String: Any])
+        let message = try #require(error["message"] as? String)
+        #expect(error["code"] as? String == "VALIDATION_ERROR")
+        #expect(message.hasPrefix("Application 'frontmost' is not a mutation-safe target"))
+        #expect(message.contains("Resolve a concrete name or PID"))
+        #expect(!message.contains("not found"))
         #expect(service.targetedHideRequests.isEmpty)
     }
 
