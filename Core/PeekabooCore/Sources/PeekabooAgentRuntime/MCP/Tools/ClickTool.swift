@@ -581,7 +581,8 @@ public struct ClickTool: MCPTool {
     }
 
     private func parseCoordinates(_ raw: String) throws -> CGPoint {
-        let parts = raw.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }
+        let parts = raw.split(separator: ",", omittingEmptySubsequences: false)
+            .map { $0.trimmingCharacters(in: .whitespaces) }
         guard parts.count == 2,
               let x = Double(parts[0]),
               let y = Double(parts[1]),

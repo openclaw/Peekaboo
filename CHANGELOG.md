@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Reject empty coordinate components in `peekaboo move --at` and in MCP click, move, and drag. `1,,2` is no longer the point (1, 2). MCP move returns that coordinate format error instead of a generic move failure. A move to screen center when no display is available reports that the display is missing, not a bad coordinate, and tells the caller to pass coordinates or connect a display.
+
 ## 4.9.12 - 2026-12-13
 
 **Highlights:** On macOS 27, `dialog list`, `dialog click` and `dialog dismiss` work with TextEdit's Open and Save panels again, and `verify` no longer reports every check as `unknown` because an unrelated system process hides its start time; a missing app now fails with `APP_NOT_FOUND` instead of an internal error; GPT-6.3 Astra and GPT-6.2 Astra can be selected in the CLI and Mac app (Tachikoma 0.7.0); browser automation moves to the audited Chrome DevTools MCP 1.16.0; out-of-range timing values no longer crash the daemon, capture or long drags; and a broad cleanup retires the local qualification tooling and removes about 72,000 lines.

@@ -5,6 +5,10 @@ All notable changes to Peekaboo CLI will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## Unreleased
+
+- Reject empty coordinate components in `peekaboo move --at` and in MCP click, move, and drag. `1,,2` is no longer the point (1, 2). MCP move returns that coordinate format error instead of a generic move failure. A move to screen center when no display is available reports that the display is missing, not a bad coordinate, and tells the caller to pass coordinates or connect a display.
+
 ## 4.9.12 - 2026-12-13
 
 - Fix `dialog list`, `dialog click` and `dialog dismiss` on macOS 27: TextEdit's Open and Save panels now list in well under a second instead of timing out after 5 s, and Cancel or dismiss works by app or by exact window ID. A standard window only counts as a dialog with native file-panel evidence, so ordinary windows are still refused before dispatch. #1238.
