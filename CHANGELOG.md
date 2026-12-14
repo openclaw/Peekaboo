@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Fix `see` rejecting named tab groups in en-GB Google Chrome when the selected tab and page confirm the window title.
+- Fix `see` rejecting named tab groups in en-GB Google Chrome when the expanded group header, selected tab and page confirm the window title.
 
 ## 4.9.12 - 2026-12-13
 

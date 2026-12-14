@@ -788,18 +788,17 @@ enum PeekabooBridgeDesktopObservationBinding {
             }
         }
 
-        // Pages also use the en-GB separator. Match the untrimmed suffix against the exact menu name.
         let separator = " \u{2013} "
         guard candidate.contains(separator) || reference.contains(separator) else { return false }
-        let groupPrefix = right + " – Part of group "
+        let groupPrefix = right + separator + "Part of group "
         if candidate.hasPrefix(groupPrefix),
-           let tab = Self.selectedChromeTab(for: right, in: detection),
-           tab.hasPrefix(groupPrefix),
-           !tab.dropFirst(groupPrefix.count).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+           let tab = Self.groupedChromeTab(for: right, prefix: groupPrefix, in: detection),
            candidate == tab || chromeProfileNames().contains(where: { candidate == tab + separator + $0 })
         {
             return true
         }
+
+        // Pages also use the en-GB separator. Match the untrimmed suffix against the exact menu name.
         let pairs = [(candidate, right), (reference, left)]
         for name in chromeProfileNames() {
             let decoration = separator + name
@@ -815,20 +814,44 @@ enum PeekabooBridgeDesktopObservationBinding {
         return false
     }
 
-    /// Chrome includes the group in the selected tab and window labels, but not the page title.
-    private static func selectedChromeTab(for page: String, in detection: ElementDetectionResult?) -> String? {
+    /// A page title can imitate a group suffix. Check the expanded header's list at the selected tab's position.
+    private static func groupedChromeTab(
+        for page: String,
+        prefix: String,
+        in detection: ElementDetectionResult?) -> String?
+    {
         guard !page.isEmpty, let detection, detection.metadata.usedAccessibilityCache == false,
+              detection.metadata.truncationInfo?.isTruncated != true,
               !detection.metadata.isApplicationScopedAccessibilityFallback else { return nil }
         let elements = detection.elements.all
         let pages = elements.filter { $0.attributes["role"] == "AXWebArea" }
         guard pages.count == 1, let web = pages.first, web.attributes["title"] == page,
               self.isValidBounds(web.bounds) else { return nil }
 
-        let selected = elements.filter {
-            $0.attributes["role"] == "AXRadioButton" && $0.isSelected == true &&
-                self.isValidBounds($0.bounds) && $0.bounds.maxY <= web.bounds.minY
+        let strip = elements.filter { self.isValidBounds($0.bounds) && $0.bounds.maxY <= web.bounds.minY }
+        let tabs = strip.filter { $0.attributes["role"] == "AXRadioButton" }
+        let selected = tabs.filter { $0.isSelected == true }
+        guard selected.count == 1, let tab = selected.first,
+              let title = tab.attributes["title"], title.hasPrefix(prefix) else { return nil }
+        let group = title.dropFirst(prefix.count)
+        guard !group.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+
+        let headers = strip.filter {
+            $0.attributes["role"] == "AXTabGroup" && $0.bounds.maxX <= tab.bounds.midX &&
+                $0.bounds.minY <= tab.bounds.midY && tab.bounds.midY <= $0.bounds.maxY
         }
-        return selected.count == 1 ? selected.first?.attributes["title"] : nil
+        let start = "group \(group) – "
+        let end = " – Expanded"
+        guard let header = headers.max(by: { $0.bounds.midX < $1.bounds.midX }),
+              let label = header.attributes["title"]?.trimmingCharacters(in: .whitespaces),
+              label.hasPrefix(start), label.hasSuffix(end) else { return nil }
+        let list = label.dropFirst(start.count).dropLast(end.count).components(separatedBy: ", •  ")
+        let count = list.count - 1
+        guard list.first == (count == 1 ? "1 Tab" : "\(count) Tabs") else { return nil }
+        let index = tabs.count {
+            $0.bounds.midX > header.bounds.midX && $0.bounds.midX < tab.bounds.midX
+        }
+        return index < count && list[index + 1] == page ? title : nil
     }
 
     /// Drops a trailing application-name suffix when the title carries one.
