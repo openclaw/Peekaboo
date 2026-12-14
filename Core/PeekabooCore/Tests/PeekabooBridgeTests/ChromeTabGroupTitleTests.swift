@@ -20,13 +20,15 @@ struct ChromeTabGroupTitleTests {
     private func header(
         _ name: String = "Research – Q4",
         tabs: String = "1 Tab, •  Notes – Site",
+        shared: Bool = false,
         inPage: Bool = false) -> DetectedElement
     {
-        DetectedElement(
+        let state = shared ? "Shared" : ""
+        return DetectedElement(
             id: "group",
             type: .group,
             bounds: inPage ? self.content : CGRect(x: 10, y: 10, width: 80, height: 30),
-            attributes: ["role": "AXTabGroup", "title": " group \(name) – \(tabs) – Expanded"])
+            attributes: ["role": "AXTabGroup", "title": "\(state) group \(name) – \(tabs) – Expanded"])
     }
 
     private func web(_ title: String) -> DetectedElement {
@@ -40,13 +42,14 @@ struct ChromeTabGroupTitleTests {
     private func agrees(
         _ title: String,
         _ rows: [DetectedElement],
+        page: String? = nil,
         app: String = "Google Chrome",
         method: String = "AXorcist",
         truncation: DetectionTruncationInfo? = nil) -> Bool
     {
         PeekabooBridgeDesktopObservationBinding.windowTitlesAgree(
             title,
-            self.page,
+            page ?? self.page,
             applicationName: app,
             detection: ElementDetectionResult(
                 snapshotId: "snapshot",
@@ -77,6 +80,35 @@ struct ChromeTabGroupTitleTests {
         #expect(!self.agrees(self.page + " – Part of group Other – Work", rows))
         #expect(!self.agrees(self.grouped, rows, app: "Safari"))
         #expect(!self.agrees(self.grouped, rows, method: "AXorcist (cached)"))
+    }
+
+    @Test
+    func `shared groups still need the exact group name`() {
+        let tab = self.tab(self.grouped)
+        let web = self.web(self.page)
+        #expect(self.agrees(self.grouped, [self.header(shared: true), tab, web]))
+        #expect(!self.agrees(self.grouped, [self.header("Research", shared: true), tab, web]))
+    }
+
+    @Test
+    func `only the header can shorten a long title at Chrome's limit`() {
+        let page = "Monthly report on customer satisfaction scores and reviews"
+        let title = page + " – Part of group Research – Q4"
+        let header = self.header(tabs: "1 Tab, •  Monthly report on customer satisfaction scores…")
+        let tab = self.tab(title)
+        let web = self.web(page)
+        #expect(self.agrees(title, [header, tab, web], page: page))
+        let short = self.header(tabs: "1 Tab, •  Monthly report…")
+        #expect(!self.agrees(title, [short, tab, web], page: page))
+        #expect(!self.agrees(title, [header, tab, self.web(page + " draft")], page: page))
+    }
+
+    @Test
+    func `header truncation counts UTF-16 units and trims the space before the ellipsis`() {
+        let page = "📚 Monthly log on customer satisfaction score and feedback"
+        let title = page + " – Part of group Research – Q4"
+        let header = self.header(tabs: "1 Tab, •  📚 Monthly log on customer satisfaction score…")
+        #expect(self.agrees(title, [header, self.tab(title), self.web(page)], page: page))
     }
 
     @Test

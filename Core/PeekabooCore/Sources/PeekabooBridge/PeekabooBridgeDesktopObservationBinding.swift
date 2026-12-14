@@ -840,18 +840,32 @@ enum PeekabooBridgeDesktopObservationBinding {
             $0.attributes["role"] == "AXTabGroup" && $0.bounds.maxX <= tab.bounds.midX &&
                 $0.bounds.minY <= tab.bounds.midY && tab.bounds.midY <= $0.bounds.maxY
         }
-        let start = "group \(group) – "
+        let groupLabel = "group \(group) – "
         let end = " – Expanded"
         guard let header = headers.max(by: { $0.bounds.midX < $1.bounds.midX }),
               let label = header.attributes["title"]?.trimmingCharacters(in: .whitespaces),
-              label.hasPrefix(start), label.hasSuffix(end) else { return nil }
+              let start = [groupLabel, "Shared " + groupLabel].first(where: label.hasPrefix),
+              label.hasSuffix(end) else { return nil }
         let list = label.dropFirst(start.count).dropLast(end.count).components(separatedBy: ", •  ")
         let count = list.count - 1
         guard list.first == (count == 1 ? "1 Tab" : "\(count) Tabs") else { return nil }
         let index = tabs.count {
             $0.bounds.midX > header.bounds.midX && $0.bounds.midX < tab.bounds.midX
         }
-        return index < count && list[index + 1] == page ? title : nil
+        return index < count && list[index + 1] == self.chromeGroupEntry(for: page) ? title : nil
+    }
+
+    /// Chromium limits the bulleted header entry to 50 UTF-16 units, including the ellipsis.
+    private static func chromeGroupEntry(for page: String) -> String? {
+        let limit = 50 - "•  ".utf16.count
+        guard page.utf16.count > limit else { return page }
+        let cut = page.utf16.index(page.startIndex, offsetBy: limit - 1)
+        guard let end = cut.samePosition(in: page.unicodeScalars),
+              let last = page.unicodeScalars[..<end].lastIndex(where: {
+                  !$0.properties.isWhitespace && $0.properties.generalCategory != .control &&
+                      $0.properties.generalCategory != .nonspacingMark
+              }) else { return nil }
+        return String(page.unicodeScalars[...last]) + "…"
     }
 
     /// Drops a trailing application-name suffix when the title carries one.
