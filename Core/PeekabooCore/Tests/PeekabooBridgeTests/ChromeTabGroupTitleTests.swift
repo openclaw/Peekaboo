@@ -111,6 +111,18 @@ struct ChromeTabGroupTitleTests {
         #expect(self.agrees(title, [header, self.tab(title), self.web(page)], page: page))
     }
 
+    @Test(arguments: [
+        (": A📚 review", ": A\u{FFFD}…"),
+        (" 葛\u{E0100}飾区 review", " 葛\u{E0100}…"),
+    ])
+    func `header cutoff uses UTF-16 code units`(suffix: String, shortened: String) {
+        let prefix = "Monthly project report and approval for Q4"
+        let page = prefix + suffix
+        let title = page + " – Part of group Research – Q4"
+        let header = self.header(tabs: "1 Tab, •  " + prefix + shortened)
+        #expect(self.agrees(title, [header, self.tab(title), self.web(page)], page: page))
+    }
+
     @Test
     func `a literal group label needs a matching native header at the selected tab position`() {
         let tab = self.tab(self.grouped)

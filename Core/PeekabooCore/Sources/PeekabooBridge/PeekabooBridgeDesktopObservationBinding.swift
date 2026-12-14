@@ -859,13 +859,15 @@ enum PeekabooBridgeDesktopObservationBinding {
     private static func chromeGroupEntry(for page: String) -> String? {
         let limit = 50 - "•  ".utf16.count
         guard page.utf16.count > limit else { return page }
-        let cut = page.utf16.index(page.startIndex, offsetBy: limit - 1)
-        guard let end = cut.samePosition(in: page.unicodeScalars),
-              let last = page.unicodeScalars[..<end].lastIndex(where: {
-                  !$0.properties.isWhitespace && $0.properties.generalCategory != .control &&
-                      $0.properties.generalCategory != .nonspacingMark
-              }) else { return nil }
-        return String(page.unicodeScalars[...last]) + "…"
+        let units = page.utf16.prefix(limit - 1)
+        // Chrome trims individual code units before converting the label to UTF-8.
+        guard let last = units.lastIndex(where: { unit in
+            guard let scalar = Unicode.Scalar(unit) else { return true }
+            let properties = scalar.properties
+            return !properties.isWhitespace && properties.generalCategory != .control &&
+                properties.generalCategory != .nonspacingMark
+        }) else { return nil }
+        return String(decoding: units[...last], as: UTF16.self) + "…"
     }
 
     /// Drops a trailing application-name suffix when the title carries one.
