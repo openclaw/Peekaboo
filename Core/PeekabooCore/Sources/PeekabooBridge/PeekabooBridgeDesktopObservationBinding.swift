@@ -650,6 +650,7 @@ enum PeekabooBridgeDesktopObservationBinding {
                    title,
                    targetWindow.title,
                    applicationName: result.target.app?.name,
+                   detection: result.elements,
                    chromeProfileNames: { chromeProfileNames })
             {
                 return "window-context window title"
@@ -759,6 +760,7 @@ enum PeekabooBridgeDesktopObservationBinding {
         _ candidate: String,
         _ reference: String,
         applicationName: String?,
+        detection: ElementDetectionResult? = nil,
         chromeProfileNames: () -> Set<String> = { [] }) -> Bool
     {
         let left = candidate.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -789,6 +791,15 @@ enum PeekabooBridgeDesktopObservationBinding {
         // Pages also use the en-GB separator. Match the untrimmed suffix against the exact menu name.
         let separator = " \u{2013} "
         guard candidate.contains(separator) || reference.contains(separator) else { return false }
+        let groupPrefix = right + " – Part of group "
+        if candidate.hasPrefix(groupPrefix),
+           let tab = Self.selectedChromeTab(for: right, in: detection),
+           tab.hasPrefix(groupPrefix),
+           !tab.dropFirst(groupPrefix.count).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+           candidate == tab || chromeProfileNames().contains(where: { candidate == tab + separator + $0 })
+        {
+            return true
+        }
         let pairs = [(candidate, right), (reference, left)]
         for name in chromeProfileNames() {
             let decoration = separator + name
@@ -802,6 +813,22 @@ enum PeekabooBridgeDesktopObservationBinding {
             }
         }
         return false
+    }
+
+    /// Chrome includes the group in the selected tab and window labels, but not the page title.
+    private static func selectedChromeTab(for page: String, in detection: ElementDetectionResult?) -> String? {
+        guard !page.isEmpty, let detection, detection.metadata.usedAccessibilityCache == false,
+              !detection.metadata.isApplicationScopedAccessibilityFallback else { return nil }
+        let elements = detection.elements.all
+        let pages = elements.filter { $0.attributes["role"] == "AXWebArea" }
+        guard pages.count == 1, let web = pages.first, web.attributes["title"] == page,
+              self.isValidBounds(web.bounds) else { return nil }
+
+        let selected = elements.filter {
+            $0.attributes["role"] == "AXRadioButton" && $0.isSelected == true &&
+                self.isValidBounds($0.bounds) && $0.bounds.maxY <= web.bounds.minY
+        }
+        return selected.count == 1 ? selected.first?.attributes["title"] : nil
     }
 
     /// Drops a trailing application-name suffix when the title carries one.
