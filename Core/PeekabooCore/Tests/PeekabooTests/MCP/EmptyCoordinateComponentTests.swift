@@ -82,6 +82,8 @@ struct EmptyCoordinateComponentTests {
         }
         #expect(response.isError)
         #expect(message.contains("main screen"))
+        #expect(message.contains("Pass coordinates"))
+        #expect(message.contains("connect a display"))
         #expect(!message.contains("Invalid coordinates"))
         #expect(response.meta?.objectValue?["refusal_reason"] == .string("target_unavailable"))
         let moved = await MainActor.run { automation.lastMoveTarget }
