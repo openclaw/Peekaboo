@@ -59,8 +59,9 @@ have a synthetic-input equivalent.
 
 Supported transports:
 
-- **stdio**: supported and default.
-- **http / sse**: recognized flags, but server transports are not implemented yet.
+- **stdio**: supported and default; uses the legacy `initialize` lifecycle, unchanged.
+- **http**: `POST /mcp`, MCP `2026-07-28` Streamable HTTP only. See [HTTP transport](#http-transport).
+- **sse**: not implemented (the deprecated 2024-11-05 HTTP+SSE transport).
 
 Applications linking `PeekabooCore` can pass an MCP Swift SDK `Transport` to
 `PeekabooMCPServer.serve(transport:)`. The host owns connection setup and transport policy; `serve` waits for
@@ -179,6 +180,83 @@ Explicit transport:
 ```
 peekaboo mcp serve --transport stdio
 ```
+
+## HTTP transport
+
+```
+export PEEKABOO_MCP_HTTP_TOKEN="$(openssl rand -base64 48)"   # or create ~/.peekaboo/mcp-http-token
+peekaboo mcp serve --transport http --port 8767               # binds 127.0.0.1
+```
+
+Point a remote MCP client at `http://127.0.0.1:8767/mcp`. One process then serves every client instead
+of one `peekaboo mcp` per catalog.
+
+- **Protocol**: revision `2026-07-28` only. Version and capabilities are read **only** from
+  `params._meta.io.modelcontextprotocol/{protocolVersion,clientCapabilities}`; there is no legacy
+  top-level fallback. Every POST must carry `MCP-Protocol-Version` and `Mcp-Method`, plus `Mcp-Name`
+  that matches `params.name` for `tools/call` and `prompts/get` and `params.uri` for `resources/read`
+  (`=?base64?…?=` values are decoded first). Header/body disagreements are rejected with `400` and
+  error `-32020`; an unsupported version gets `400` and `-32022` with the supported list.
+  `server/discover`, `tools/list`, `tools/call`, `resources/list` and `ping` are served; results carry
+  `resultType: "complete"`, and list results carry `ttlMs: 300000` / `cacheScope: "private"`.
+- **Values**: JSON arguments keep their types across the boundary — `1` stays an integer, `true` stays a
+  boolean, and numbers outside the safe-integer range are not silently coerced.
+- **No legacy HTTP**: `initialize` is refused with `404`/`-32601` and a message pointing at stdio.
+  There are no sessions and no `Mcp-Session-Id`; `GET` and `DELETE` answer `405`. A legacy client must
+  keep using stdio.
+- **Authentication**: always required, including on loopback, because the endpoint exposes this
+  machine's screen recording, accessibility and GUI control. Set `PEEKABOO_MCP_HTTP_TOKEN`, or create
+  `~/.peekaboo/mcp-http-token` (mode `0600`, first line; group/world-readable files and symlinks are
+  refused). The token is never read from argv. Requests use `Authorization: Bearer <token>`, compared in
+  constant time.
+- **One trusted principal**: every authenticated client shares this process's TCC authority, browser
+  session (one `mcp:<uuid>` scope) and snapshot owner. It is not multi-tenant isolation; do not hand the
+  token to anyone you would not let drive the desktop. Tools keep the same background-only default and
+  mutation gate as stdio (`--allow-foreground`, `--allow-temporary-clipboard` unchanged).
+- **Network exposure**: `--host` defaults to `127.0.0.1`. For any non-loopback address, configure TLS
+  on the listener itself. Set `PEEKABOO_MCP_HTTP_TLS_CERT` to the PEM certificate chain (leaf first)
+  and `PEEKABOO_MCP_HTTP_TLS_KEY` to the matching unencrypted PEM private key file. With both variables
+  set, use HTTPS even on loopback. Keep the key private and configure clients to verify the certificate.
+  For example, with a certificate for `peekaboo.lan` and the bearer token set as above:
+
+  ```sh
+  export PEEKABOO_MCP_HTTP_TLS_CERT=/etc/peekaboo/fullchain.pem
+  export PEEKABOO_MCP_HTTP_TLS_KEY=/etc/peekaboo/key.pem
+  peekaboo mcp serve --transport http --host 0.0.0.0 --port 8767 --allow-host peekaboo.lan:8767
+  ```
+
+  Connect to `https://peekaboo.lan:8767/mcp`. Wildcard binds (`0.0.0.0`, `::`) require an explicit
+  `Host` allowlist via `--allow-host` (repeatable) or `PEEKABOO_MCP_HTTP_ALLOWED_HOSTS=host1,host2`.
+  Include a port to restrict that entry to one port. For a local reverse proxy, keep the default
+  loopback bind and forward a loopback `Host` header.
+- **Rebinding and origins**: the `Origin` check runs **first**, before path, method, `Host` and
+  authentication; any present, empty, duplicated or `null` origin that is not loopback is refused with
+  `403`. `Host` must then name the bind address (loopback names accepted for loopback binds, the
+  allowlist for a wildcard bind). Authentication is still mandatory afterwards. There is no option to open
+  the endpoint to a public origin and no CORS, so a web page cannot use the token as a local proxy.
+- **Resources**: Peekaboo checks `Origin`, `Host` and the bearer token before buffering a request body.
+  You can send up to 4 MiB per body (`413` above that). Across up to 512 connections, the listener
+  reserves at most 32 MiB for body bytes, counting partial uploads, queued requests and active requests
+  through response delivery. A request over that shared limit gets `503`. Finish each upload within
+  15 seconds of its headers (`408` on timeout). Idle keep-alive connections close after 30 seconds.
+- **Disconnects**: after a complete POST, you can close the write side of the connection and keep
+  reading replies. TCP FIN alone cannot signal cancellation. A connection reset cancels the active
+  call and discards queued requests. Cancellation cannot undo a GUI action that already took effect.
+- **Shutdown**: SIGTERM/SIGINT stop admission, cancel in-flight calls, wait for them to finish, release
+  the browser/snapshot context and exit 0; a second signal exits immediately. Reaching the 120 s call
+  deadline answers that request immediately with a timeout error and cancels the call cooperatively; the
+  call stays registered, so shutdown still waits for it to return before releasing the context, and a
+  worker that ignores cancellation cannot hold the HTTP response past the deadline. The timeout answer is
+  a JSON-RPC error whose message names the tool and the deadline and says to verify the outcome rather
+  than retry blindly, since the action may already have taken effect.
+- **Response order**: if a later pipelined request has malformed HTTP, exceeds a limit or times out
+  during upload, you receive the earlier replies first, then the error. Peekaboo closes the connection
+  after that error.
+- **Lifecycle trace**: set `PEEKABOO_MCP_HTTP_TRACE=1` to write `peekaboo-mcp-http event=<event> ...` to stderr with
+  `call-start`, `call-cancelled`, `call-end`, `shutdown`, `drained` and `teardown-complete`. The markers
+  carry only the tool name and active-call counts — never the bearer token, request metadata, or tool
+  arguments and results — so a process-level harness can observe a call actually starting and being
+  cancelled instead of sleeping and hoping.
 
 ## Observation Targets
 

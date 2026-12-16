@@ -6,11 +6,22 @@ extension MCPCommand.Serve: CommanderSignatureProviding {
             options: [
                 .commandOption(
                     "transport",
-                    help: "Transport type (stdio; HTTP/SSE are reserved but not implemented)"
+                    help: "Transport type: stdio (default) or http (MCP 2026-07-28 Streamable HTTP)"
                 ),
                 .commandOption(
                     "port",
-                    help: "Reserved port for future HTTP/SSE transport support"
+                    help: "TCP port for --transport http (ignored for stdio)"
+                ),
+                .commandOption(
+                    "host",
+                    help: "Bind address (default 127.0.0.1). Non-loopback addresses require TLS."
+                ),
+                .commandOption(
+                    "allowHosts",
+                    help: "Host authorities accepted when binding a wildcard address (repeatable; " +
+                        "or PEEKABOO_MCP_HTTP_ALLOWED_HOSTS)",
+                    long: "allow-host",
+                    parsing: .upToNextOption
                 ),
                 .commandOption(
                     "browserHandoff",

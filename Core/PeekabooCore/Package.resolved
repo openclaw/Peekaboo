@@ -1,5 +1,5 @@
 {
-  "originHash" : "f9535bd1177eebd09472144659e5244f9f3ef7c18d06752612c662a25a07ccf9",
+  "originHash" : "e548ac9885ffc3b14754da27e22b486d69f23d5c74a1ac0265933d85c16aec92",
   "pins" : [
     {
       "identity" : "eventsource",
@@ -89,6 +89,15 @@
       "state" : {
         "revision" : "7934ad32eaff7925ae07ec4eb1b06e7cfaabd0c8",
         "version" : "2.106.0"
+      }
+    },
+    {
+      "identity" : "swift-nio-ssl",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/apple/swift-nio-ssl.git",
+      "state" : {
+        "revision" : "ed3f2e75492a4a9349119cfab0a9d3d8121b18f2",
+        "version" : "2.38.1"
       }
     },
     {

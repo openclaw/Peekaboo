@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Share one Peekaboo process across MCP clients with `peekaboo mcp serve --transport http`. The stateless MCP `2026-07-28` endpoint at `POST /mcp` defaults to `127.0.0.1` and requires a bearer token. Non-loopback binds require TLS, and wildcard binds also require a `Host` allowlist. Stdio remains the default. #1220.
+
 ## 4.9.12 - 2026-12-13
 
 **Highlights:** On macOS 27, `dialog list`, `dialog click` and `dialog dismiss` work with TextEdit's Open and Save panels again, and `verify` no longer reports every check as `unknown` because an unrelated system process hides its start time; a missing app now fails with `APP_NOT_FOUND` instead of an internal error; GPT-6.3 Astra and GPT-6.2 Astra can be selected in the CLI and Mac app (Tachikoma 0.7.0); browser automation moves to the audited Chrome DevTools MCP 1.16.0; out-of-range timing values no longer crash the daemon, capture or long drags; and a broad cleanup retires the local qualification tooling and removes about 72,000 lines.

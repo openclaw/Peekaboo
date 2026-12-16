@@ -29,14 +29,31 @@ extension MCPCommand {
 
             USAGE WITH MCP INSPECTOR:
               npx @modelcontextprotocol/inspector peekaboo mcp serve
+
+            HTTP (MCP 2026-07-28 Streamable HTTP, POST /mcp):
+              peekaboo mcp serve --transport http --port 8767
+
+            HTTP always requires a bearer token. Set PEEKABOO_MCP_HTTP_TOKEN or create
+            ~/.peekaboo/mcp-http-token (mode 0600, first line). The token is never read from argv.
+            One endpoint serves one trusted principal: every client shares this process's desktop
+            authority, browser session and snapshots. --host is 127.0.0.1 by default; a non-loopback
+            bind requires native TLS: set PEEKABOO_MCP_HTTP_TLS_CERT and PEEKABOO_MCP_HTTP_TLS_KEY
+            to PEM file paths. TLS is optional for loopback; configure both variables to enable it.
+            The endpoint speaks only 2026-07-28; legacy clients should keep using stdio.
             """
         )
 
-        @Option(help: "Transport type (stdio; HTTP/SSE are reserved but not implemented)")
+        @Option(help: "Transport type: stdio (default) or http (MCP 2026-07-28 Streamable HTTP)")
         var transport: String = "stdio"
 
-        @Option(help: "Reserved port for future HTTP/SSE transport support")
+        @Option(help: "TCP port for --transport http (ignored for stdio)")
         var port: Int = 8080
+
+        @Option(help: "Bind address (default 127.0.0.1). Non-loopback addresses require TLS.")
+        var host: String = "127.0.0.1"
+
+        /// Only meaningful for a wildcard bind (0.0.0.0/::); repeatable, or `PEEKABOO_MCP_HTTP_ALLOWED_HOSTS`.
+        var allowHosts: [String] = []
 
         @Flag(
             name: .customLong("allow-foreground"),
@@ -62,28 +79,30 @@ extension MCPCommand {
             }
             defer { CaptureActionSignalCoordinator.shared.unregister(signalRegistration) }
             do {
-                guard let transportType = Self.transportType(named: self.transport) else {
+                // Resolve and validate the transport (including the HTTP token) before starting the
+                // desktop daemon, so a misconfigured endpoint fails fast without touching TCC state.
+                let resolved: ResolvedTransport
+                do {
+                    resolved = try Self.resolve(
+                        transport: self.transport,
+                        host: self.host,
+                        port: self.port,
+                        allowHosts: self.allowHosts
+                    )
+                } catch let error as TransportResolutionError {
                     runtime.logger.setJsonOutputMode(runtime.configuration.jsonOutput)
-                    let message = "Invalid transport '\(self.transport)'. Use stdio, http, or sse."
                     if runtime.configuration.jsonOutput {
-                        outputError(message: message, code: .INVALID_ARGUMENT, logger: runtime.logger)
+                        outputError(
+                            message: error.message,
+                            code: error.code,
+                            hint: error.hint,
+                            logger: runtime.logger
+                        )
                     } else {
-                        fputs("Error: \(message)\n", stderr)
+                        fputs("Error: \(error.message)\n", stderr)
                     }
                     throw ExitCode.failure
                 }
-
-                guard transportType == .stdio else {
-                    runtime.logger.setJsonOutputMode(runtime.configuration.jsonOutput)
-                    let message = "Transport '\(self.transport)' is not implemented. Use stdio."
-                    if runtime.configuration.jsonOutput {
-                        outputError(message: message, code: .VALIDATION_ERROR, logger: runtime.logger)
-                    } else {
-                        fputs("Error: \(message)\n", stderr)
-                    }
-                    throw ExitCode.failure
-                }
-
                 if runtime.services is RemotePeekabooServices {
                     runtime.logger.debug("MCP: using remote Bridge host; skipping local daemon startup")
                 } else {
@@ -113,8 +132,7 @@ extension MCPCommand {
                 try await Self.serveWithSignalCancellation(
                     state: signalState,
                     server: server,
-                    transportType: transportType,
-                    port: self.port
+                    resolved: resolved
                 )
                 await Self.stopLocalDaemon(localDaemon)
             } catch let exitCode as ExitCode {
@@ -155,11 +173,23 @@ extension MCPCommand {
         private static func serveWithSignalCancellation(
             state: MCPServeSignalState,
             server: PeekabooMCPServer,
-            transportType: TransportType,
-            port: Int
+            resolved: ResolvedTransport
         ) async throws {
             let serveTask = Task {
-                try await server.serve(transport: transportType, port: port)
+                switch resolved {
+                case .stdio:
+                    try await server.serve(transport: .stdio)
+                case let .http(configuration, token, tls):
+                    try await server.serve(
+                        httpConfiguration: configuration,
+                        bearerToken: token,
+                        tls: tls,
+                        onListening: { boundPort in
+                            let endpoint = configuration.endpointURLString(boundPort: boundPort, secure: tls != nil)
+                            fputs("Peekaboo MCP HTTP listening on \(endpoint)\n", stderr)
+                        }
+                    )
+                }
             }
             state.store(serveTask)
             defer { state.clear() }
@@ -194,12 +224,84 @@ extension MCPCommand {
             )
         }
 
-        static func transportType(named name: String) -> PeekabooCore.TransportType? {
-            switch name.lowercased() {
-            case "stdio": .stdio
-            case "http": .http
-            case "sse": .sse
-            default: nil
+        /// Transport resolved from the raw flags: stdio, or a fully-validated HTTP endpoint.
+        enum ResolvedTransport {
+            case stdio
+            case http(MCPHTTPConfiguration, MCPHTTPBearerToken, MCPHTTPTLS?)
+        }
+
+        struct TransportResolutionError: Error {
+            let message: String
+            let code: ErrorCode
+            let hint: String?
+
+            init(_ message: String, code: ErrorCode, hint: String? = nil) {
+                self.message = message
+                self.code = code
+                self.hint = hint
+            }
+        }
+
+        /// - Parameters:
+        ///   - bearerToken: credential source for the HTTP transport. Injected so resolution is
+        ///     testable without a real `PEEKABOO_MCP_HTTP_TOKEN` or `~/.peekaboo/mcp-http-token`; the
+        ///     CLI always uses the process environment and token file.
+        typealias BearerTokenLoader = () throws -> MCPHTTPBearerToken
+
+        static func resolve(
+            transport: String,
+            host: String,
+            port: Int,
+            allowHosts: [String],
+            bearerToken: BearerTokenLoader = { try MCPHTTPBearerToken.load() },
+            tls: (MCPHTTPConfiguration) throws -> MCPHTTPTLS? = { try MCPHTTPTLS.load(for: $0) }
+        )
+            throws -> ResolvedTransport {
+            switch transport.lowercased() {
+            case "stdio":
+                return .stdio
+            case "http":
+                // Explicit flags override the environment allowlist only when given.
+                let hosts = allowHosts.isEmpty
+                    ? MCPHTTPConfiguration.allowedHostsFromEnvironment()
+                    : allowHosts
+                do {
+                    let configuration = try MCPHTTPConfiguration(host: host, port: port, allowedHosts: hosts)
+                    let token = try bearerToken()
+                    return try .http(configuration, token, tls(configuration))
+                } catch let error as MCPHTTPConfiguration.ValidationError {
+                    throw TransportResolutionError(
+                        error.errorDescription ?? "\(error)",
+                        code: .VALIDATION_ERROR,
+                        hint: error.isHostAllowlistError
+                            ? "Pass --allow-host <authority> once per accepted Host."
+                            : nil
+                    )
+                } catch let error as MCPHTTPBearerToken.LoadError {
+                    throw TransportResolutionError(
+                        error.errorDescription ?? "\(error)",
+                        code: .VALIDATION_ERROR,
+                        hint: "Set PEEKABOO_MCP_HTTP_TOKEN or create the 0600 token file."
+                    )
+                } catch let error as MCPHTTPTLS.LoadError {
+                    throw TransportResolutionError(
+                        error.errorDescription ?? "Invalid TLS configuration.",
+                        code: .VALIDATION_ERROR,
+                        hint: "Provide a matching PEM certificate chain and unencrypted private key."
+                    )
+                }
+            case "sse":
+                throw TransportResolutionError(
+                    "Transport 'sse' is not implemented.",
+                    code: .VALIDATION_ERROR,
+                    hint: "Use stdio or http."
+                )
+            default:
+                throw TransportResolutionError(
+                    "Invalid transport '\(transport)'.",
+                    code: .INVALID_ARGUMENT,
+                    hint: "Use stdio, http, or sse."
+                )
             }
         }
     }
@@ -288,6 +390,10 @@ extension MCPCommand.Serve: CommanderBindableCommand {
         if let portOption = try values.decodeOption("port", as: Int.self) {
             self.port = portOption
         }
+        if let hostOption = values.singleOption("host"), !hostOption.isEmpty {
+            self.host = hostOption
+        }
+        self.allowHosts = values.optionValues("allowHosts").filter { !$0.isEmpty }
         self.allowForeground = values.flag("allowForeground")
         self.allowTemporaryClipboard = values.flag("allowTemporaryClipboard")
         self.browserHandoff = values.singleOption("browserHandoff")
