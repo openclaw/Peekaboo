@@ -3,6 +3,7 @@ import MCP
 import NIOCore
 import NIOHTTP1
 import NIOPosix
+import NIOSSL
 import os.log
 
 /// Serves the modern MCP Streamable HTTP endpoint (`POST /mcp`) over SwiftNIO.
@@ -15,17 +16,20 @@ public final class MCPHTTPServer: Sendable {
     private let configuration: MCPHTTPConfiguration
     private let policy: MCPHTTPRequestPolicy
     private let dispatcher: MCPHTTPDispatcher
+    private let tls: MCPHTTPTLS?
     private let logger = Logger(subsystem: "boo.peekaboo.mcp", category: "http.server")
     private let lifecycle = MCPHTTPLifecycle()
 
     public init(
         configuration: MCPHTTPConfiguration,
         bearerToken: MCPHTTPBearerToken,
-        dispatcher: MCPHTTPDispatcher)
+        dispatcher: MCPHTTPDispatcher,
+        tls: MCPHTTPTLS? = nil)
     {
         self.configuration = configuration
         self.policy = MCPHTTPRequestPolicy(token: bearerToken, configuration: configuration)
         self.dispatcher = dispatcher
+        self.tls = tls
     }
 
     /// Links this listener to the server generation whose calls it answers.
@@ -43,28 +47,41 @@ public final class MCPHTTPServer: Sendable {
     ///
     /// - Parameter onListening: called once with the bound port (useful when `port` is 0 in tests).
     public func run(onListening: (@Sendable (UInt16) -> Void)? = nil) async throws {
+        try await self.run(slots: MCPHTTPCallSlots(), onListening: onListening)
+    }
+
+    func run(slots: MCPHTTPCallSlots, onListening: (@Sendable (UInt16) -> Void)?) async throws {
+        let tls = self.tls
+        guard self.configuration.isLoopback || tls != nil else { throw MCPHTTPTLS.LoadError.required }
         let group = MultiThreadedEventLoopGroup(numberOfThreads: 2)
-        let slots = MCPHTTPCallSlots()
         let policy = self.policy
         let dispatcher = self.dispatcher
         let lifecycle = self.lifecycle
         let logger = self.logger
 
+        // Client pools can reconnect in a burst. Leave room in the listen queue for those connections.
         let bootstrap = ServerBootstrap(group: group)
-            // Many clients, each with a pool of keep-alive connections, can reconnect in a burst:
-            // the listen queue must absorb it instead of resetting half-accepted sockets.
             .serverChannelOption(ChannelOptions.backlog, value: 512)
             .serverChannelOption(ChannelOptions.socketOption(.so_reuseaddr), value: 1)
             .childChannelOption(ChannelOptions.socketOption(.so_reuseaddr), value: 1)
             .childChannelOption(ChannelOptions.maxMessagesPerRead, value: 1)
+            .childChannelOption(ChannelOptions.allowRemoteHalfClosure, value: true)
             .childChannelInitializer { channel in
+                if let tls {
+                    do {
+                        try channel.pipeline.syncOperations.addHandler(NIOSSLServerHandler(context: tls.context))
+                    } catch {
+                        return channel.eventLoop.makeFailedFuture(error)
+                    }
+                }
                 let handler = MCPHTTPConnectionHandler(
                     policy: policy,
                     slots: slots,
                     dispatcher: dispatcher,
                     lifecycle: lifecycle,
                     logger: logger)
-                return channel.pipeline.configureHTTPServerPipeline(withPipeliningAssistance: false)
+                return channel.pipeline.configureHTTPServerPipeline(
+                    withPipeliningAssistance: false, withErrorHandling: false)
                     .flatMap {
                         channel.pipeline.addHandler(handler)
                     }
@@ -72,7 +89,7 @@ public final class MCPHTTPServer: Sendable {
 
         let channel: any Channel
         do {
-            channel = try await bootstrap.bind(host: self.configuration.host, port: self.configuration.port).get()
+            channel = try await bootstrap.bind(host: self.configuration.bindHost, port: self.configuration.port).get()
         } catch {
             try? await group.shutdownGracefully()
             throw MCPError.executionFailed(
@@ -81,9 +98,9 @@ public final class MCPHTTPServer: Sendable {
 
         await lifecycle.attach(channel: channel, slots: slots)
         let boundPort = channel.localAddress?.port.map(UInt16.init) ?? UInt16(self.configuration.port)
-        let listeningPort = "\(self.configuration.host):\(boundPort)"
+        let endpoint = self.configuration.endpointURLString(boundPort: boundPort, secure: tls != nil)
         self.logger.notice(
-            "MCP HTTP listening on \(listeningPort, privacy: .public)/mcp; wildcard=\(self.configuration.isWildcard)")
+            "MCP HTTP listening on \(endpoint, privacy: .public); wildcard=\(self.configuration.isWildcard)")
         onListening?(boundPort)
 
         await withTaskCancellationHandler {

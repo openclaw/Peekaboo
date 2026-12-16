@@ -43,6 +43,7 @@ struct MCPHTTPWireTests {
     @MainActor
     private static func startServer(
         host: String = "127.0.0.1",
+        slots: MCPHTTPCallSlots = MCPHTTPCallSlots(),
         callDeadline: Duration? = nil) async throws -> Fixture
     {
         let snapshots = InMemorySnapshotManager()
@@ -58,11 +59,13 @@ struct MCPHTTPWireTests {
         let token = try MCPHTTPBearerToken(secret: MCPHTTPTestClient.token)
         let (ports, continuation) = AsyncStream<UInt16>.makeStream()
         let serving = Task {
+            defer { continuation.finish() }
             try await server.serve(
                 httpConfiguration: configuration,
                 bearerToken: token,
                 callDeadline: callDeadline,
-                trace: false)
+                trace: false,
+                slots: slots)
             { port in
                 continuation.yield(port)
             }
@@ -240,7 +243,7 @@ struct MCPHTTPWireTests {
         let body = Self.request(
             id: 41,
             method: "tools/call",
-            params: ["name": "sleep", "arguments": ["duration": 5_000]])
+            params: ["name": "sleep", "arguments": ["duration": 5000]])
         let connection = try MCPHTTPTestClient.Connection(port: fixture.port)
         try connection.write(
             headers: [
@@ -571,7 +574,7 @@ struct MCPHTTPWireTests {
         let body = Self.request(
             id: 61,
             method: "tools/call",
-            params: ["name": "sleep", "arguments": ["duration": 5_000]])
+            params: ["name": "sleep", "arguments": ["duration": 5000]])
         let response = try fixture.post(
             body,
             headers: Self.modernHeaders(method: "tools/call", name: "sleep"))
@@ -746,9 +749,123 @@ struct MCPHTTPWireTests {
         #expect(response.status == 400)
         #expect(response.error?["code"] as? Int == -32600)
     }
+}
 
-    // MARK: - Robustness
+// MARK: - Admission and pipelining
 
+extension MCPHTTPWireTests {
+    @Test(.timeLimit(.minutes(1)))
+    func `head admission refuses stalled uploads before their bodies`() async throws {
+        let fixture = try await Self.startServer()
+        defer { Task { await fixture.stop() } }
+        for (host, extra, expected) in [
+            ("127.0.0.1", "Origin: https://evil.example\r\n", 403),
+            ("example.com", "", 403),
+            ("127.0.0.1", "Authorization: Bearer wrong\r\n", 401),
+            ("127.0.0.1", "", 401),
+        ] {
+            let connection = try MCPHTTPTestClient.Connection(port: fixture.port, timeout: 3)
+            let head = "POST /mcp HTTP/1.1\r\nHost: \(host)\r\n\(extra)Content-Length: 1000\r\n\r\n"
+            try connection.writeRaw(Data(head.utf8))
+            #expect(try connection.readResponse(timeout: 3).status == expected)
+        }
+    }
+
+    @Test(.timeLimit(.minutes(1)))
+    func `listener shares the upload budget across sockets and frees it on reset`() async throws {
+        let slow = Data(Self.request(id: 93, method: "tools/call", params: [
+            "name": "sleep", "arguments": ["duration": 20000],
+        ]).utf8)
+        let ping = Self.request(id: 94, method: "ping")
+        let limit = slow.count + ping.utf8.count + 1
+        let slots = MCPHTTPCallSlots(bodyLimit: limit)
+        let fixture = try await Self.startServer(slots: slots)
+        defer { Task { await fixture.stop() } }
+        let socket = try MCPHTTPTestClient.Connection(port: fixture.port)
+        let auth = [("Authorization", "Bearer \(MCPHTTPTestClient.token)")]
+        let headers = Self.modernHeaders(method: "ping")
+        try socket.write(headers: auth + Self.modernHeaders(method: "tools/call", name: "sleep"), body: slow)
+        try #require(await Self.waitForActiveCalls(fixture, count: 1))
+        try socket.write(headers: auth + headers, body: Data(ping.utf8))
+        try socket.write(headers: auth + [("Content-Length", "100")], body: Data([32]))
+        for _ in 0..<200 where slots.reservedBodyBytes != limit {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        try #require(slots.reservedBodyBytes == limit)
+        #expect(try fixture.post(ping, headers: headers, token: nil).status == 401)
+        #expect(try fixture.post(ping, headers: headers).status == 503)
+        try socket.reset()
+        for _ in 0..<200 where slots.reservedBodyBytes != 0 {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        #expect(slots.reservedBodyBytes == 0)
+        #expect(try fixture.post(ping, headers: headers).status == 200)
+    }
+
+    @Test(.timeLimit(.minutes(1)))
+    func `half close drains pipelined accepted requests`() async throws {
+        let fixture = try await Self.startServer()
+        defer { Task { await fixture.stop() } }
+        let connection = try MCPHTTPTestClient.Connection(port: fixture.port)
+        let headers = [("Authorization", "Bearer \(MCPHTTPTestClient.token)")]
+            + Self.modernHeaders(method: "tools/list")
+        for id in 1...2 {
+            try connection.write(headers: headers, body: Data(Self.request(id: id, method: "tools/list").utf8))
+        }
+        try connection.finishWriting()
+        for id in 1...2 {
+            let response = try connection.readResponse()
+            #expect(response.status == 200)
+            #expect(response.json?["id"] as? Int == id)
+        }
+        #expect(connection.waitForEOF())
+    }
+
+    @Test(.timeLimit(.minutes(1)))
+    func `parser failure follows earlier accepted call`() async throws {
+        let fixture = try await Self.startServer()
+        defer { Task { await fixture.stop() } }
+        let connection = try MCPHTTPTestClient.Connection(port: fixture.port)
+        let body = Self.request(id: 91, method: "tools/call", params: [
+            "name": "sleep", "arguments": ["duration": 1000],
+        ])
+        try connection.write(
+            headers: [("Authorization", "Bearer \(MCPHTTPTestClient.token)")]
+                + Self.modernHeaders(method: "tools/call", name: "sleep"),
+            body: Data(body.utf8))
+        #expect(await Self.waitForActiveCalls(fixture, count: 1))
+        try connection.writeRaw(Data("POST /mcp HTTP/1.1\r\nContent-Length: invalid\r\n\r\n".utf8))
+        let first = try connection.readResponse(timeout: 5)
+        let second = try connection.readResponse(timeout: 5)
+        #expect(first.status == 200)
+        #expect(first.json?["id"] as? Int == 91)
+        #expect(second.status == 400)
+        #expect(String(bytes: second.body, encoding: .utf8)?.contains("malformed HTTP") == true)
+        #expect(connection.waitForClose())
+    }
+
+    @Test(.timeLimit(.minutes(2)), arguments: [1000, 17000])
+    func `upload timeout stays ordered across earlier calls`(duration: Int) async throws {
+        let fixture = try await Self.startServer()
+        defer { Task { await fixture.stop() } }
+        let connection = try MCPHTTPTestClient.Connection(port: fixture.port, timeout: 20)
+        let body = Self.request(id: 92, method: "tools/call", params: [
+            "name": "sleep", "arguments": ["duration": duration],
+        ])
+        try connection.write(
+            headers: [("Authorization", "Bearer \(MCPHTTPTestClient.token)")]
+                + Self.modernHeaders(method: "tools/call", name: "sleep"),
+            body: Data(body.utf8))
+        #expect(await Self.waitForActiveCalls(fixture, count: 1))
+        let partial = "POST /mcp HTTP/1.1\r\nHost: 127.0.0.1\r\n" +
+            "Authorization: Bearer \(MCPHTTPTestClient.token)\r\nContent-Length: 100\r\n\r\nx"
+        try connection.writeRaw(Data(partial.utf8))
+        #expect(try connection.readResponse(timeout: 20).json?["id"] as? Int == 92)
+        #expect(try connection.readResponse(timeout: 20).status == 408)
+    }
+}
+
+extension MCPHTTPWireTests {
     @Test(.timeLimit(.minutes(1)))
     func `malformed and oversized bodies are answered without crashing the server`() async throws {
         let fixture = try await Self.startServer()
@@ -815,7 +932,7 @@ struct MCPHTTPWireTests {
         let body = Self.request(
             id: 9,
             method: "tools/call",
-            params: ["name": "sleep", "arguments": ["duration": 3_000]])
+            params: ["name": "sleep", "arguments": ["duration": 3000]])
         try MCPHTTPTestClient.sendAndAbandon(
             to: fixture.port,
             headers: [
@@ -842,7 +959,7 @@ struct MCPHTTPWireTests {
             let body = Self.request(
                 id: index,
                 method: "tools/call",
-                params: ["name": "sleep", "arguments": ["duration": 20_000]])
+                params: ["name": "sleep", "arguments": ["duration": 20000]])
             try MCPHTTPTestClient.sendAndAbandon(
                 to: fixture.port,
                 headers: [
@@ -883,7 +1000,7 @@ struct MCPHTTPWireTests {
         let body = Self.request(
             id: 71,
             method: "tools/call",
-            params: ["name": "sleep", "arguments": ["duration": 20_000]])
+            params: ["name": "sleep", "arguments": ["duration": 20000]])
         let connection = try MCPHTTPTestClient.Connection(port: fixture.port)
         try connection.write(
             headers: [
@@ -896,9 +1013,9 @@ struct MCPHTTPWireTests {
         let started = await Self.waitForActiveCalls(fixture, count: 1, timeout: 10)
         #expect(started, "the sleep call must be executing before the disconnect")
 
-        // Explicit FIN, then confirm the call really stops running (20 s sleep would still be registered
+        // Explicit RST, then confirm the call really stops running (20 s sleep would still be registered
         // otherwise). This is the observable cancellation the trace marker reports.
-        connection.disconnect()
+        try connection.reset()
         var drained = false
         for _ in 0..<100 {
             if await fixture.activeCalls() == 0 {
@@ -966,6 +1083,19 @@ struct MCPHTTPWireTests {
 // MARK: - Test-client ownership
 
 struct MCPHTTPTestClientTests {
+    @Test
+    func `body reservations are shared bounded and reusable`() {
+        let slots = MCPHTTPCallSlots(bodyLimit: 10)
+        #expect(slots.reserveBodyBytes(6))
+        #expect(!slots.reserveBodyBytes(5))
+        #expect(slots.reserveBodyBytes(4))
+        slots.releaseBodyBytes(6)
+        #expect(slots.reserveBodyBytes(6))
+        slots.releaseBodyBytes(10)
+        #expect(slots.reserveBodyBytes(10))
+        slots.releaseBodyBytes(10)
+    }
+
     @Test
     func `a test connection owns its descriptor and closes it once`() {
         var pair: [Int32] = [-1, -1]
@@ -1170,7 +1300,7 @@ struct MCPHTTPPolicyTests {
             try MCPHTTPConfiguration(host: "not a host", port: 8767)
         }
         #expect(throws: MCPHTTPConfiguration.ValidationError.self) {
-            try MCPHTTPConfiguration(host: "127.0.0.1", port: 70_000)
+            try MCPHTTPConfiguration(host: "127.0.0.1", port: 70000)
         }
         #expect(throws: MCPHTTPConfiguration.ValidationError.self) {
             try MCPHTTPConfiguration(host: "0.0.0.0", port: 8767, allowedHosts: ["not a host"])

@@ -16,9 +16,8 @@ import os.log
 /// or sends a head and then stalls mid-body, cannot hold a connection slot (and, mid-call, a call slot)
 /// indefinitely.
 ///
-/// A disconnect closes the channel; `channelInactive` cancels the in-flight call, which is this
-/// revision's cancellation signal on Streamable HTTP. Cancellation stops further work as soon as the
-/// tool checks it; it never undoes a GUI action already performed.
+/// Input EOF drains accepted requests: the peer may still be reading. A reset or full channel teardown
+/// cancels the in-flight call. Cancellation cannot undo an action already performed.
 ///
 /// A refusal decided while assembling (oversized body, incomplete previous request, full queue) is
 /// **not** written immediately. HTTP/1.1 pipelining means an earlier request may still be executing, and
@@ -56,13 +55,16 @@ final class MCPHTTPConnectionHandler: ChannelDuplexHandler, @unchecked Sendable 
 
     // Assembly: the request currently being read (head seen, end not yet).
     private var assembling: HTTPRequestHead?
-    private var assemblingBody = ByteBuffer()
+    private var assemblingBody = Data()
 
     // Processing: completed requests waiting to be answered, and the one being answered now.
     private var queue: [PendingRequest] = []
     private var processing = false
     private var callTask: Task<Void, Never>?
     private var deadline: Scheduled<Void>?
+    private var bodyDeadline: Scheduled<Void>?
+    private var activeBodyBytes = 0
+    private var inputClosed = false
 
     // Terminal refusal: decided during assembly or on queue overflow, answered after `queue` drains,
     // then the connection closes. `rejecting` also stops assembling anything further, so the peer's
@@ -110,6 +112,28 @@ final class MCPHTTPConnectionHandler: ChannelDuplexHandler, @unchecked Sendable 
         self.transitionToClosing(context: context)
     }
 
+    func userInboundEventTriggered(context: ChannelHandlerContext, event: Any) {
+        guard let channelEvent = event as? ChannelEvent, channelEvent == .inputClosed else {
+            context.fireUserInboundEventTriggered(event)
+            return
+        }
+        self.inputClosed = true
+        self.cancelDeadline()
+        if self.assembling != nil {
+            self.reject(.text("Bad Request: incomplete request", status: 400), context: context)
+        } else {
+            self.pump(context: context)
+        }
+    }
+
+    func errorCaught(context: ChannelHandlerContext, error: any Error) {
+        if error is HTTPParserError {
+            self.reject(.text("Bad Request: malformed HTTP", status: 400), context: context)
+        } else {
+            self.transitionToClosing(context: context)
+        }
+    }
+
     // MARK: - Request assembly
 
     func channelRead(context: ChannelHandlerContext, data: NIOAny) {
@@ -124,6 +148,16 @@ final class MCPHTTPConnectionHandler: ChannelDuplexHandler, @unchecked Sendable 
                 self.reject(.text("Bad Request: incomplete previous request", status: 400), context: context)
                 return
             }
+            let request = MCPHTTPRequest(
+                method: head.method.rawValue,
+                target: head.uri,
+                version: head.version.description,
+                headers: head.headers.map { (name: $0.name, value: $0.value) },
+                body: Data())
+            if let refusal = self.policy.admitHead(request) {
+                self.reject(refusal, context: context)
+                return
+            }
             // A length over the cap is refused before any body bytes are buffered.
             if let length = head.headers.first(name: "content-length"), let value = Int(length),
                value > MCPHTTPRequestPolicy.maximumBodyBytes
@@ -132,32 +166,40 @@ final class MCPHTTPConnectionHandler: ChannelDuplexHandler, @unchecked Sendable 
                 return
             }
             self.assembling = head
-            self.assemblingBody.clear()
             self.cancelDeadline()
             // A body must arrive promptly; the head deadline becomes a body deadline.
-            self.armIdleDeadline(Self.requestBodyTimeout, context: context)
+            let loop = MCPHTTPLoopHandoff(context)
+            let handler = self
+            self.bodyDeadline = context.eventLoop.scheduleTask(in: Self.requestBodyTimeout) {
+                loop.performOnLoop { context in
+                    handler.reject(.text("Request Timeout", status: 408), context: context)
+                }
+            }
 
-        case var .body(buffer):
+        case let .body(buffer):
             guard !self.rejecting, self.assembling != nil else { return }
-            guard self.assemblingBody.readableBytes + buffer.readableBytes <= MCPHTTPRequestPolicy.maximumBodyBytes
+            guard self.assemblingBody.count + buffer.readableBytes <= MCPHTTPRequestPolicy.maximumBodyBytes
             else {
                 // Refuse without keeping the bytes already read: the refusal is queued, the buffer dropped.
                 self.reject(.text("Payload Too Large", status: 413), context: context)
                 return
             }
-            self.assemblingBody.writeBuffer(&buffer)
+            guard self.slots.reserveBodyBytes(buffer.readableBytes) else {
+                self.reject(.text("Service Unavailable: body budget exhausted", status: 503), context: context)
+                return
+            }
+            self.assemblingBody.append(contentsOf: buffer.readableBytesView)
 
         case .end:
             guard !self.rejecting, let head = self.assembling else { return }
-            self.assembling = nil
-            let body = Data(self.assemblingBody.readableBytesView)
-            self.assemblingBody.clear()
-            self.cancelDeadline()
             guard self.queue.count < Self.maximumQueuedRequests else {
                 self.reject(.text("Service Unavailable: too many queued requests", status: 503), context: context)
                 return
             }
-            self.queue.append(PendingRequest(head: head, body: body))
+            self.cancelBodyDeadline()
+            self.queue.append(PendingRequest(head: head, body: self.assemblingBody))
+            self.assembling = nil
+            self.assemblingBody = Data()
             self.pump(context: context)
         }
     }
@@ -177,12 +219,17 @@ final class MCPHTTPConnectionHandler: ChannelDuplexHandler, @unchecked Sendable 
                 self.deliver(rejection, keepAlive: false, context: context)
                 return
             }
-            self.armIdleDeadline(Self.idleTimeout, context: context)
+            if self.inputClosed {
+                self.transitionToClosing(context: context)
+            } else if self.assembling == nil {
+                self.armIdleDeadline(Self.idleTimeout, context: context)
+            }
             return
         }
         self.cancelDeadline()
         self.processing = true
         let request = self.queue.removeFirst()
+        self.activeBodyBytes = request.body.count
         self.handle(request, context: context)
     }
 
@@ -195,7 +242,7 @@ final class MCPHTTPConnectionHandler: ChannelDuplexHandler, @unchecked Sendable 
             headers: head.headers.map { (name: $0.name, value: $0.value) },
             body: request.body)
 
-        switch self.policy.evaluate(httpRequest) {
+        switch self.policy.evaluateBody(httpRequest) {
         case let .respond(response):
             self.deliver(response, keepAlive: head.isKeepAlive, context: context)
         case .accepted:
@@ -293,6 +340,11 @@ final class MCPHTTPConnectionHandler: ChannelDuplexHandler, @unchecked Sendable 
         self.deadline = nil
     }
 
+    private func cancelBodyDeadline() {
+        self.bodyDeadline?.cancel()
+        self.bodyDeadline = nil
+    }
+
     // MARK: - Response delivery
 
     /// Writes one response, then continues with the next queued request or goes idle.
@@ -308,6 +360,7 @@ final class MCPHTTPConnectionHandler: ChannelDuplexHandler, @unchecked Sendable 
             guard let self else { return }
             loop.performOnLoop { context in
                 self.processing = false
+                self.releaseActiveBody()
                 guard wrote, keepAlive, !self.closing, context.channel.isActive else {
                     self.transitionToClosing(context: context)
                     return
@@ -322,6 +375,7 @@ final class MCPHTTPConnectionHandler: ChannelDuplexHandler, @unchecked Sendable 
     /// Used for a refusal decided while *processing* (nothing else is in flight then). Assembly-time and
     /// queue-overflow refusals go through `reject` instead, so they cannot overtake an earlier request.
     private func abort(_ response: MCPHTTPResponse, context: ChannelHandlerContext) {
+        self.releaseQueuedBodies()
         self.queue.removeAll()
         self.deliver(response, keepAlive: false, context: context)
     }
@@ -332,15 +386,21 @@ final class MCPHTTPConnectionHandler: ChannelDuplexHandler, @unchecked Sendable 
     /// first refusal wins, and a later one cannot replace the response the client is owed for an earlier
     /// request. If nothing is in flight it is answered immediately by `pump`.
     private func reject(_ response: MCPHTTPResponse, context: ChannelHandlerContext) {
-        guard self.terminalRejection == nil else { return }
+        guard !self.closing, !self.rejecting else { return }
         self.terminalRejection = response
         self.rejecting = true
         // The partially assembled head is dropped; the peer's remaining body bytes are discarded by
         // `channelRead` (which ignores everything once `rejecting`), never buffered or parsed.
-        self.assembling = nil
-        self.assemblingBody.clear()
+        self.discardUpload()
         self.cancelDeadline()
         self.pump(context: context)
+    }
+
+    private func discardUpload() {
+        self.cancelBodyDeadline()
+        self.assembling = nil
+        self.slots.releaseBodyBytes(self.assemblingBody.count)
+        self.assemblingBody = Data()
     }
 
     private func transitionToClosing(context: ChannelHandlerContext) {
@@ -349,13 +409,14 @@ final class MCPHTTPConnectionHandler: ChannelDuplexHandler, @unchecked Sendable 
         }
         self.closing = true
         self.cancelDeadline()
+        self.discardUpload()
         self.callTask?.cancel()
         self.callTask = nil
+        self.releaseQueuedBodies()
         self.queue.removeAll()
+        self.releaseActiveBody()
         self.terminalRejection = nil
         self.rejecting = false
-        self.assembling = nil
-        self.assemblingBody.clear()
         if self.connectionGranted {
             self.connectionGranted = false
             self.slots.releaseConnection()
@@ -363,6 +424,15 @@ final class MCPHTTPConnectionHandler: ChannelDuplexHandler, @unchecked Sendable 
         if context.channel.isActive {
             context.close(mode: .all, promise: nil)
         }
+    }
+
+    private func releaseQueuedBodies() {
+        self.slots.releaseBodyBytes(self.queue.reduce(0) { $0 + $1.body.count })
+    }
+
+    private func releaseActiveBody() {
+        self.slots.releaseBodyBytes(self.activeBodyBytes)
+        self.activeBodyBytes = 0
     }
 
     // MARK: - Response writing

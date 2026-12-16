@@ -46,7 +46,7 @@ enum MCPHTTPTestClient {
     {
         let fd = try self.connect(port: port, timeout: timeout)
         defer { close(fd) }
-        try self.write(fd, requestBytes(method: method, path: path, headers: extraHeaders, body: body))
+        try self.write(fd, self.requestBytes(method: method, path: path, headers: extraHeaders, body: body))
         let deadline = Date().addingTimeInterval(timeout)
         return try self.readResponse(fd, deadline: deadline)
     }
@@ -76,11 +76,11 @@ enum MCPHTTPTestClient {
         }
 
         /// The single owner of the descriptor; safe to call more than once.
-        private func closeSocket() {
+        private func closeSocket(reset: Bool = false) {
             guard let descriptor = self.fd else { return }
             self.fd = nil
             self.onClose?()
-            _ = Darwin.shutdown(descriptor, SHUT_RDWR)
+            if !reset { _ = Darwin.shutdown(descriptor, SHUT_RDWR) }
             close(descriptor)
         }
 
@@ -152,6 +152,23 @@ enum MCPHTTPTestClient {
             self.closeSocket()
         }
 
+        func finishWriting() throws {
+            guard try Darwin.shutdown(self.openDescriptor(), SHUT_WR) == 0 else {
+                throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+            }
+        }
+
+        /// Abort with TCP RST; a clean FIN is indistinguishable from a writable half-close.
+        func reset() throws {
+            let descriptor = try self.openDescriptor()
+            var option = linger(l_onoff: 1, l_linger: 0)
+            let size = socklen_t(MemoryLayout<linger>.size)
+            guard setsockopt(descriptor, SOL_SOCKET, SO_LINGER, &option, size) == 0 else {
+                throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+            }
+            self.closeSocket(reset: true)
+        }
+
         /// One complete request/response on this connection.
         func send(
             path: String = "/mcp",
@@ -171,9 +188,9 @@ enum MCPHTTPTestClient {
         headers extraHeaders: [(String, String)] = [],
         body: Data? = nil) throws
     {
-        let fd = try self.connect(port: port, timeout: 5)
-        defer { close(fd) }
-        try self.write(fd, requestBytes(method: "POST", path: path, headers: extraHeaders, body: body))
+        let connection = try Connection(port: port, timeout: 5)
+        try connection.write(path: path, headers: extraHeaders, body: body)
+        try connection.reset()
     }
 
     // MARK: - Request building
@@ -248,7 +265,7 @@ enum MCPHTTPTestClient {
         let headerTerminator = Data("\r\n\r\n".utf8)
         while buffer.range(of: headerTerminator) == nil {
             guard Date() < deadline else { throw POSIXError(.ETIMEDOUT) }
-            buffer.append(try self.readChunk(fd, deadline: deadline))
+            try buffer.append(self.readChunk(fd, deadline: deadline))
         }
         guard let headerEnd = buffer.range(of: headerTerminator) else { throw POSIXError(.EBADMSG) }
         let headText = String(decoding: buffer[..<headerEnd.lowerBound], as: UTF8.self)
@@ -263,7 +280,7 @@ enum MCPHTTPTestClient {
         let expected = headers.first { $0.0.lowercased() == "content-length" }.flatMap { Int($0.1) } ?? 0
         while rest.count < expected {
             guard Date() < deadline else { throw POSIXError(.ETIMEDOUT) }
-            rest.append(try self.readChunk(fd, deadline: deadline))
+            try rest.append(self.readChunk(fd, deadline: deadline))
         }
         let body = rest.prefix(expected)
         buffer = Data(rest.dropFirst(expected))

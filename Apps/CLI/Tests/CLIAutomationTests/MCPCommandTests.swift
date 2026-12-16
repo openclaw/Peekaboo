@@ -182,7 +182,8 @@ struct MCPServerBehaviorTests {
     @Test
     func `Server resolves transports into non-optional configurations`() throws {
         if case .stdio = try MCPCommand.Serve.resolve(
-            transport: "stdio", host: "127.0.0.1", port: 8767, allowHosts: [])
+            transport: "stdio", host: "127.0.0.1", port: 8767, allowHosts: []
+        )
         {} else {
             Issue.record("stdio should resolve to .stdio")
         }
@@ -195,14 +196,16 @@ struct MCPServerBehaviorTests {
             host: "127.0.0.1",
             port: 8767,
             allowHosts: [],
-            bearerToken: { injected }
+            bearerToken: { injected },
+            tls: { try MCPHTTPTLS.load(for: $0, environment: [:]) }
         )
-        guard case let .http(configuration, token) = http else {
+        guard case let .http(configuration, token, tls) = http else {
             Issue.record("http should resolve to a configuration and token")
             return
         }
         #expect(configuration.host == "127.0.0.1")
         #expect(configuration.port == 8767)
+        #expect(tls == nil)
         // The resolved token is the injected one and rejects any other header (never empty or a wildcard).
         #expect(token.matches("Bearer cli-resolution-test-token-0123456789abcdef"))
         #expect(!token.matches("Bearer not-the-token"))
@@ -233,6 +236,47 @@ struct MCPServerBehaviorTests {
                 allowHosts: [],
                 bearerToken: { throw MCPHTTPBearerToken.LoadError.tooShort }
             )
+        }
+    }
+
+    @Test
+    func `HTTP TLS resolution fails closed for external hosts and incomplete credentials`() throws {
+        let token = try MCPHTTPBearerToken(secret: "cli-resolution-test-token-0123456789abcdef")
+        for host in ["192.0.2.1", "example.test", "0.0.0.0", "::", "0:0:0:0:0:0:0:0"] {
+            do {
+                _ = try MCPCommand.Serve.resolve(
+                    transport: "http",
+                    host: host,
+                    port: 8767,
+                    allowHosts: ["example.test"],
+                    bearerToken: { token },
+                    tls: { try MCPHTTPTLS.load(for: $0, environment: [:]) }
+                )
+                Issue.record("Expected TLS requirement for \(host)")
+            } catch let error as MCPCommand.Serve.TransportResolutionError {
+                #expect(error.message.contains("requires TLS"))
+            }
+        }
+
+        for environment in [
+            ["PEEKABOO_MCP_HTTP_TLS_CERT": "/missing/cert"],
+            ["PEEKABOO_MCP_HTTP_TLS_KEY": "/missing/key"],
+            ["PEEKABOO_MCP_HTTP_TLS_CERT": "", "PEEKABOO_MCP_HTTP_TLS_KEY": "/missing/key"],
+        ] {
+            do {
+                _ = try MCPCommand.Serve.resolve(
+                    transport: "http",
+                    host: "127.0.0.1",
+                    port: 8767,
+                    allowHosts: [],
+                    bearerToken: { token },
+                    tls: { try MCPHTTPTLS.load(for: $0, environment: environment) }
+                )
+                Issue.record("Expected incomplete TLS pair to fail")
+            } catch let error as MCPCommand.Serve.TransportResolutionError {
+                #expect(error.message.contains("Set both"))
+                #expect(!error.message.contains("/missing/"))
+            }
         }
     }
 }

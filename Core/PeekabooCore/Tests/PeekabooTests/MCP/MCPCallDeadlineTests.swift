@@ -45,7 +45,7 @@ struct MCPCallDeadlineTests {
         var startIterator = started.stream.makeAsyncIterator()
         _ = await startIterator.next()
         let result = try await race.value
-        #expect({ if case .timedOut = result { return true } else { return false } }())
+        #expect({ if case .timedOut = result { true } else { false } }())
 
         // The timeout signal really reached the worker (cooperative cancellation observed).
         var cancelIterator = observedCancel.stream.makeAsyncIterator()
@@ -74,7 +74,7 @@ struct MCPCallDeadlineTests {
 
         // The response must come back at the deadline even though the worker is still blocked.
         let result = try await race.value
-        #expect({ if case .timedOut = result { return true } else { return false } }())
+        #expect({ if case .timedOut = result { true } else { false } }())
 
         // The worker is still alive and has not reported completion; only the gate releases it.
         var finishIterator = workerFinished.stream.makeAsyncIterator()
@@ -85,11 +85,11 @@ struct MCPCallDeadlineTests {
     @Test(.timeLimit(.minutes(1)))
     func `a worker that finishes first returns its value and cancels the timer`() async throws {
         let result = try await MCPCallDeadline.race(deadline: .seconds(10)) { 7 }
-        #expect({ if case let .finished(value) = result { return value == 7 } else { return false } }())
+        #expect({ if case let .finished(value) = result { value == 7 } else { false } }())
     }
 
     @Test(.timeLimit(.minutes(1)))
-    func `cancelling the caller returns CancellationError promptly without waiting for a stuck worker`() async throws {
+    func `cancelling the caller returns CancellationError promptly without waiting for a stuck worker`() async {
         let gate = Gate()
         let started = AsyncStream<Void>.makeStream()
 

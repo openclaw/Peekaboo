@@ -37,7 +37,7 @@ enum MCPCallDeadline {
                 let worker = Task {
                     let result: Swift.Result<Value, any Error>
                     do {
-                        result = .success(try await work())
+                        result = try await .success(work())
                     } catch {
                         result = .failure(error)
                     }

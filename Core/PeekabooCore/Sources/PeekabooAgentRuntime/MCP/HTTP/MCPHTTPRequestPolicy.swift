@@ -29,7 +29,7 @@ struct MCPHTTPResponse: Sendable {
 
     var status: Int
     var headers: [(name: String, value: String)] = []
-    var body: Data = Data()
+    var body: Data = .init()
 
     static func json(_ object: Data, status: Int = 200, extraHeaders: [(String, String)] = []) -> MCPHTTPResponse {
         var response = MCPHTTPResponse(status: status)
@@ -60,7 +60,7 @@ struct MCPHTTPResponse: Sendable {
         data: [String: Value]? = nil,
         extraHeaders: [(String, String)] = []) -> MCPHTTPResponse
     {
-        Self.json(
+        self.json(
             MCPHTTPResponseBody.error(id: id, code: code, message: message, data: data),
             status: status,
             extraHeaders: extraHeaders)
@@ -92,17 +92,23 @@ struct MCPHTTPRequestPolicy: Sendable {
     }
 
     func evaluate(_ request: MCPHTTPRequest) -> Decision {
+        if let rejection = self.admitHead(request) { return .respond(rejection) }
+        return self.evaluateBody(request)
+    }
+
+    /// Validate everything decidable from the head before retaining any upload bytes.
+    func admitHead(_ request: MCPHTTPRequest) -> MCPHTTPResponse? {
         // 1. Origin, before anything else. Any present, empty, duplicated or `null` value that is not a
         //    loopback origin is refused; a browser cannot reach this endpoint with a foreign Origin.
         if request.hasDuplicate("origin") {
-            return .respond(.text("Forbidden: repeated Origin header", status: 403))
+            return .text("Forbidden: repeated Origin header", status: 403)
         }
         if let origin = request.header("origin") {
             // An `Origin` must be exactly `scheme://host[:port]`. A present header that is empty or carries
             // userinfo, a path, query or fragment is malformed and refused, never "normalized" into a
             // seemingly valid loopback origin.
             guard let normalized = Self.parseOrigin(origin), self.configuration.allowsOrigin(normalized) else {
-                return .respond(.text("Forbidden: browser Origin not allowed", status: 403))
+                return .text("Forbidden: browser Origin not allowed", status: 403)
             }
         }
 
@@ -110,18 +116,18 @@ struct MCPHTTPRequestPolicy: Sendable {
         //    clients without a Host get the configured authority as their only escape, and that is
         //    checked like any other Host below (loopback names or the explicit allowlist).
         if request.hasDuplicate("host") {
-            return .respond(.text("Bad Request: repeated Host header", status: 400))
+            return .text("Bad Request: repeated Host header", status: 400)
         }
         guard let hostHeader = request.header("host"), !hostHeader.isEmpty else {
-            return .respond(.text("Bad Request: missing Host header", status: 400))
+            return .text("Bad Request: missing Host header", status: 400)
         }
         guard self.configuration.acceptsHostHeader(hostHeader) else {
-            return .respond(.text("Forbidden: Host header does not match this endpoint", status: 403))
+            return .text("Forbidden: Host header does not match this endpoint", status: 403)
         }
 
         // 3. Routing and method.
         guard Self.path(of: request.target) == Self.endpointPath else {
-            return .respond(.text("Not Found", status: 404))
+            return .text("Not Found", status: 404)
         }
         switch request.method {
         case "POST":
@@ -129,24 +135,27 @@ struct MCPHTTPRequestPolicy: Sendable {
         case "GET", "DELETE", "HEAD", "OPTIONS", "PUT", "PATCH":
             // `2026-07-28` has no GET stream and no DELETE session teardown. Answering 405 (not 404)
             // tells modern clients this is not the endpoint; no CORS preflight is ever granted.
-            return .respond(.text(
+            return .text(
                 "Method Not Allowed: the MCP endpoint accepts POST only",
                 status: 405,
-                extraHeaders: [("Allow", "POST")]))
+                extraHeaders: [("Allow", "POST")])
         default:
-            return .respond(.text("Method Not Allowed", status: 405, extraHeaders: [("Allow", "POST")]))
+            return .text("Method Not Allowed", status: 405, extraHeaders: [("Allow", "POST")])
         }
 
         // 4. Authentication: mandatory for every request that reaches the endpoint.
         let authorization = request.header("authorization")
-        guard self.token.matches(authorization) else {
+        guard !request.hasDuplicate("authorization"), self.token.matches(authorization) else {
             let challenge = authorization == nil ? [("WWW-Authenticate", "Bearer")] : []
-            return .respond(.text(
+            return .text(
                 "Unauthorized: bearer token required",
                 status: 401,
-                extraHeaders: challenge))
+                extraHeaders: challenge)
         }
+        return nil
+    }
 
+    func evaluateBody(_ request: MCPHTTPRequest) -> Decision {
         guard let message = MCPJSONRPCMessage(data: request.body) else {
             return .respond(.jsonRPCError(
                 id: nil,
@@ -218,13 +227,13 @@ struct MCPHTTPRequestPolicy: Sendable {
     /// `scheme://host` (port dropped, as this endpoint matches loopback by host) or `nil` when malformed.
     static func parseOrigin(_ raw: String) -> String? {
         let trimmed = raw.trimmingCharacters(in: .whitespaces).lowercased()
-        guard !trimmed.isEmpty, trimmed != "null" else { return nil }
-        guard let url = URL(string: trimmed),
+        guard !trimmed.isEmpty, trimmed != "null",
+              let url = URL(string: trimmed),
               let scheme = url.scheme, scheme == "http" || scheme == "https",
               let host = url.host, !host.isEmpty,
               url.user == nil, url.password == nil,
               // `URL` accepts paths/query/fragment; an Origin must not have any.
-              (url.path.isEmpty || url.path == "/"),
+              url.path.isEmpty || url.path == "/",
               url.query == nil, url.fragment == nil
         else { return nil }
         // `URL` reports an IPv6 host unbracketed; an Origin serializes it in brackets.
@@ -236,10 +245,7 @@ struct MCPHTTPRequestPolicy: Sendable {
     static func isLoopbackOrigin(_ normalizedOrigin: String) -> Bool {
         guard let schemeEnd = normalizedOrigin.range(of: "://") else { return false }
         let host = String(normalizedOrigin[schemeEnd.upperBound...])
-        // Accept both `[::1]` (canonical) and `::1` (if ever unbracketed) for the IPv6 loopback.
-        let bare = host.hasPrefix("[") && host.hasSuffix("]") ? String(host.dropFirst().dropLast()) : host
-        return MCPHTTPConfiguration.loopbackAnyPortHosts.contains(host)
-            || MCPHTTPConfiguration.loopbackAnyPortHosts.contains(bare)
+        return MCPHTTPConfiguration.isLoopbackHost(host)
     }
 
     // MARK: - Headers
@@ -251,7 +257,7 @@ struct MCPHTTPRequestPolicy: Sendable {
     /// Notifications are left to the caller, since this revision defines no notification headers.
     static func headerValidation(message: MCPJSONRPCMessage, request: MCPHTTPRequest) -> MCPHTTPResponse? {
         for name in [MCPHTTPProtocol.methodHeader, MCPHTTPProtocol.nameHeader, MCPHTTPProtocol.protocolVersionHeader] {
-            if request.hasDuplicate(name) { return Self.mismatch(message, "repeated \(name) header") }
+            if request.hasDuplicate(name) { return self.mismatch(message, "repeated \(name) header") }
         }
 
         guard case let .request(_, method) = message.kind else { return nil }
