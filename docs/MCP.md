@@ -213,23 +213,35 @@ of one `peekaboo mcp` per catalog.
   session (one `mcp:<uuid>` scope) and snapshot owner. It is not multi-tenant isolation; do not hand the
   token to anyone you would not let drive the desktop. Tools keep the same background-only default and
   mutation gate as stdio (`--allow-foreground`, `--allow-temporary-clipboard` unchanged).
-- **Network exposure**: `--host` defaults to `127.0.0.1`. A non-loopback bind prints a warning and must
-  sit behind HTTPS (a TLS reverse proxy or trusted tunnel), since the bearer token otherwise crosses the
-  network in the clear. Binding a wildcard address (`0.0.0.0`, `::`) is refused unless you pass an
-  explicit accepted-`Host` allowlist with `--allow-host <authority>` (repeatable) or
-  `PEEKABOO_MCP_HTTP_ALLOWED_HOSTS=host1,host2`; without it any hostname could reach the endpoint.
+- **Network exposure**: `--host` defaults to `127.0.0.1`. For any non-loopback address, configure TLS
+  on the listener itself. Set `PEEKABOO_MCP_HTTP_TLS_CERT` to the PEM certificate chain (leaf first)
+  and `PEEKABOO_MCP_HTTP_TLS_KEY` to the matching unencrypted PEM private key file. With both variables
+  set, use HTTPS even on loopback. Keep the key private and configure clients to verify the certificate.
+  For example, with a certificate for `peekaboo.lan` and the bearer token set as above:
+
+  ```sh
+  export PEEKABOO_MCP_HTTP_TLS_CERT=/etc/peekaboo/fullchain.pem
+  export PEEKABOO_MCP_HTTP_TLS_KEY=/etc/peekaboo/key.pem
+  peekaboo mcp serve --transport http --host 0.0.0.0 --port 8767 --allow-host peekaboo.lan:8767
+  ```
+
+  Connect to `https://peekaboo.lan:8767/mcp`. Wildcard binds (`0.0.0.0`, `::`) require an explicit
+  `Host` allowlist via `--allow-host` (repeatable) or `PEEKABOO_MCP_HTTP_ALLOWED_HOSTS=host1,host2`.
+  Include a port to restrict that entry to one port. For a local reverse proxy, keep the default
+  loopback bind and forward a loopback `Host` header.
 - **Rebinding and origins**: the `Origin` check runs **first**, before path, method, `Host` and
   authentication; any present, empty, duplicated or `null` origin that is not loopback is refused with
   `403`. `Host` must then name the bind address (loopback names accepted for loopback binds, the
   allowlist for a wildcard bind). Authentication is still mandatory afterwards. There is no option to open
   the endpoint to a public origin and no CORS, so a web page cannot use the token as a local proxy.
-- **Resources**: request bodies are capped at 4 MiB (larger gets `413`); up to 512 connections are
-  accepted, calls run without an artificial concurrency cap (GUI work is serialized by the tool layer,
-  as on stdio), keep-alive connections are reused and may be pipelined, an idle connection closes after
-  30 s, and each call has a 120 s limit. Closing the connection cancels the in-flight call before it
-  starts more work; it cannot undo a GUI action already performed. Note that a host whose kernel listen
-  queue is small (macOS `kern.ipc.somaxconn` is 128) will reset bursts of more than ~128 simultaneous
-  new connections; real clients connect as they start, which this endpoint handles.
+- **Resources**: Peekaboo checks `Origin`, `Host` and the bearer token before buffering a request body.
+  You can send up to 4 MiB per body (`413` above that). Across up to 512 connections, the listener
+  reserves at most 32 MiB for body bytes, counting partial uploads, queued requests and active requests
+  through response delivery. A request over that shared limit gets `503`. Finish each upload within
+  15 seconds of its headers (`408` on timeout). Idle keep-alive connections close after 30 seconds.
+- **Disconnects**: after a complete POST, you can close the write side of the connection and keep
+  reading replies. TCP FIN alone cannot signal cancellation. A connection reset cancels the active
+  call and discards queued requests. Cancellation cannot undo a GUI action that already took effect.
 - **Shutdown**: SIGTERM/SIGINT stop admission, cancel in-flight calls, wait for them to finish, release
   the browser/snapshot context and exit 0; a second signal exits immediately. Reaching the 120 s call
   deadline answers that request immediately with a timeout error and cancels the call cooperatively; the
@@ -237,12 +249,10 @@ of one `peekaboo mcp` per catalog.
   worker that ignores cancellation cannot hold the HTTP response past the deadline. The timeout answer is
   a JSON-RPC error whose message names the tool and the deadline and says to verify the outcome rather
   than retry blindly, since the action may already have taken effect.
-- **Response order**: on a keep-alive or pipelined connection, responses are written strictly in request
-  order. A request refused while still being read (an oversized or chunked body over the 4 MiB cap, an
-  incomplete previous request) is queued as a terminal refusal: it is answered only after every earlier
-  accepted request, then the connection closes. It never overtakes or replaces an earlier call's response,
-  and it does not cancel that call.
-- **Lifecycle trace**: to stderr, one line per event, `peekaboo-mcp-http event=<event> ...` with
+- **Response order**: if a later pipelined request has malformed HTTP, exceeds a limit or times out
+  during upload, you receive the earlier replies first, then the error. Peekaboo closes the connection
+  after that error.
+- **Lifecycle trace**: set `PEEKABOO_MCP_HTTP_TRACE=1` to write `peekaboo-mcp-http event=<event> ...` to stderr with
   `call-start`, `call-cancelled`, `call-end`, `shutdown`, `drained` and `teardown-complete`. The markers
   carry only the tool name and active-call counts — never the bearer token, request metadata, or tool
   arguments and results — so a process-level harness can observe a call actually starting and being

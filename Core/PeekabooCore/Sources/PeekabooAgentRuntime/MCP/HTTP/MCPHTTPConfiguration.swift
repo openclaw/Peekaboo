@@ -2,15 +2,12 @@ import Foundation
 
 /// Validated serving parameters for the HTTP MCP transport.
 public struct MCPHTTPConfiguration: Sendable, Equatable {
-    /// Loopback bindings that need no extra deployment warning.
+    /// Only these local addresses can serve without TLS.
     static let loopbackHosts: Set<String> = ["127.0.0.1", "localhost", "::1"]
 
     /// Bind addresses that accept connections on every interface. Binding one requires an explicit set of
     /// `Host` authorities, because the OS no longer restricts which names can reach the endpoint.
-    static let wildcardHosts: Set<String> = ["0.0.0.0", "::", "[::]"]
-
-    /// Hostnames a `Host` header may carry for a loopback bind. Ports are ignored in comparisons.
-    static let loopbackAnyPortHosts: Set<String> = ["127.0.0.1", "localhost", "::1", "[::1]"]
+    static let wildcardHosts: Set<String> = ["0.0.0.0", "::"]
 
     /// Environment variable carrying a comma-separated `Host` authority allowlist for wildcard binds.
     public static let hostAllowlistEnvironmentVariable = "PEEKABOO_MCP_HTTP_ALLOWED_HOSTS"
@@ -68,7 +65,7 @@ public struct MCPHTTPConfiguration: Sendable, Equatable {
             guard Self.isValidHostAuthority(authority) else { throw ValidationError.invalidAllowedHost(entry) }
             normalized.insert(authority)
         }
-        let isWildcard = Self.wildcardHosts.contains(trimmedHost.lowercased())
+        let isWildcard = Self.isWildcardHost(trimmedHost)
         if isWildcard, normalized.isEmpty {
             throw ValidationError.wildcardRequiresAllowlist(trimmedHost)
         }
@@ -88,21 +85,31 @@ public struct MCPHTTPConfiguration: Sendable, Equatable {
 
     /// True when the bind address is only reachable locally.
     public var isLoopback: Bool {
-        Self.loopbackHosts.contains(self.host.lowercased())
+        Self.isLoopbackHost(self.host)
     }
 
     /// True when the bind address accepts connections on every interface.
     public var isWildcard: Bool {
-        Self.wildcardHosts.contains(self.host.lowercased())
+        Self.isWildcardHost(self.host)
     }
 
-    /// True when a `Host` value may reach this endpoint. Port is ignored.
+    /// Keep plaintext localhost binds independent of the system resolver. NIO expects bare literals.
+    var bindHost: String {
+        self.host.lowercased() == "localhost" ? "127.0.0.1" : Self.bareIPv6(self.host) ?? self.host
+    }
+
+    public func endpointURLString(boundPort: UInt16, secure: Bool) -> String {
+        let urlHost = Self.isBareIPv6(self.host) ? "[\(self.host)]" : self.host
+        return "\(secure ? "https" : "http")://\(urlHost):\(boundPort)/mcp"
+    }
+
+    /// Only an explicit port in the wildcard allowlist constrains the port.
     func acceptsHostHeader(_ hostHeader: String) -> Bool {
         let authority = Self.normalizedHostAuthority(hostHeader)
-        guard let parsed = Self.parseAuthority(authority), !parsed.host.isEmpty else { return false }
+        guard Self.isValidHostAuthority(authority), let parsed = Self.parseAuthority(authority) else { return false }
         let hostOnly = parsed.host
         if self.isLoopback {
-            return Self.loopbackAnyPortHosts.contains(hostOnly) || hostOnly == self.host.lowercased()
+            return Self.isLoopbackHost(hostOnly)
         }
         if self.isWildcard {
             // Exact authority (host and its port, if the client sent one) must be on the allowlist, or the
@@ -114,18 +121,31 @@ public struct MCPHTTPConfiguration: Sendable, Equatable {
 
     // MARK: - Parsing helpers
 
-    /// Comparable form of a single host: lowercase with IPv6 brackets removed. A conforming `Host`
-    /// serializes an IPv6 literal as `[::1]`, while `--host` takes it bare (`::1`), so a pinned IPv6
-    /// bind must compare the two representations as equal. Brackets are dropped only when they wrap a
-    /// valid IPv6 literal, so a foreign bracketed name can never match a pinned one.
+    /// Comparable form of a single host, with IPv6 literals normalized by address.
     static func comparableHost(_ value: String) -> String {
         let host = value.trimmingCharacters(in: .whitespaces).lowercased()
-        return Self.bareIPv6(host) ?? host
+        let bare = Self.bareIPv6(host) ?? host
+        return Self.canonicalIPv6(bare) ?? host
+    }
+
+    static func isLoopbackHost(_ host: String) -> Bool {
+        self.loopbackHosts.contains(self.comparableHost(host))
+    }
+
+    static func isWildcardHost(_ host: String) -> Bool {
+        self.wildcardHosts.contains(self.comparableHost(host))
     }
 
     static func normalizedHostAuthority(_ raw: String) -> String {
         var value = raw.trimmingCharacters(in: .whitespaces).lowercased()
-        if value.hasSuffix(".") { value.removeLast() }
+        if value.hasSuffix("."), !value.contains(":"), !value.contains("[") { value.removeLast() }
+        if let parsed = Self.parseAuthority(value) {
+            let bare = Self.bareIPv6(parsed.host) ?? parsed.host
+            if let canonical = Self.canonicalIPv6(bare) {
+                let host = "[\(canonical)]"
+                return parsed.port.map { "\(host):\($0)" } ?? host
+            }
+        }
         return value
     }
 
@@ -186,7 +206,7 @@ public struct MCPHTTPConfiguration: Sendable, Equatable {
         guard parts.count == 4 else { return false }
         return parts.allSatisfy { part in
             guard let value = Int(part), (0...255).contains(value) else { return false }
-            return Int(part)?.description == String(part)  // rejects leading zeros, which some parsers reinterpret
+            return Int(part)?.description == String(part) // rejects leading zeros, which some parsers reinterpret
         }
     }
 
@@ -204,9 +224,19 @@ public struct MCPHTTPConfiguration: Sendable, Equatable {
     }
 
     static func isBareIPv6(_ bare: String) -> Bool {
-        guard bare.contains(":"), bare.unicodeScalars.allSatisfy(\.isASCII) else { return false }
+        self.canonicalIPv6(bare) != nil
+    }
+
+    private static func canonicalIPv6(_ bare: String) -> String? {
+        guard bare.contains(":"), !bare.utf8.contains(0), bare.utf8.count < INET6_ADDRSTRLEN else { return nil }
         var address = in6_addr()
-        return bare.withCString { inet_pton(AF_INET6, $0, &address) } == 1
+        guard bare.withCString({ inet_pton(AF_INET6, $0, &address) }) == 1 else { return nil }
+        let length = socklen_t(INET6_ADDRSTRLEN)
+        var buffer = [CChar](repeating: 0, count: Int(length))
+        return buffer.withUnsafeMutableBufferPointer { bytes in
+            guard let result = inet_ntop(AF_INET6, &address, bytes.baseAddress, length) else { return nil }
+            return String(cString: result)
+        }
     }
 
     /// True when a (already strictly parsed) normalized `Origin` may reach this endpoint. Only loopback

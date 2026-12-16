@@ -14,7 +14,7 @@ extension MCPCommand.Serve: CommanderSignatureProviding {
                 ),
                 .commandOption(
                     "host",
-                    help: "Bind address for --transport http; default 127.0.0.1 (loopback only)"
+                    help: "Bind address (default 127.0.0.1). Non-loopback addresses require TLS."
                 ),
                 .commandOption(
                     "allowHosts",

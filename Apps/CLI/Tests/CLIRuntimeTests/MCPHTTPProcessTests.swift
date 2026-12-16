@@ -39,9 +39,10 @@ struct MCPHTTPProcessTests {
             body: Self.request(method: "tools/list"),
             headerName: "Mcp-Method",
             headerValue: "tools/list",
-            readResponse: true))
+            readResponse: true
+        ))
         #expect(list.status == 200)
-        let result = (try JSONSerialization.jsonObject(with: list.body)) as? [String: Any]
+        let result = try (JSONSerialization.jsonObject(with: list.body)) as? [String: Any]
         let listResult = result?["result"] as? [String: Any]
         #expect(listResult?["resultType"] as? String == "complete")
         #expect(listResult?["ttlMs"] as? Int == 300_000)
@@ -62,7 +63,8 @@ struct MCPHTTPProcessTests {
             body: Self.legacyInitialize,
             headerName: "Mcp-Method",
             headerValue: "initialize",
-            readResponse: true))
+            readResponse: true
+        ))
         #expect(legacy.status == 404)
 
         process.interrupt()
@@ -97,7 +99,8 @@ struct MCPHTTPProcessTests {
             port: port,
             body: Self.toolsCallBody(id: 1, duration: 10),
             headers: [("Mcp-Method", "tools/call"), ("Mcp-Name", "sleep")],
-            readResponse: true))
+            readResponse: true
+        ))
         #expect(call.status == 200)
 
         process.interrupt()
@@ -140,7 +143,8 @@ struct MCPHTTPProcessTests {
             try connection.write(Self.requestBytes(
                 port: port,
                 body: body,
-                headers: [("Mcp-Method", "tools/call"), ("Mcp-Name", "sleep")]))
+                headers: [("Mcp-Method", "tools/call"), ("Mcp-Name", "sleep")]
+            ))
             connections.append(connection)
         }
 
@@ -238,6 +242,8 @@ struct MCPHTTPProcessTests {
         process.arguments = ["mcp", "serve", "--transport", "http", "--host", "127.0.0.1", "--port", "\(port)"]
         var environment = ProcessInfo.processInfo.environment
         environment["PEEKABOO_MCP_HTTP_TOKEN"] = self.token
+        environment.removeValue(forKey: "PEEKABOO_MCP_HTTP_TLS_CERT")
+        environment.removeValue(forKey: "PEEKABOO_MCP_HTTP_TLS_KEY")
         environment["PEEKABOO_NO_REMOTE"] = "1"
         // Opt in to the lifecycle trace: the process tests observe a call actually starting and being
         // cancelled, instead of sleeping and inferring. Production stays silent without this variable.

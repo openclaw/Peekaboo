@@ -37,7 +37,8 @@ extension MCPCommand {
             ~/.peekaboo/mcp-http-token (mode 0600, first line). The token is never read from argv.
             One endpoint serves one trusted principal: every client shares this process's desktop
             authority, browser session and snapshots. --host is 127.0.0.1 by default; a non-loopback
-            bind also needs a bearer token and belongs behind HTTPS or a trusted tunnel, never plain TCP.
+            bind requires native TLS: set PEEKABOO_MCP_HTTP_TLS_CERT and PEEKABOO_MCP_HTTP_TLS_KEY
+            to PEM file paths. TLS is optional for loopback; configure both variables to enable it.
             The endpoint speaks only 2026-07-28; legacy clients should keep using stdio.
             """
         )
@@ -48,7 +49,7 @@ extension MCPCommand {
         @Option(help: "TCP port for --transport http (ignored for stdio)")
         var port: Int = 8080
 
-        @Option(help: "Bind address for --transport http; default 127.0.0.1 (loopback only)")
+        @Option(help: "Bind address (default 127.0.0.1). Non-loopback addresses require TLS.")
         var host: String = "127.0.0.1"
 
         /// Only meaningful for a wildcard bind (0.0.0.0/::); repeatable, or `PEEKABOO_MCP_HTTP_ALLOWED_HOSTS`.
@@ -86,7 +87,8 @@ extension MCPCommand {
                         transport: self.transport,
                         host: self.host,
                         port: self.port,
-                        allowHosts: self.allowHosts)
+                        allowHosts: self.allowHosts
+                    )
                 } catch let error as TransportResolutionError {
                     runtime.logger.setJsonOutputMode(runtime.configuration.jsonOutput)
                     if runtime.configuration.jsonOutput {
@@ -94,20 +96,13 @@ extension MCPCommand {
                             message: error.message,
                             code: error.code,
                             hint: error.hint,
-                            logger: runtime.logger)
+                            logger: runtime.logger
+                        )
                     } else {
                         fputs("Error: \(error.message)\n", stderr)
                     }
                     throw ExitCode.failure
                 }
-                if case let .http(configuration, _) = resolved, !configuration.isLoopback {
-                    fputs(
-                        "Warning: --host \(configuration.host) is not loopback. Bearer auth is required " +
-                            "and the token crosses the network in the clear unless you terminate TLS " +
-                            "in front of Peekaboo (HTTPS reverse proxy or trusted tunnel).\n",
-                        stderr)
-                }
-
                 if runtime.services is RemotePeekabooServices {
                     runtime.logger.debug("MCP: using remote Bridge host; skipping local daemon startup")
                 } else {
@@ -182,17 +177,18 @@ extension MCPCommand {
         ) async throws {
             let serveTask = Task {
                 switch resolved {
-                case let .stdio:
+                case .stdio:
                     try await server.serve(transport: .stdio)
-                case let .http(configuration, token):
+                case let .http(configuration, token, tls):
                     try await server.serve(
                         httpConfiguration: configuration,
                         bearerToken: token,
+                        tls: tls,
                         onListening: { boundPort in
-                            fputs(
-                                "Peekaboo MCP HTTP listening on http://\(configuration.host):\(boundPort)/mcp\n",
-                                stderr)
-                        })
+                            let endpoint = configuration.endpointURLString(boundPort: boundPort, secure: tls != nil)
+                            fputs("Peekaboo MCP HTTP listening on \(endpoint)\n", stderr)
+                        }
+                    )
                 }
             }
             state.store(serveTask)
@@ -231,7 +227,7 @@ extension MCPCommand {
         /// Transport resolved from the raw flags: stdio, or a fully-validated HTTP endpoint.
         enum ResolvedTransport {
             case stdio
-            case http(MCPHTTPConfiguration, MCPHTTPBearerToken)
+            case http(MCPHTTPConfiguration, MCPHTTPBearerToken, MCPHTTPTLS?)
         }
 
         struct TransportResolutionError: Error {
@@ -257,7 +253,8 @@ extension MCPCommand {
             host: String,
             port: Int,
             allowHosts: [String],
-            bearerToken: BearerTokenLoader = { try MCPHTTPBearerToken.load() }
+            bearerToken: BearerTokenLoader = { try MCPHTTPBearerToken.load() },
+            tls: (MCPHTTPConfiguration) throws -> MCPHTTPTLS? = { try MCPHTTPTLS.load(for: $0) }
         )
             throws -> ResolvedTransport {
             switch transport.lowercased() {
@@ -271,30 +268,40 @@ extension MCPCommand {
                 do {
                     let configuration = try MCPHTTPConfiguration(host: host, port: port, allowedHosts: hosts)
                     let token = try bearerToken()
-                    return .http(configuration, token)
+                    return try .http(configuration, token, tls(configuration))
                 } catch let error as MCPHTTPConfiguration.ValidationError {
                     throw TransportResolutionError(
                         error.errorDescription ?? "\(error)",
                         code: .VALIDATION_ERROR,
                         hint: error.isHostAllowlistError
                             ? "Pass --allow-host <authority> once per accepted Host."
-                            : nil)
+                            : nil
+                    )
                 } catch let error as MCPHTTPBearerToken.LoadError {
                     throw TransportResolutionError(
                         error.errorDescription ?? "\(error)",
                         code: .VALIDATION_ERROR,
-                        hint: "Set PEEKABOO_MCP_HTTP_TOKEN or create the 0600 token file.")
+                        hint: "Set PEEKABOO_MCP_HTTP_TOKEN or create the 0600 token file."
+                    )
+                } catch let error as MCPHTTPTLS.LoadError {
+                    throw TransportResolutionError(
+                        error.errorDescription ?? "Invalid TLS configuration.",
+                        code: .VALIDATION_ERROR,
+                        hint: "Provide a matching PEM certificate chain and unencrypted private key."
+                    )
                 }
             case "sse":
                 throw TransportResolutionError(
                     "Transport 'sse' is not implemented.",
                     code: .VALIDATION_ERROR,
-                    hint: "Use stdio or http.")
+                    hint: "Use stdio or http."
+                )
             default:
                 throw TransportResolutionError(
                     "Invalid transport '\(transport)'.",
                     code: .INVALID_ARGUMENT,
-                    hint: "Use stdio, http, or sse.")
+                    hint: "Use stdio, http, or sse."
+                )
             }
         }
     }

@@ -11,15 +11,44 @@ final class MCPHTTPCallSlots: @unchecked Sendable {
     /// Concurrent accepted connections. Generous enough for a client pool per location; bounded so a
     /// runaway process cannot exhaust the descriptor table.
     static let maximumConcurrentConnections = 512
+    static let maximumAdmittedBodyBytes = 32 * 1024 * 1024
 
     private let lock = NSLock()
     private let connectionLimit: Int
+    private let bodyLimit: Int
+    private var bodyBytes = 0
     private var activeCalls = 0
     private var activeConnections = 0
     private var refusing = false
 
-    init(connectionLimit: Int = MCPHTTPCallSlots.maximumConcurrentConnections) {
+    init(
+        connectionLimit: Int = MCPHTTPCallSlots.maximumConcurrentConnections,
+        bodyLimit: Int = MCPHTTPCallSlots.maximumAdmittedBodyBytes)
+    {
         self.connectionLimit = connectionLimit
+        self.bodyLimit = bodyLimit
+    }
+
+    func reserveBodyBytes(_ count: Int) -> Bool {
+        self.lock.lock()
+        defer { self.lock.unlock() }
+        guard !self.refusing, count >= 0, count <= self.bodyLimit - self.bodyBytes else { return false }
+        self.bodyBytes += count
+        return true
+    }
+
+    func releaseBodyBytes(_ count: Int) {
+        guard count != 0 else { return }
+        self.lock.lock()
+        defer { self.lock.unlock() }
+        precondition(count >= 0 && count <= self.bodyBytes)
+        self.bodyBytes -= count
+    }
+
+    var reservedBodyBytes: Int {
+        self.lock.lock()
+        defer { self.lock.unlock() }
+        return self.bodyBytes
     }
 
     func acceptConnection() -> Bool {

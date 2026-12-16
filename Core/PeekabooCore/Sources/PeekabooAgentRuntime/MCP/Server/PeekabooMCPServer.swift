@@ -487,11 +487,13 @@ public actor PeekabooMCPServer {
     public func serve(
         httpConfiguration: MCPHTTPConfiguration,
         bearerToken: MCPHTTPBearerToken,
+        tls: MCPHTTPTLS? = nil,
         onListening: (@Sendable (UInt16) -> Void)? = nil) async throws
     {
         try await self.serve(
             httpConfiguration: httpConfiguration,
             bearerToken: bearerToken,
+            tls: tls,
             callDeadline: nil,
             trace: MCPHTTPTrace.isEnabled(in: ProcessInfo.processInfo.environment),
             onListening: onListening)
@@ -505,8 +507,10 @@ public actor PeekabooMCPServer {
     func serve(
         httpConfiguration: MCPHTTPConfiguration,
         bearerToken: MCPHTTPBearerToken,
+        tls: MCPHTTPTLS? = nil,
         callDeadline: Duration?,
         trace: Bool,
+        slots: MCPHTTPCallSlots = MCPHTTPCallSlots(),
         onListening: (@Sendable (UInt16) -> Void)? = nil) async throws
     {
         self.logger.info(
@@ -520,14 +524,15 @@ public actor PeekabooMCPServer {
         let httpServer = MCPHTTPServer(
             configuration: httpConfiguration,
             bearerToken: bearerToken,
-            dispatcher: dispatcher)
+            dispatcher: dispatcher,
+            tls: tls)
         self.tracesHTTPLifecycle = trace
         defer { self.tracesHTTPLifecycle = false }
         try await self.runServing(
             stopping: { await httpServer.stop() },
             body: { generation in
                 await httpServer.setGeneration(generation)
-                try await httpServer.run(onListening: onListening)
+                try await httpServer.run(slots: slots, onListening: onListening)
             })
     }
 
@@ -631,7 +636,7 @@ public actor PeekabooMCPServer {
         // The factory runs inside the serving lifecycle so a transport that refuses (e.g. `.http`
         // through this built-in path) still drains and releases the tool context on the way out.
         try await self.runServing(stopping: {}, body: { generation in
-            try await self.startServing(transport: try makingTransport(), generation: generation)
+            try await self.startServing(transport: makingTransport(), generation: generation)
             await self.server.waitUntilCompleted()
         })
     }

@@ -66,8 +66,9 @@ read_when:
   no CORS), then `Host`; a wildcard bind needs an explicit accepted-`Host` allowlist. Required headers and
   strict `params._meta` metadata are enforced, a 4 MiB body cap and a cooperative 120 s call limit apply, and
   results carry `resultType` plus `ttlMs`/`cacheScope` for lists. One endpoint serves one trusted principal,
-  sharing this process's TCC authority, browser session and snapshots; a non-loopback bind needs HTTPS in
-  front. Responses are written in request order even when a later body is refused (the `413` waits for
+  sharing this process's TCC authority, browser session and snapshots. For a non-loopback bind, set
+  `PEEKABOO_MCP_HTTP_TLS_CERT` and `PEEKABOO_MCP_HTTP_TLS_KEY` to PEM file paths and connect over HTTPS.
+  Responses are written in request order even when a later body is refused (the `413` waits for
   earlier calls), a call past its limit answers with a timeout diagnostic that says to verify rather than
   retry blindly, and SIGTERM/SIGINT drain in-flight calls before releasing that context. A `peekaboo-mcp-http
   event=…` lifecycle trace on stderr (`call-start`, `call-cancelled`, `shutdown`, `drained`,
