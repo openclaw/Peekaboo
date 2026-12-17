@@ -60,7 +60,15 @@ enum WatchFrameDiffer {
             return self.fullFrameChange(originalSize: input.originalSize)
         }
 
-        // Fast path always runs to get bounding boxes; quality may replace change% but keeps the boxes.
+        if input.deltaThreshold > 0,
+           previous.pixels.count > 1,
+           previous.pixels.count == input.current.pixels.count,
+           memcmp(previous.pixels, input.current.pixels, previous.pixels.count) == 0
+        {
+            return DiffResult(changePercent: 0, boundingBoxes: [], downgraded: false)
+        }
+
+        // Motion boxes use the pixel threshold even when quality mode measures change with SSIM.
         let pixelDiff = self.computePixelDelta(
             previous: previous,
             current: input.current,
