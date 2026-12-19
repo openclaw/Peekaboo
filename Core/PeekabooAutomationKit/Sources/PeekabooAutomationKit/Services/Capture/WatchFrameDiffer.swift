@@ -164,11 +164,15 @@ enum WatchFrameDiffer {
         }
 
         var changed = 0
+        var firstChanged = count
+        var lastChanged = 0
         var mask = Array(repeating: false, count: count)
         for idx in 0..<count {
             let diff = abs(Int(previous.pixels[idx]) - Int(current.pixels[idx]))
             if diff >= deltaThreshold {
                 changed += 1
+                firstChanged = min(firstChanged, idx)
+                lastChanged = idx
                 mask[idx] = true
             }
         }
@@ -179,83 +183,80 @@ enum WatchFrameDiffer {
         }
 
         let boxes = self.extractBoundingBoxes(
-            mask: mask,
-            width: current.width,
-            height: current.height,
+            mask: &mask,
+            changedRange: firstChanged...lastChanged,
+            changedCount: changed,
+            frame: current,
             originalSize: originalSize)
         return DiffResult(changePercent: percent, boundingBoxes: boxes, downgraded: false)
     }
 
     /// Extract axis-aligned bounding boxes for connected components in the diff mask.
     private static func extractBoundingBoxes(
-        mask: [Bool],
-        width: Int,
-        height: Int,
+        mask: inout [Bool],
+        changedRange: ClosedRange<Int>,
+        changedCount: Int,
+        frame: LumaBuffer,
         originalSize: CGSize) -> [CGRect]
     {
-        var visited = Array(repeating: false, count: mask.count)
-        let directions = [(1, 0), (-1, 0), (0, 1), (0, -1)]
-        let maxBoxes = 5 // Avoid overwhelming overlays
-        let minPixels = 1 // Tiny blobs still count; caller can filter when drawing
+        let width = frame.width
+        let height = frame.height
+        guard width > 0, height > 0 else { return [] }
+        let scaleX = originalSize.width / CGFloat(width)
+        let scaleY = originalSize.height / CGFloat(height)
+        if changedCount == mask.count, changedCount == width * height {
+            // Preserve the component projection even when the scale is fractional.
+            return [CGRect(x: 0, y: 0, width: CGFloat(width) * scaleX, height: CGFloat(height) * scaleY)]
+        }
+
+        let maxBoxes = 5
         var collected: [CGRect] = []
+        var stack: [Int] = []
 
-        func index(_ x: Int, _ y: Int) -> Int {
-            y * width + x
-        }
+        // Clear pixels when pushing them so the mask doubles as the visited set.
+        for seed in changedRange where mask[seed] {
+            // Row-major discovery makes this the topmost row of the component.
+            let minY = seed / width
+            guard minY < height else { break }
+            mask[seed] = false
+            stack.append(seed)
+            var minX = width
+            var maxX = 0
+            var maxY = minY
 
-        for y in 0..<height {
-            for x in 0..<width {
-                let idx = index(x, y)
-                if !mask[idx] || visited[idx] {
-                    continue
+            while let pixel = stack.popLast() {
+                let cx = pixel % width
+                let cy = pixel / width
+                minX = min(minX, cx)
+                maxX = max(maxX, cx)
+                maxY = max(maxY, cy)
+                if cx > 0, mask[pixel - 1] {
+                    mask[pixel - 1] = false
+                    stack.append(pixel - 1)
                 }
-
-                var stack = [(x, y)]
-                visited[idx] = true
-                var minX = x
-                var maxX = x
-                var minY = y
-                var maxY = y
-                var count = 0
-
-                while let (cx, cy) = stack.popLast() {
-                    count += 1
-                    minX = min(minX, cx)
-                    maxX = max(maxX, cx)
-                    minY = min(minY, cy)
-                    maxY = max(maxY, cy)
-                    for (dx, dy) in directions {
-                        let nx = cx + dx
-                        let ny = cy + dy
-                        if nx < 0 || ny < 0 || nx >= width || ny >= height {
-                            continue
-                        }
-                        let nIdx = index(nx, ny)
-                        if mask[nIdx], !visited[nIdx] {
-                            visited[nIdx] = true
-                            stack.append((nx, ny))
-                        }
-                    }
+                if cx + 1 < width, mask[pixel + 1] {
+                    mask[pixel + 1] = false
+                    stack.append(pixel + 1)
                 }
-
-                guard count >= minPixels else { continue }
-
-                let scaleX = originalSize.width / CGFloat(width)
-                let scaleY = originalSize.height / CGFloat(height)
-                let rect = CGRect(
-                    x: CGFloat(minX) * scaleX,
-                    y: CGFloat(minY) * scaleY,
-                    width: CGFloat(maxX - minX + 1) * scaleX,
-                    height: CGFloat(maxY - minY + 1) * scaleY)
-                collected.append(rect)
+                if cy > 0, mask[pixel - width] {
+                    mask[pixel - width] = false
+                    stack.append(pixel - width)
+                }
+                if cy + 1 < height, mask[pixel + width] {
+                    mask[pixel + width] = false
+                    stack.append(pixel + width)
+                }
             }
+            collected.append(CGRect(
+                x: CGFloat(minX) * scaleX,
+                y: CGFloat(minY) * scaleY,
+                width: CGFloat(maxX - minX + 1) * scaleX,
+                height: CGFloat(maxY - minY + 1) * scaleY))
         }
 
-        guard !collected.isEmpty else {
-            return []
-        }
+        guard collected.count > 1 else { return collected }
 
-        let sorted = collected.sorted { lhs, rhs in
+        collected.sort { lhs, rhs in
             let lhsArea = lhs.width * lhs.height
             let rhsArea = rhs.width * rhs.height
             if lhsArea == rhsArea {
@@ -264,12 +265,13 @@ enum WatchFrameDiffer {
             return lhsArea > rhsArea
         }
 
-        let unionRect = sorted.dropFirst().reduce(sorted[0]) { partialResult, rect in
+        // Fractional projections can round differently if the union order changes.
+        let unionRect = collected.dropFirst().reduce(collected[0]) { partialResult, rect in
             partialResult.union(rect)
         }
 
         var result: [CGRect] = [unionRect]
-        for rect in sorted {
+        for rect in collected {
             guard result.count < maxBoxes else { break }
             if rect.equalTo(unionRect) {
                 continue
