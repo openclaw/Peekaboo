@@ -109,6 +109,23 @@ enum BackgroundInputDriver {
             return (actionable, button == .right ? .showMenu : .press)
         }
 
+        if button == .left,
+           let compactContainer = spatiallyValid.first(where: {
+               $0.isEnabled &&
+                   $0.supportsAction(requiredAction) &&
+                   self.isCompactPressableContainer($0)
+           })
+        {
+            let role = compactContainer.role ?? "<none>"
+            let frame = String(describing: compactContainer.frame)
+            self.logger.debug(
+                """
+                Resolved background positional click to compact container role=\(role, privacy: .public) \
+                action=\(requiredAction, privacy: .public) frame=\(frame, privacy: .public)
+                """)
+            return (compactContainer, .press)
+        }
+
         guard button == .left else { return nil }
         if let selectableRow = self.selectableRow(in: spatiallyValid) {
             return (selectableRow, .select)
@@ -1542,6 +1559,15 @@ extension BackgroundInputDriver {
         "AXWebArea",
         "AXWindow",
     ]
+
+    fileprivate static let compactContainerAreaLimit: CGFloat = 20_000
+
+    @MainActor
+    private static func isCompactPressableContainer(_ element: any AutomationElementRepresenting) -> Bool {
+        guard let role = element.role, self.nonPressableContainerRoles.contains(role),
+              let frame = element.frame else { return false }
+        return frame.width * frame.height <= self.compactContainerAreaLimit
+    }
 
     static func noActionableElementMessage(at point: CGPoint, targetProcessIdentifier: pid_t) -> String {
         """

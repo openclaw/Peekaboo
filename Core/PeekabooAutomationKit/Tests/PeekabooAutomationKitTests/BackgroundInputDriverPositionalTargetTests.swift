@@ -486,6 +486,25 @@ struct BackgroundInputDriverPositionalTargetTests {
         #expect(message.contains("(2396, 162)"))
         #expect(message.contains("--foreground"))
     }
+
+    @Test
+    @MainActor
+    func `compact pressable container ancestor is used when the hit leaf has no press action`() {
+        let point = CGPoint(x: 50, y: 50)
+        let leaf = PositionalMockElement(role: "AXStaticText", frame: CGRect(x: 40, y: 40, width: 20, height: 20))
+        let tab = PositionalMockElement(
+            role: "AXGroup",
+            frame: CGRect(x: 30, y: 30, width: 105, height: 40),
+            supportedActions: [AXActionNames.kAXPressAction])
+
+        let resolved = BackgroundInputDriver.positionalClickTarget(
+            inCandidates: [leaf, tab],
+            at: point,
+            button: MouseButton.left)
+
+        #expect(resolved?.action == .press)
+        #expect((resolved?.element as? PositionalMockElement) === tab)
+    }
 }
 
 @MainActor
