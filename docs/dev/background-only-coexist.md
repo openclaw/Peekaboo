@@ -55,3 +55,28 @@ real cursor, and without posting global keyboard or mouse events.
 - Live: Safari window covered by another app -> `see --window-id` still returns
   a screenshot, cursor never moves; WeChat / 小码王 text field typed via AX
   without app being frontmost.
+
+## Status (2026-12-20)
+
+Implemented:
+
+- `PEEKABOO_BACKGROUND_ONLY=1|true|yes|on` refuses foreground input before
+  dispatch in `SyntheticInputDriver` (click/move/restoreCursor/pressHold/
+  scroll/type/tapKey/hotkey), `GestureService` (swipe/drag/moveMouse),
+  `HotkeyService.performSyntheticHotkey`, `TypeServiceSpecialKeyMapping.postKey`
+  and `UIAutomationService+ModifierClick.prepareModifierClick`.
+- `see --pid` falls back to obscured (non-visible) windows when no on-screen
+  candidate passes the existing capture filter
+  (`WindowFiltering.isRenderableIgnoringScreenVisibility`).
+- Background coordinate clicks fall back to `WindowRoutedPointerDriver` when
+  AX hit-test finds no pressable element.
+
+Verified live: `PEEKABOO_BACKGROUND_ONLY=1 peekaboo move --at 10,10 --foreground`
+and `peekaboo press cmd+c --foreground` both refuse; `peekaboo see --pid 56104`
+captures the background 小码王 window (90 elements + screenshot) without
+changing the frontmost app.
+
+Known limitation: Electron apps (小码王, WeChat) accept neither AXPress on
+their custom widgets nor window-routed events while in the background;
+`AXEnhancedUserInterface` is already enabled. Background-only mouse/keyboard
+for Electron remains unsolved.

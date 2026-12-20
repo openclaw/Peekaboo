@@ -157,3 +157,11 @@ earlier input actions. Correct the request instead of expecting a preceding acti
 - [Agent overview](commands/agent.md) — let Peekaboo plan input sequences from a goal.
 - [MCP](MCP.md) — expose all of the above to Codex, Claude Code, and Cursor.
 - [Architecture](ARCHITECTURE.md) — how the input pipeline routes through Bridge and Daemon.
+
+### Background-only mode
+
+Set `PEEKABOO_BACKGROUND_ONLY=1` to refuse every foreground operation before dispatch. Activation, cursor movement, global keyboard/mouse event synthesis, gesture paths, hotkey posters and modifier-click dispatch all return a `preDispatchRefusal(operationUnsupported)` instead of touching the shared pointer, keyboard or frontmost app. Background delivery (Accessibility actions, window-routed events, window-id capture) continues to work.
+
+When an app-scoped capture has no on-screen candidate, `see` falls back to obscured windows (size, alpha, layer and shareability still checked), so background apps can be observed without bringing them forward.
+
+Electron/Chromium apps remain the known limitation: their accessibility tree often exposes no pressable action for custom widgets and they ignore window-routed events, so they cannot be driven purely in the background.
