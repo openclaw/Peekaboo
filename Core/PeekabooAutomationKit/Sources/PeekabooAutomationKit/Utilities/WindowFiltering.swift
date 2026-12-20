@@ -49,12 +49,18 @@ public enum WindowFiltering {
         self.disqualificationReason(for: window, mode: mode) == nil
     }
 
+    public static func isRenderableIgnoringScreenVisibility(_ window: ServiceWindowInfo) -> Bool {
+        self.disqualificationReason(for: window, mode: .capture, requireOnScreen: false) == nil
+    }
+
     public static func disqualificationReason(
         for window: ServiceWindowInfo,
-        mode: Mode = .capture) -> String?
+        mode: Mode = .capture,
+        requireOnScreen: Bool? = nil) -> String?
     {
         let thresholds = mode.thresholds
-        if mode.requireOnScreen, window.isMinimized {
+        let requiresOnScreen = requireOnScreen ?? mode.requireOnScreen
+        if requiresOnScreen, window.isMinimized {
             return "window minimized"
         }
 
@@ -70,7 +76,7 @@ public enum WindowFiltering {
             return "window marked non-shareable"
         }
 
-        if mode.requireOnScreen && (!window.isOnScreen || window.isOffScreen) {
+        if requiresOnScreen && (!window.isOnScreen || window.isOffScreen) {
             return "window off-screen"
         }
 

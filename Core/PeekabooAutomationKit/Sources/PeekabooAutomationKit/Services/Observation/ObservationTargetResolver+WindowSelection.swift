@@ -94,8 +94,11 @@ extension ObservationTargetResolver {
 
     public nonisolated static func bestWindow(from windows: [ServiceWindowInfo]) -> ServiceWindowInfo? {
         let visible = self.captureCandidates(from: windows)
+        let eligible = visible.isEmpty
+            ? self.deduplicate(windows.filter { WindowFiltering.isRenderableIgnoringScreenVisibility($0) })
+            : visible
 
-        return visible.max { lhs, rhs in
+        return eligible.max { lhs, rhs in
             let lhsScore = self.windowScore(lhs)
             let rhsScore = self.windowScore(rhs)
             if lhsScore == rhsScore {
