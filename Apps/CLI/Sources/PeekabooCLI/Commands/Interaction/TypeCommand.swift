@@ -115,7 +115,7 @@ struct TypeCommand: ActionOutputFormattable, ErrorHandlingCommand, OutputFormatt
                 throw CancellationError()
             } catch {
                 try Task.checkCancellation()
-                if let fallback = Self.processKeyboardFallback(for: backgroundTarget, after: error) {
+                if let fallback = KeyboardDeliverySupport.processKeyboardFallback(for: backgroundTarget, after: error) {
                     // Chromium/Electron windows that do not hold the application keyboard focus
                     // report no accessibility focused element, yet per-PID key events still reach
                     // their own web focus. Accept the dispatched delivery in background-only mode.
@@ -482,25 +482,6 @@ struct TypeCommand: ActionOutputFormattable, ErrorHandlingCommand, OutputFormatt
             request: request,
             target: target
         )
-    }
-
-    /// Background-only fallback for Chromium/Electron windows that report no accessibility
-    /// focused element: reuse the same process generation for process-targeted (per-PID) keys.
-    static func processKeyboardFallback(
-        for target: UIAutomationTarget?,
-        after error: Error) -> UIAutomationTarget?
-    {
-        guard BackgroundOnlyPolicy.isEnabled,
-              case let .exactWindow(exactWindow) = target,
-              case let PeekabooError.invalidInput(message) = error,
-              message.contains(FocusedElementReceiptError.noFocusedElement.localizedDescription)
-        else { return nil }
-        let identity = ApplicationProcessIdentity(
-            processIdentifier: exactWindow.identity.ownerProcessIdentifier,
-            processStartIdentity: exactWindow.identity.ownerProcessStartIdentity)
-        return try? UIAutomationTarget.process(UIAutomationTarget.Process(
-            processIdentifier: identity.processIdentifier,
-            identity: identity))
     }
 
     private func backgroundKeyboardTarget(snapshotId: String?) async throws -> UIAutomationTarget? {

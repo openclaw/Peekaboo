@@ -21,6 +21,27 @@ enum KeyboardDeliverySupport {
         }
     }
 
+    /// Background-only fallback for Chromium/Electron windows that report no accessibility
+    /// focused element: per-PID key events still reach Chromium's own focused web control, so
+    /// the refused exact-window pin can be replaced by a process-targeted keyboard target for
+    /// the same process generation.
+    static func processKeyboardFallback(
+        for target: UIAutomationTarget?,
+        after error: any Error) -> UIAutomationTarget?
+    {
+        guard BackgroundOnlyPolicy.isEnabled,
+              case let .exactWindow(exactWindow) = target,
+              case let PeekabooError.invalidInput(message) = error,
+              message.contains(FocusedElementReceiptError.noFocusedElement.localizedDescription)
+        else { return nil }
+        let identity = ApplicationProcessIdentity(
+            processIdentifier: exactWindow.identity.ownerProcessIdentifier,
+            processStartIdentity: exactWindow.identity.ownerProcessStartIdentity)
+        return try? UIAutomationTarget.process(UIAutomationTarget.Process(
+            processIdentifier: identity.processIdentifier,
+            identity: identity))
+    }
+
     static func requireBackgroundKeyboardTarget(
         target: InteractionTargetOptions,
         snapshotId: String?,

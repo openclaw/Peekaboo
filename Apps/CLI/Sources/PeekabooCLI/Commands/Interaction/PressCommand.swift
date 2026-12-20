@@ -374,6 +374,11 @@ RuntimeOptionsConfigurable {
         } catch is CancellationError {
             throw CancellationError()
         } catch {
+            if let fallback = KeyboardDeliverySupport.processKeyboardFallback(for: target, after: error) {
+                // Chromium/Electron windows report no accessibility focused element in the
+                // background; per-PID key events still reach their own focused web control.
+                return PressDeliveryPlan(target: fallback, focusResult: nil)
+            }
             throw self.preDispatchActionError(for: error, reason: .targetUnavailable)
         }
     }

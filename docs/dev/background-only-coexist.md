@@ -99,14 +99,17 @@ Background typing on Chromium/Electron (updated 2026-12-20):
   its `AXTextArea` chat input while Safari was frontmost, and
   `PEEKABOO_BACKGROUND_ONLY=1 peekaboo type --pid <pid> --accept-dispatched`
   did the same.
-- `type --snapshot` previously refused before dispatch with
+- `type --snapshot` / `press --snapshot` refused before dispatch with
   `FocusedElementReceiptError.noFocusedElement` because a background Chromium
-  window reports no accessibility focused element. `TypeCommand` now falls back
-  to a process-targeted keyboard target for the same process generation when
+  window reports no accessibility focused element. Both commands now fall back
+  (shared `KeyboardDeliverySupport.processKeyboardFallback`) to a
+  process-targeted keyboard target for the same process generation when
   `PEEKABOO_BACKGROUND_ONLY` is on and the refusal is exactly that missing
-  focused element; the dispatched-unverified outcome is accepted in that case.
-  Verified live: `PEEKABOO_BACKGROUND_ONLY=1 peekaboo type hi --snapshot <id>`
-  on the OpenClaw window exited 0 and its input value became `hi`.
+  focused element; `type` accepts the dispatched-unverified outcome in that
+  case. Verified live: `PEEKABOO_BACKGROUND_ONLY=1 peekaboo type hi --snapshot
+  <id>` on the OpenClaw window exited 0 and its input value became `hi`;
+  `peekaboo press a --snapshot <id>` exited 0 and reported background delivery
+  to the pid.
 - Remaining limit: VS Code's canvas editor is not exposed as `AXTextArea` even
   with `--force-renderer-accessibility` + `editor.accessibilitySupport=on`, so
   the fallback still depends on the web content holding a real focused editable

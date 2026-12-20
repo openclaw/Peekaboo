@@ -26,7 +26,7 @@ struct TypeCommandChromiumFallbackTests {
         setenv(BackgroundOnlyPolicy.environmentKey, "1", 1)
         defer { unsetenv(BackgroundOnlyPolicy.environmentKey) }
 
-        let fallback = TypeCommand.processKeyboardFallback(for: try self.makeTarget(), after: self.missingFocusError())
+        let fallback = KeyboardDeliverySupport.processKeyboardFallback(for: try self.makeTarget(), after: self.missingFocusError())
         guard case let .process(process) = fallback else {
             Issue.record("Expected a process-level keyboard target")
             return
@@ -38,7 +38,7 @@ struct TypeCommandChromiumFallbackTests {
     @Test
     func `Fallback stays off outside background-only mode`() throws {
         unsetenv(BackgroundOnlyPolicy.environmentKey)
-        #expect(TypeCommand.processKeyboardFallback(for: try self.makeTarget(), after: self.missingFocusError()) == nil)
+        #expect(KeyboardDeliverySupport.processKeyboardFallback(for: try self.makeTarget(), after: self.missingFocusError()) == nil)
     }
 
     @Test
@@ -46,6 +46,6 @@ struct TypeCommandChromiumFallbackTests {
         setenv(BackgroundOnlyPolicy.environmentKey, "1", 1)
         defer { unsetenv(BackgroundOnlyPolicy.environmentKey) }
         let otherError = PeekabooError.invalidInput(field: "target", reason: "some other refusal")
-        #expect(TypeCommand.processKeyboardFallback(for: try self.makeTarget(), after: otherError) == nil)
+        #expect(KeyboardDeliverySupport.processKeyboardFallback(for: try self.makeTarget(), after: otherError) == nil)
     }
 }
