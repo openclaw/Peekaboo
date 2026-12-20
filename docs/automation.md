@@ -164,4 +164,4 @@ Set `PEEKABOO_BACKGROUND_ONLY=1` to refuse every foreground operation before dis
 
 When an app-scoped capture has no on-screen candidate, `see` falls back to obscured windows (size, alpha, layer and shareability still checked), so background apps can be observed without bringing them forward.
 
-Electron/Chromium apps remain the known limitation: their accessibility tree often exposes no pressable action for custom widgets and they ignore window-routed events, so they cannot be driven purely in the background.
+Chromium/Electron apps are partially supported: coordinate clicks fall back to a small pressable container ancestor (area <= 20,000 pt^2) when the hit leaf exposes no `AXPress`, and `type` falls back to process-targeted per-PID key events when the exact window reports no focused accessibility element (Chromium still routes them to its own focused web control). Custom canvas editors (for example VS Code) expose no text control and still cannot be typed into in the background.

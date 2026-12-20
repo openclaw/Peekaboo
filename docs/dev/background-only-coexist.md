@@ -85,21 +85,29 @@ area is small (<= 20,000 pt^2). Verified live on 小码王: a background click
 周榜 to 月榜 without activating the app or moving the pointer. Full-page
 containers are still rejected.
 
-Known limitation: Electron background typing is still open (probed 2026-12-20
-on VS Code 1.148 / Electron 43 and the OpenClaw desktop app):
+Background typing on Chromium/Electron (updated 2026-12-20):
 
 - Chromium publishes a full AX tree only once `AXEnhancedUserInterface` is set
-  (setting it on the app element works), but VS Code's canvas editor is still
-  not exposed as `AXTextArea` (even with `--force-renderer-accessibility` and
-  `editor.accessibilitySupport=on`).
+  (setting it on the app element works).
 - Chromium web text controls do expose `AXTextArea` and report `AXValue` as
   settable, but `AXUIElementSetAttributeValue` is accepted (AX error 0) and
   ignored: readback stays empty. This is why `TextInputRoute.webKeyboard`
   refuses AX text editing for anything under an `AXWebArea`.
-- `peekaboo type --pid ... --snapshot ...` refuses before dispatch with
-  `FocusedElementReceiptError.noFocusedElement`: per-PID (window-targeted) key
-  events need the exact target window to report a focus-confirmed element, and
-  a background Chromium window reports none.
-- 小码王 does report `focused_element = AXWebArea` for its window even when
-  another app is frontmost, so the precondition can be satisfied once a real
-  editable web field holds focus inside it; end-to-end not yet verified.
+- Per-PID key events (`CGEventPostToPid`, unicode string) do reach Chromium's
+  own focused web control while the app is in the background. Verified on the
+  OpenClaw desktop app: posting unicode key events to its pid appended text to
+  its `AXTextArea` chat input while Safari was frontmost, and
+  `PEEKABOO_BACKGROUND_ONLY=1 peekaboo type --pid <pid> --accept-dispatched`
+  did the same.
+- `type --snapshot` previously refused before dispatch with
+  `FocusedElementReceiptError.noFocusedElement` because a background Chromium
+  window reports no accessibility focused element. `TypeCommand` now falls back
+  to a process-targeted keyboard target for the same process generation when
+  `PEEKABOO_BACKGROUND_ONLY` is on and the refusal is exactly that missing
+  focused element; the dispatched-unverified outcome is accepted in that case.
+  Verified live: `PEEKABOO_BACKGROUND_ONLY=1 peekaboo type hi --snapshot <id>`
+  on the OpenClaw window exited 0 and its input value became `hi`.
+- Remaining limit: VS Code's canvas editor is not exposed as `AXTextArea` even
+  with `--force-renderer-accessibility` + `editor.accessibilitySupport=on`, so
+  the fallback still depends on the web content holding a real focused editable
+  control (Chromium decides where per-PID keys land).
