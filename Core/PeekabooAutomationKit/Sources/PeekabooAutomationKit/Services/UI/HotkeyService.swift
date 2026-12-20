@@ -410,6 +410,12 @@ public final class HotkeyService {
     }
 
     private func performSyntheticHotkey(keys: [String], holdDuration: Int) async throws {
+        guard !BackgroundOnlyPolicy.isEnabled else {
+            throw DesktopActionFailure.preDispatchRefusal(
+                reason: .operationUnsupported,
+                message: BackgroundOnlyPolicy.refusalMessage,
+                hint: BackgroundOnlyPolicy.refusalHint)
+        }
         let plan = try HotkeyPlan(keys: keys)
         let holdNanoseconds = try Self.holdNanoseconds(for: holdDuration)
         let source = CGEventSource(stateID: .hidSystemState)

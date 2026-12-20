@@ -1,6 +1,7 @@
 import AXorcist
 import CoreGraphics
 import Foundation
+import enum PeekabooFoundation.BackgroundOnlyPolicy
 import enum PeekabooFoundation.ClickType
 import struct PeekabooFoundation.DesktopActionFailure
 import struct PeekabooFoundation.DesktopActionOutcome
@@ -365,6 +366,14 @@ extension SyntheticInputDriving {
 /// Thin injectable wrapper over AXorcist's low-level synthetic input helpers.
 @MainActor
 struct SyntheticInputDriver: SyntheticInputDriving {
+    private static func ensureForegroundInputAllowed() throws {
+        guard BackgroundOnlyPolicy.isEnabled else { return }
+        throw DesktopActionFailure.preDispatchRefusal(
+            reason: .operationUnsupported,
+            message: BackgroundOnlyPolicy.refusalMessage,
+            hint: BackgroundOnlyPolicy.refusalHint)
+    }
+
     private let postEventAccessEvaluator: @MainActor @Sendable () -> Bool
     private let eventPoster: @MainActor @Sendable (CGEvent) -> Void
     private let holdSleeper: @MainActor @Sendable (TimeInterval) async throws -> Void
@@ -386,6 +395,7 @@ struct SyntheticInputDriver: SyntheticInputDriving {
     }
 
     func click(at point: CGPoint, button: MouseButton = .left, count: Int = 1) throws -> DesktopActionOutcome {
+        try Self.ensureForegroundInputAllowed()
         try InputDriver.click(at: point, button: button, count: count)
         return .dispatchedUnverified(
             delivery: .init(mechanism: .globalEvents, mode: .foreground),
@@ -440,6 +450,7 @@ struct SyntheticInputDriver: SyntheticInputDriving {
     }
 
     func move(to point: CGPoint) throws {
+        try Self.ensureForegroundInputAllowed()
         try InputDriver.move(to: point)
     }
 
@@ -456,7 +467,8 @@ struct SyntheticInputDriver: SyntheticInputDriving {
         lastWritten: CGPoint,
         activityToken: SharedInputActivityToken) throws -> SharedDesktopRestorationStatus
     {
-        try CursorRestorationOwnership.restore(
+        try Self.ensureForegroundInputAllowed()
+        return try CursorRestorationOwnership.restore(
             CursorRestorationOwnership.Receipt(
                 original: original,
                 lastWritten: lastWritten,
@@ -467,6 +479,7 @@ struct SyntheticInputDriver: SyntheticInputDriving {
     }
 
     func pressHold(at point: CGPoint, button: MouseButton = .left, duration: TimeInterval) async throws {
+        try Self.ensureForegroundInputAllowed()
         guard self.postEventAccessEvaluator() else {
             throw PeekabooError.permissionDeniedEventSynthesizing
         }
@@ -502,18 +515,22 @@ struct SyntheticInputDriver: SyntheticInputDriving {
     }
 
     func scroll(deltaX: Double = 0, deltaY: Double, at point: CGPoint? = nil) throws {
+        try Self.ensureForegroundInputAllowed()
         try InputDriver.scroll(deltaX: deltaX, deltaY: deltaY, at: point)
     }
 
     func type(_ text: String, delayPerCharacter: TimeInterval = 0.0) throws {
+        try Self.ensureForegroundInputAllowed()
         try InputDriver.type(text, delayPerCharacter: delayPerCharacter)
     }
 
     func tapKey(_ key: SpecialKey, modifiers: CGEventFlags = []) throws {
+        try Self.ensureForegroundInputAllowed()
         try InputDriver.tapKey(key, modifiers: modifiers)
     }
 
     func hotkey(keys: [String], holdDuration: TimeInterval = 0.1) throws {
+        try Self.ensureForegroundInputAllowed()
         try InputDriver.hotkey(keys: keys, holdDuration: holdDuration)
     }
 }

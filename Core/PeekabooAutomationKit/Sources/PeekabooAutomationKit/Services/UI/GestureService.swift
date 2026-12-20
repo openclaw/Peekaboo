@@ -25,6 +25,7 @@ public final class GestureService {
         steps: Int,
         profile: MouseMovementProfile) async throws
     {
+        try self.ensureForegroundGestureAllowed()
         let gestureDescription = self.describeGesture(
             name: "Swipe requested",
             details: [
@@ -51,6 +52,7 @@ public final class GestureService {
 
     /// Perform a drag operation with optional modifiers
     public func drag(_ request: DragOperationRequest) async throws {
+        try self.ensureForegroundGestureAllowed()
         let gestureDescription = self.describeGesture(
             name: "Drag requested",
             details: [
@@ -89,6 +91,7 @@ public final class GestureService {
         steps: Int,
         profile: MouseMovementProfile) async throws
     {
+        try self.ensureForegroundGestureAllowed()
         let gestureDescription = self.describeGesture(
             name: "Mouse move requested",
             details: [
@@ -124,6 +127,14 @@ public final class GestureService {
     }
 
     // MARK: - Private Methods
+
+    private func ensureForegroundGestureAllowed() throws {
+        guard BackgroundOnlyPolicy.isEnabled else { return }
+        throw DesktopActionFailure.preDispatchRefusal(
+            reason: .operationUnsupported,
+            message: BackgroundOnlyPolicy.refusalMessage,
+            hint: BackgroundOnlyPolicy.refusalHint)
+    }
 
     private func getCurrentMouseLocation() -> CGPoint {
         InputDriver.currentLocation() ?? .zero

@@ -88,6 +88,12 @@ enum TypeServiceSpecialKeyMapping {
         eventPoster: (CGEvent) -> Void = { $0.post(tap: .cghidEventTap) },
         interEventDelay: () -> Void = { Thread.sleep(forTimeInterval: 0.001) }) throws
     {
+        guard !BackgroundOnlyPolicy.isEnabled else {
+            throw DesktopActionFailure.preDispatchRefusal(
+                reason: .operationUnsupported,
+                message: BackgroundOnlyPolicy.refusalMessage,
+                hint: BackgroundOnlyPolicy.refusalHint)
+        }
         guard let events = ForegroundKeyboardEventPair(
             source: nil,
             keyCode: keyCode,

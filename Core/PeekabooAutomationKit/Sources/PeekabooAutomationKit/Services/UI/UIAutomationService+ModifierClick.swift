@@ -370,6 +370,12 @@ extension UIAutomationService {
         clickType: ClickType,
         modifiers: [PointerModifier]) throws -> ForegroundModifierClickExecutor.PreparedClickExecutor
     {
+        guard !BackgroundOnlyPolicy.isEnabled else {
+            throw DesktopActionFailure.preDispatchRefusal(
+                reason: .operationUnsupported,
+                message: BackgroundOnlyPolicy.refusalMessage,
+                hint: BackgroundOnlyPolicy.refusalHint)
+        }
         guard CGPreflightPostEventAccess() else {
             throw PeekabooError.permissionDeniedEventSynthesizing
         }
