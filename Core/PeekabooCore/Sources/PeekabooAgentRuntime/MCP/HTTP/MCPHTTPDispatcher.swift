@@ -116,12 +116,17 @@ public final class MCPHTTPDispatcher: Sendable {
                 status: error.code == MCPHTTPProtocol.methodNotFoundCode ? 404 : 400)
         } catch {
             self.logger.error("MCP HTTP call failed: \(String(describing: error), privacy: .public)")
-            return Outcome(
-                body: message.errorResponse(
-                    code: MCPHTTPProtocol.internalErrorCode,
-                    message: "Internal error while handling the request"),
-                status: 500)
+            return Self.unexpectedFailure(message: message)
         }
+    }
+
+    static func unexpectedFailure(message: MCPJSONRPCMessage) -> Outcome {
+        Outcome(
+            body: message.errorResponse(
+                code: MCPHTTPProtocol.internalErrorCode,
+                message: "Internal error while handling the request. Check server logs for details. " +
+                    "For a tool call, verify its outcome before retrying; it may already have changed state."),
+            status: 500)
     }
 
     // MARK: - Results

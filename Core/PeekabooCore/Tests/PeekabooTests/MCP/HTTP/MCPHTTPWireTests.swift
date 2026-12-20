@@ -130,6 +130,26 @@ struct MCPHTTPWireTests {
         return headers
     }
 
+    @Test
+    func `unexpected failure preserves the response envelope and gives safe recovery guidance`() throws {
+        let request = try #require(MCPJSONRPCMessage(data: Data(Self.request(
+            id: "call-1",
+            method: "tools/call",
+            params: ["name": "sleep"]).utf8)))
+        let outcome = MCPHTTPDispatcher.unexpectedFailure(message: request)
+        let response = try #require(JSONSerialization.jsonObject(with: outcome.body) as? [String: Any])
+        let error = try #require(response["error"] as? [String: Any])
+        let message = try #require(error["message"] as? String)
+
+        #expect(outcome.status == 500)
+        #expect(response["id"] as? String == "call-1")
+        #expect(error["code"] as? Int == MCPHTTPProtocol.internalErrorCode)
+        #expect(message.contains("server logs"))
+        #expect(message.contains("verify its outcome before retrying"))
+        #expect(message.contains("may already have changed state"))
+        #expect(error["data"] == nil)
+    }
+
     // MARK: - Happy path
 
     @Test(.timeLimit(.minutes(1)))
