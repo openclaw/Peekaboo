@@ -76,7 +76,30 @@ and `peekaboo press cmd+c --foreground` both refuse; `peekaboo see --pid 56104`
 captures the background 小码王 window (90 elements + screenshot) without
 changing the frontmost app.
 
-Known limitation: Electron apps (小码王, WeChat) accept neither AXPress on
-their custom widgets nor window-routed events while in the background;
-`AXEnhancedUserInterface` is already enabled. Background-only mouse/keyboard
-for Electron remains unsolved.
+Background clicks (updated): Chromium exposes pressable container ancestors for
+its custom-drawn widgets even when the hit leaf has no press action.
+`BackgroundInputDriver.positionalClickTarget` now accepts an ancestor whose
+role is excluded by `nonPressableContainerRoles` when it has `AXPress` and its
+area is small (<= 20,000 pt^2). Verified live on 小码王: a background click
+`--at 426,253 --snapshot <id> --pid 56104` switched the leaderboard tab from
+周榜 to 月榜 without activating the app or moving the pointer. Full-page
+containers are still rejected.
+
+Known limitation: Electron background typing is still open (probed 2026-12-20
+on VS Code 1.148 / Electron 43 and the OpenClaw desktop app):
+
+- Chromium publishes a full AX tree only once `AXEnhancedUserInterface` is set
+  (setting it on the app element works), but VS Code's canvas editor is still
+  not exposed as `AXTextArea` (even with `--force-renderer-accessibility` and
+  `editor.accessibilitySupport=on`).
+- Chromium web text controls do expose `AXTextArea` and report `AXValue` as
+  settable, but `AXUIElementSetAttributeValue` is accepted (AX error 0) and
+  ignored: readback stays empty. This is why `TextInputRoute.webKeyboard`
+  refuses AX text editing for anything under an `AXWebArea`.
+- `peekaboo type --pid ... --snapshot ...` refuses before dispatch with
+  `FocusedElementReceiptError.noFocusedElement`: per-PID (window-targeted) key
+  events need the exact target window to report a focus-confirmed element, and
+  a background Chromium window reports none.
+- 小码王 does report `focused_element = AXWebArea` for its window even when
+  another app is frontmost, so the precondition can be satisfied once a real
+  editable web field holds focus inside it; end-to-end not yet verified.
