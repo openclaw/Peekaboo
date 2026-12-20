@@ -1627,6 +1627,16 @@ extension BackgroundInputDriver {
 
         let candidates = self.hitTestCandidates(at: point, targetProcessIdentifier: targetProcessIdentifier)
         guard let resolved = Self.positionalClickTarget(inCandidates: candidates, at: point, button: button) else {
+            if let resolvedWindowID {
+                return try await WindowRoutedPointerDriver().click(
+                    at: point,
+                    button: button,
+                    count: count,
+                    targetProcessIdentifier: targetProcessIdentifier,
+                    targetWindowID: resolvedWindowID,
+                    expectedWindowIdentity: expectedWindowIdentity,
+                    expectedWindowBounds: expectedWindowBounds)
+            }
             throw PeekabooError.serviceUnavailable(
                 Self.noActionableElementMessage(at: point, targetProcessIdentifier: targetProcessIdentifier))
         }
