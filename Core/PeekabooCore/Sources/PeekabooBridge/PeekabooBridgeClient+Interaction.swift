@@ -292,8 +292,9 @@ extension PeekabooBridgeClient {
     public func waitForElement(target: ClickTarget, timeout: TimeInterval, snapshotId: String?) async throws
         -> WaitForElementResult
     {
+        let transportTimeout = try Self.elementWaitRequestTimeout(wait: timeout, defaultTimeout: self.requestTimeoutSec)
         let payload = PeekabooBridgeWaitRequest(target: target, timeout: timeout, snapshotId: snapshotId)
-        let response = try await self.send(.waitForElement(payload))
+        let response = try await self.send(.waitForElement(payload), timeoutSec: transportTimeout)
         switch response {
         case let .waitResult(result):
             return result
@@ -302,5 +303,16 @@ extension PeekabooBridgeClient {
         default:
             throw PeekabooBridgeErrorEnvelope(code: .invalidRequest, message: "Unexpected waitForElement response")
         }
+    }
+
+    static func elementWaitRequestTimeout(wait: TimeInterval, defaultTimeout: TimeInterval) throws -> TimeInterval {
+        guard wait.isFinite, wait >= 0, defaultTimeout.isFinite, defaultTimeout > 0 else {
+            throw POSIXError(.EINVAL)
+        }
+        let budget = max(defaultTimeout, wait + 5)
+        guard budget <= TimeInterval(UInt64.max / 1_000_000_000) else {
+            throw POSIXError(.EINVAL)
+        }
+        return budget
     }
 }

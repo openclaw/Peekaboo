@@ -159,6 +159,7 @@ extension RuntimeHostResolver {
             self.currentProcessIsReleaseSigned = currentProcessIsReleaseSigned
         }
 
+        @MainActor
         func resolutionContext(
             options: CommandRuntimeOptions,
             environment: [String: String],
@@ -166,7 +167,8 @@ extension RuntimeHostResolver {
             handshakeCache: RemoteHandshakeCache,
             preferredScreenCaptureKitOwner: ScreenCaptureKitOwnerLease.OwnerReceipt? = nil
         ) -> RemoteResolutionContext {
-            RemoteResolutionContext(
+            lazy var releaseSigned = self.currentProcessIsReleaseSigned()
+            return RemoteResolutionContext(
                 options: options,
                 environment: environment,
                 candidatePlan: candidatePlan,
@@ -186,7 +188,7 @@ extension RuntimeHostResolver {
                 callerPermissionPreflight: self.callerPermissionPreflight,
                 startOnDemandDaemon: self.startOnDemandDaemon,
                 fetchDaemonStatus: self.fetchDaemonStatus,
-                currentProcessIsReleaseSigned: self.currentProcessIsReleaseSigned
+                currentProcessIsReleaseSigned: { releaseSigned }
             )
         }
 
@@ -249,9 +251,7 @@ extension RuntimeHostResolver {
             try await DaemonControlClient(socketPath: $0).fetchStatus()
         }
 
-        var currentProcessIsReleaseSigned: ReleaseSigningCheck = {
-            PeekabooBridgeSigningDiagnostics.currentProcessIsReleaseSigned()
-        }
+        let currentProcessIsReleaseSigned: ReleaseSigningCheck
 
         func resolveRemoteServices(
             candidates: [ImplicitRemoteCandidate],

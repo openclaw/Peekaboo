@@ -200,11 +200,11 @@ struct PeekabooAgentResumeModelContinuityTests {
             logBehavior: .verboseOnly)
 
         TachikomaConfiguration.default = configurationB
-        let result = try await service.executeWithoutStreaming(
+        let result = try await service.executeSession(
             context: context,
             model: model,
-            maxSteps: 1,
-            enhancementOptions: nil)
+            streaming: false,
+            maxSteps: 1)
         try await service.deleteSession(id: context.id)
 
         #expect(result.content == "provider-a response")

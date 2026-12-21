@@ -84,7 +84,7 @@ public final class VideoFrameSource: CaptureFrameSource {
         generator.appliesPreferredTrackTransform = true
         generator.requestedTimeToleranceBefore = .zero
         generator.requestedTimeToleranceAfter = .zero
-        if let cap = resolutionCap {
+        if let cap = resolutionCap?.rounded(.down) {
             generator.maximumSize = CGSize(width: cap, height: cap)
         }
         self.decoder = VideoFrameDecoder(generator: generator)

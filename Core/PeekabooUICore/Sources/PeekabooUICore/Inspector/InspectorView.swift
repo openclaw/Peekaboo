@@ -14,7 +14,11 @@ public struct InspectorConfiguration {
 
 /// Main Inspector view for UI element inspection
 public struct InspectorView: View {
-    @State private var overlayManager = OverlayManager()
+    @StateObject private var presentation = InspectorPresentation()
+    private var overlayManager: OverlayManager {
+        self.presentation.overlayManager
+    }
+
     @State private var permissions = InspectorPermissionState(
         check: { AXPermissionHelpers.hasAccessibilityPermissions() },
         prompt: { AXPermissionHelpers.askForAccessibilityIfNeeded() })
@@ -51,12 +55,17 @@ public struct InspectorView: View {
         .background(Color(NSColor.windowBackgroundColor))
         .onAppear {
             self.startPermissionMonitoring()
-            if self.configuration.enableOverlay {
-                self.openOverlayWindow()
-            }
+            self.updateOverlay()
+        }
+        .onChange(of: self.configuration.enableOverlay) {
+            self.updateOverlay()
+        }
+        .onChange(of: self.permissions.status) {
+            self.updateOverlay()
         }
         .onDisappear {
             self.stopPermissionMonitoring()
+            self.presentation.stop()
         }
     }
 
@@ -73,8 +82,9 @@ public struct InspectorView: View {
 
                 Spacer()
 
-                Toggle("Overlay", isOn: self.$overlayManager.isOverlayActive)
+                Toggle("Overlay", isOn: self.$presentation.isOverlayActive)
                     .toggleStyle(.switch)
+                    .disabled(!self.presentation.canShowOverlay)
             }
             .padding()
 
@@ -103,6 +113,10 @@ public struct InspectorView: View {
             }
             .padding()
         }
+    }
+
+    private func updateOverlay() {
+        self.presentation.updateOverlay(enabled: self.configuration.enableOverlay, permission: self.permissions.status)
     }
 
     private func checkPermissions(prompt: Bool = false) {
@@ -138,9 +152,5 @@ public struct InspectorView: View {
     private func stopPermissionMonitoring() {
         self.permissionCheckTimer?.invalidate()
         self.permissionCheckTimer = nil
-    }
-
-    private func openOverlayWindow() {
-        // The host application owns window creation.
     }
 }

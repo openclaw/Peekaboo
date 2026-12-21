@@ -83,6 +83,7 @@ extension RuntimeHostResolver {
             releaseSigned: releaseSigned,
             rejections: &rejections
         ) else { return nil }
+        context.handshakeCache.invalidate(socketPath: resolvedSocket)
         return try await context.resolveRemoteServices(
             candidates: [ImplicitRemoteCandidate(
                 socketPath: resolvedSocket,

@@ -27,7 +27,7 @@ final class AXTreeCollectorBudgetTests: XCTestCase {
         }
 
         let collector = AXTreeCollector()
-        let result = collector.collect(window: window, deadline: Date().addingTimeInterval(5.0))
+        let result = collector.collect(window: window, deadline: ContinuousClock.now.advanced(by: .seconds(5)))
 
         guard result.elements.count > 1 else {
             throw XCTSkip("Frontmost window does not expose child AX elements")
@@ -44,7 +44,7 @@ final class AXTreeCollectorBudgetTests: XCTestCase {
 
         let result = AXTreeCollector().collect(
             window: application,
-            deadline: Date(timeIntervalSince1970: 0))
+            deadline: ContinuousClock.now)
 
         XCTAssertTrue(result.elements.isEmpty)
         XCTAssertEqual(result.truncationInfo?.deadlineReached, true)
@@ -55,7 +55,7 @@ final class AXTreeCollectorBudgetTests: XCTestCase {
         let element = Element(AXUIElementCreateApplication(getpid()))
         let collector = AXTreeCollector(descriptorReader: { _ in .incomplete })
 
-        let result = collector.collect(window: element, deadline: Date().addingTimeInterval(1))
+        let result = collector.collect(window: element, deadline: ContinuousClock.now.advanced(by: .seconds(1)))
 
         XCTAssertTrue(result.elements.isEmpty)
         XCTAssertEqual(result.truncationInfo?.incompleteAccessibilityRead, true)
@@ -87,7 +87,7 @@ final class AXTreeCollectorBudgetTests: XCTestCase {
                 element == root ? [child] : []
             })
 
-        let result = collector.collect(window: root, deadline: Date().addingTimeInterval(1))
+        let result = collector.collect(window: root, deadline: ContinuousClock.now.advanced(by: .seconds(1)))
 
         XCTAssertEqual(result.elements.count, 1)
         XCTAssertEqual(result.elements.first?.label, "Recovered child")
@@ -194,7 +194,7 @@ final class AXTreeCollectorBudgetTests: XCTestCase {
         }
 
         let collector = AXTreeCollector()
-        let defaultResult = collector.collect(window: window, deadline: Date().addingTimeInterval(5.0))
+        let defaultResult = collector.collect(window: window, deadline: ContinuousClock.now.advanced(by: .seconds(5)))
         guard defaultResult.elements.count > 1 else {
             throw XCTSkip("Frontmost window does not expose child AX elements")
         }
@@ -202,7 +202,7 @@ final class AXTreeCollectorBudgetTests: XCTestCase {
         let budget = AXTraversalBudget(maxDepth: 1, maxElementCount: 400, maxChildrenPerNode: 50)
         let result = collector.collect(
             window: window,
-            deadline: Date().addingTimeInterval(5.0),
+            deadline: ContinuousClock.now.advanced(by: .seconds(5)),
             budget: budget)
 
         XCTAssertEqual(result.elements.count, 1, "Depth 1 should only collect the root window")
@@ -215,7 +215,7 @@ final class AXTreeCollectorBudgetTests: XCTestCase {
         }
 
         let collector = AXTreeCollector()
-        let defaultResult = collector.collect(window: window, deadline: Date().addingTimeInterval(5.0))
+        let defaultResult = collector.collect(window: window, deadline: ContinuousClock.now.advanced(by: .seconds(5)))
         guard defaultResult.elements.count > 2 else {
             throw XCTSkip("Frontmost window does not expose enough AX elements")
         }
@@ -223,7 +223,7 @@ final class AXTreeCollectorBudgetTests: XCTestCase {
         let budget = AXTraversalBudget(maxDepth: 12, maxElementCount: 2, maxChildrenPerNode: 50)
         let result = collector.collect(
             window: window,
-            deadline: Date().addingTimeInterval(5.0),
+            deadline: ContinuousClock.now.advanced(by: .seconds(5)),
             budget: budget)
 
         XCTAssertLessThanOrEqual(result.elements.count, 2, "Budget of 2 elements should collect at most 2")
@@ -236,7 +236,7 @@ final class AXTreeCollectorBudgetTests: XCTestCase {
         }
 
         let collector = AXTreeCollector()
-        let defaultResult = collector.collect(window: window, deadline: Date().addingTimeInterval(5.0))
+        let defaultResult = collector.collect(window: window, deadline: ContinuousClock.now.advanced(by: .seconds(5)))
         guard defaultResult.elements.count > 1 else {
             throw XCTSkip("Frontmost window does not expose child AX elements")
         }
@@ -245,7 +245,7 @@ final class AXTreeCollectorBudgetTests: XCTestCase {
         let budget = AXTraversalBudget(maxDepth: 12, maxElementCount: 400, maxChildrenPerNode: 0)
         let limitedResult = collector2.collect(
             window: window,
-            deadline: Date().addingTimeInterval(5.0),
+            deadline: ContinuousClock.now.advanced(by: .seconds(5)),
             budget: budget)
 
         XCTAssertEqual(limitedResult.elements.count, 1, "Children budget 0 should only collect the root")
@@ -263,7 +263,7 @@ final class AXTreeCollectorBudgetTests: XCTestCase {
         let budget = AXTraversalBudget(maxDepth: -1, maxElementCount: -1, maxChildrenPerNode: -1)
         let result = collector.collect(
             window: window,
-            deadline: Date().addingTimeInterval(5.0),
+            deadline: ContinuousClock.now.advanced(by: .seconds(5)),
             budget: budget)
 
         XCTAssertTrue(result.elements.isEmpty, "Negative depth/count budgets should clamp to zero")
@@ -301,40 +301,53 @@ final class AXTreeCollectorBudgetTests: XCTestCase {
         XCTAssertTrue(ElementDetectionService.shouldCollectMenuBarElements(requested: true, appIsActive: true))
     }
 
-    func testElementCacheSeparatesMenuBarPolicies() throws {
-        let cache = ElementDetectionCache()
-        let withoutMenuBar = try XCTUnwrap(cache.key(
-            windowID: 42,
-            processID: 123,
-            allowWebFocus: false,
-            includeMenuBarElements: false))
-        let withMenuBar = try XCTUnwrap(cache.key(
-            windowID: 42,
-            processID: 123,
-            allowWebFocus: false,
-            includeMenuBarElements: true))
+    private let cacheBounds = CGRect(x: 10, y: 20, width: 800, height: 600)
 
-        XCTAssertNotEqual(withoutMenuBar, withMenuBar)
+    func testElementCacheSeparatesActiveAndInactiveMenuCollection() throws {
+        let cache = ElementDetectionCache()
+        func key(requested: Bool, active: Bool) throws -> ElementDetectionCache.Key {
+            try XCTUnwrap(cache.key(
+                windowID: 42,
+                processID: 123,
+                allowWebFocus: false,
+                includeMenuBarElements: requested,
+                appIsActive: active))
+        }
+        let active = try key(requested: true, active: true)
+        let inactive = try key(requested: true, active: false)
+        cache.store([], for: active, windowBounds: self.cacheBounds)
+        XCTAssertNil(cache.result(for: inactive, windowBounds: self.cacheBounds))
+        XCTAssertNotNil(cache.result(for: active, windowBounds: self.cacheBounds))
+        XCTAssertEqual(inactive, try key(requested: false, active: true))
+        XCTAssertEqual(inactive, try key(requested: false, active: false))
     }
 
     func testElementCacheDoesNotStoreDeadlineResults() throws {
         let cache = ElementDetectionCache()
         let key = try XCTUnwrap(cache.key(windowID: 42, processID: 123, allowWebFocus: false))
-        cache.store([], for: key)
-        XCTAssertNotNil(cache.result(for: key))
+        cache.store([], for: key, windowBounds: self.cacheBounds)
+        XCTAssertNotNil(cache.result(for: key, windowBounds: self.cacheBounds))
 
-        cache.store([], truncationInfo: DetectionTruncationInfo(deadlineReached: true), for: key)
+        cache.store(
+            [],
+            truncationInfo: DetectionTruncationInfo(deadlineReached: true),
+            for: key,
+            windowBounds: self.cacheBounds)
 
-        XCTAssertNil(cache.result(for: key))
+        XCTAssertNil(cache.result(for: key, windowBounds: self.cacheBounds))
     }
 
     func testElementCacheDoesNotStoreIncompleteAccessibilityResults() throws {
         let cache = ElementDetectionCache()
         let key = try XCTUnwrap(cache.key(windowID: 42, processID: 123, allowWebFocus: false))
 
-        cache.store([], truncationInfo: DetectionTruncationInfo(incompleteAccessibilityRead: true), for: key)
+        cache.store(
+            [],
+            truncationInfo: DetectionTruncationInfo(incompleteAccessibilityRead: true),
+            for: key,
+            windowBounds: self.cacheBounds)
 
-        XCTAssertNil(cache.result(for: key))
+        XCTAssertNil(cache.result(for: key, windowBounds: self.cacheBounds))
     }
 
     func testElementCachePreservesStructuralLimitResults() throws {
@@ -342,9 +355,9 @@ final class AXTreeCollectorBudgetTests: XCTestCase {
         let key = try XCTUnwrap(cache.key(windowID: 42, processID: 123, allowWebFocus: false))
         let truncation = DetectionTruncationInfo(maxDepthReached: true)
 
-        cache.store([], truncationInfo: truncation, for: key)
+        cache.store([], truncationInfo: truncation, for: key, windowBounds: self.cacheBounds)
 
-        XCTAssertEqual(cache.result(for: key)?.truncationInfo, truncation)
+        XCTAssertEqual(cache.result(for: key, windowBounds: self.cacheBounds)?.truncationInfo, truncation)
     }
 
     func testExactWindowResolutionDoesNotActivateBackgroundApplication() async throws {

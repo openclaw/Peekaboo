@@ -76,7 +76,7 @@ struct AXTreeCollector {
         self.childrenReader = childrenReader
     }
 
-    func collect(window: Element, deadline: Date, budget: AXTraversalBudget? = nil) -> Result {
+    func collect(window: Element, deadline: ContinuousClock.Instant, budget: AXTraversalBudget? = nil) -> Result {
         var state = TraversalState()
         let resolvedBudget = AXTraversalBudget.normalizedForTraversal(budget)
 
@@ -101,7 +101,7 @@ struct AXTreeCollector {
     private func processElement(
         _ element: Element,
         depth: Int,
-        deadline: Date,
+        deadline: ContinuousClock.Instant,
         budget: AXTraversalBudget,
         state: inout TraversalState)
     {
@@ -110,7 +110,7 @@ struct AXTreeCollector {
             return
         }
         guard !Task.isCancelled else { return }
-        guard Date() < deadline else {
+        guard ContinuousClock.now < deadline else {
             state.truncationFlags.deadlineReached = true
             return
         }
@@ -191,7 +191,7 @@ struct AXTreeCollector {
     private func processChildren(
         of element: Element,
         depth: Int,
-        deadline: Date,
+        deadline: ContinuousClock.Instant,
         budget: AXTraversalBudget,
         state: inout TraversalState)
     {

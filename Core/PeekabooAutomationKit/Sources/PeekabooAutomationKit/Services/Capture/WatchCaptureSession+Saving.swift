@@ -73,13 +73,10 @@ extension WatchCaptureSession {
 
         // Create writer lazily on first kept frame so MP4 dimensions match real capture dimensions.
         let fps = self.videoWriterFPS ?? self.options.activeFps
-        let size = Self.scaledVideoSize(
-            for: CGSize(width: cgImage.width, height: cgImage.height),
-            maxDimension: self.options.resolutionCap.map { Int($0) })
         self.videoWriter = try VideoWriter(
             outputPath: self.videoOut ?? self.outputRoot.appendingPathComponent("capture.mp4").path,
-            width: size.width,
-            height: size.height,
+            width: cgImage.width,
+            height: cgImage.height,
             fps: fps)
     }
 
