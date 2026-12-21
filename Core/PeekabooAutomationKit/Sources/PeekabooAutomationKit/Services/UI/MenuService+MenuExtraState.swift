@@ -57,6 +57,9 @@ extension MenuService {
         ownerPID: pid_t?) -> Element?
     {
         if let match = extras.first(where: { element in
+            if let ownerPID, element.pid() != ownerPID {
+                return false
+            }
             let candidates = [
                 element.title(),
                 element.help(),
@@ -170,9 +173,7 @@ extension MenuService {
 
         if let ownerPID {
             var remaining = 200
-            if self.menuContainsPID(menu: menu, ownerPID: ownerPID, depth: 0, remaining: &remaining) {
-                return true
-            }
+            return self.menuContainsPID(menu: menu, ownerPID: ownerPID, depth: 0, remaining: &remaining)
         }
 
         guard let normalizedTarget else { return false }

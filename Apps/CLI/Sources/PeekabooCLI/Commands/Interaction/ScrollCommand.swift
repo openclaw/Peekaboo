@@ -58,23 +58,12 @@ RuntimeBackedCommand {
             )
 
             if let elementId = self.on {
-                let refreshRuntime = self.resolvedRuntime
-                observation = try await InteractionObservationRefresher.refreshForMissingElementsIfNeeded(
-                    observation,
-                    elementIds: [elementId],
-                    target: self.target,
-                    services: self.services,
-                    logger: self.logger,
-                    beforeRefresh: { startedAt in
-                        refreshRuntime.beginInteractionMutation(at: startedAt)
-                    }
-                )
-                _ = try await observation.requireDetectionResult(using: self.services.snapshots)
+                observation = try await self.resolveElementObservation(observation, elementID: elementId)
             } else {
                 try await observation.validateIfExplicit(using: self.services.snapshots)
             }
 
-            let expectedWindow = try await self.expectedBackgroundWindow(observation: observation)
+            let expectedWindow = try await self.capturedScrollWindow(observation: observation)
             let coordinateResolution = try await self.resolveCoordinateScroll(
                 self.coordinatePoint(), expectedWindow: expectedWindow, observation: observation
             )
@@ -82,6 +71,7 @@ RuntimeBackedCommand {
             self.resolvedRuntime.beginInteractionMutation()
             try await self.recordSetupFocus(
                 observation: observation,
+                expectedWindow: expectedWindow,
                 sequence: actionSequence
             )
 
@@ -94,7 +84,7 @@ RuntimeBackedCommand {
                 smooth: self.smooth,
                 delay: self.delay.roundedMilliseconds,
                 snapshotId: observation.snapshotId,
-                expectedWindow: expectedWindow,
+                expectedWindow: self.focusOptions.foreground ? nil : expectedWindow,
                 foreground: self.focusOptions.foreground
             )
             let actionResult = try await SnapshotMutationCoordinator.perform(
@@ -205,6 +195,55 @@ RuntimeBackedCommand {
         }
     }
 
+    private func resolveElementObservation(
+        _ observation: InteractionObservationContext,
+        elementID: String
+    ) async throws -> InteractionObservationContext {
+        let runtime = self.resolvedRuntime
+        let dependencies = InteractionObservationRefreshDependencies(
+            desktopObservation: self.services.desktopObservation,
+            snapshots: self.services.snapshots,
+            beginMutation: { runtime.beginInteractionMutation(at: $0) }
+        )
+        do {
+            let resolved: InteractionObservationContext = if observation.source == .explicit {
+                observation
+            } else if self.target.hasAnyTarget {
+                try await InteractionObservationRefresher.refreshForTargetIfNeeded(
+                    observation,
+                    options: .init(elementTarget: elementID, allowWebFocusFallback: false),
+                    target: self.target,
+                    dependencies: dependencies,
+                    logger: self.logger
+                )
+            } else {
+                try await InteractionObservationRefresher.refreshForMissingElementIfNeeded(
+                    observation,
+                    elementId: elementID,
+                    target: self.target,
+                    allowWebFocusFallback: false,
+                    dependencies: dependencies,
+                    logger: self.logger
+                )
+            }
+            let detection = try await resolved.requireDetectionResult(using: self.services.snapshots)
+            guard let element = detection.elements.findById(elementID) else {
+                throw PeekabooError.elementNotFound(elementID)
+            }
+            guard !element.isOCRSemanticEvidence else {
+                throw PeekabooError.invalidInput(OCRSemanticEvidencePolicy.interactionRefusalMessage)
+            }
+            return resolved
+        } catch {
+            let metadata = actionErrorEnvelopeMetadata(for: error, isActionCommand: true)
+            if metadata.outcome != nil || metadata.mutationDispatched != nil || metadata.retrySafe != nil {
+                throw error
+            }
+            try FocusFailurePolicy.rethrowCancellation(error)
+            throw self.preDispatchActionError(for: error)
+        }
+    }
+
     private func resolveCoordinateScroll(
         _ inputPoint: CGPoint?,
         expectedWindow: UIAutomationTarget.ExactWindow?,
@@ -290,6 +329,7 @@ RuntimeBackedCommand {
 
     private func recordSetupFocus(
         observation: InteractionObservationContext,
+        expectedWindow: UIAutomationTarget.ExactWindow?,
         sequence: CommandActionSequenceAccumulator
     ) async throws {
         guard self.focusOptions.foreground else { return }
@@ -299,16 +339,21 @@ RuntimeBackedCommand {
             target: self.target,
             options: self.focusOptions,
             services: self.services,
-            operation: "Scroll setup focus"
+            operation: "Scroll setup focus",
+            expectedWindow: expectedWindow
         ) else { return }
         try sequence.record(focusResult, operation: "Scroll setup focus")
     }
 
-    private func expectedBackgroundWindow(
+    private func capturedScrollWindow(
         observation: InteractionObservationContext
     ) async throws -> UIAutomationTarget.ExactWindow? {
-        guard !self.focusOptions.foreground, self.on != nil || self.at != nil else { return nil }
+        let hasElementSelector = self.on != nil && self.target.hasAnyTarget
+        guard hasElementSelector || (!self.focusOptions.foreground && (self.on != nil || self.at != nil)) else {
+            return nil
+        }
         let snapshotID = try observation.requireSnapshot()
+        let captured: UIAutomationTarget.ExactWindow
         do {
             guard let exactWindow = try await SnapshotTargetReceiptPlanner(snapshots: self.services.snapshots)
                 .plan(snapshotID: snapshotID)
@@ -318,17 +363,34 @@ RuntimeBackedCommand {
             else {
                 throw DesktopTargetIdentityError.incompleteExactWindow
             }
-            return exactWindow
+            captured = exactWindow
         } catch is CancellationError {
             throw CancellationError()
         } catch {
             throw PreDispatchActionError(
-                message: "Background scroll requires a complete capture-owned exact-window receipt.",
+                message: self.focusOptions.foreground
+                    ? "Targeted foreground scroll requires a complete capture-owned exact-window receipt."
+                    : "Background scroll requires a complete capture-owned exact-window receipt.",
                 code: .SNAPSHOT_STALE,
                 hint: "Run see for the exact window and retry with its fresh snapshot.",
                 reason: .targetUnavailable
             )
         }
+        guard hasElementSelector else { return captured }
+        do {
+            let selected = try await DesktopTargetPlanning.MutationAuthorityPlanner(
+                applications: self.services.applications,
+                windows: self.services.windows
+            ).plan(selector: self.target.selector)
+            _ = try DesktopTargetIdentity(exactWindow: captured).coalescing(selected.targetIdentity)
+        } catch let error as DesktopTargetPlanningError {
+            throw error.desktopActionFailure
+        } catch let error as DesktopTargetIdentityError {
+            throw PeekabooError.snapshotStale(
+                "The selected scroll target conflicts with the captured window. \(error.localizedDescription)"
+            )
+        }
+        return captured
     }
 
     private func validateDeliveryMode() throws {

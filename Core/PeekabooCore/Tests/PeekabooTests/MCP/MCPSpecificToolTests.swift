@@ -1,7 +1,10 @@
 import Darwin
 import Foundation
 import MCP
+import PeekabooAgentRuntimeTestSupport
+import PeekabooAutomationKitTestSupport
 import PeekabooFoundation
+import PeekabooFoundationTestSupport
 import Tachikoma
 import TachikomaMCP
 import Testing
@@ -442,7 +445,7 @@ struct MCPSpecificToolTests {
     // MARK: - Analyze Tool Tests
 
     @Test
-    func `Analyze tool supports multiple input formats`() {
+    func `Analyze tool requires an image path and question`() throws {
         let tool = makeTestTool(AnalyzeTool.init)
 
         guard case let .object(schema) = tool.inputSchema,
@@ -453,16 +456,15 @@ struct MCPSpecificToolTests {
             return
         }
 
-        #expect(props["image_path"] != nil)
+        let pathHelp = try #require(props["image_path"]?.objectValue?["description"]?.stringValue)
+        for suffix in [".png", ".jpg", ".jpeg", ".webp"] {
+            #expect(pathHelp.contains(suffix))
+        }
         #expect(props["question"] != nil)
         #expect(props["provider_config"] != nil)
 
-        if let required = schema["required"],
-           case let .array(requiredArray) = required
-        {
-            #expect(requiredArray.contains(.string("question")))
-            #expect(requiredArray.count == 1) // Only question is required
-        }
+        let required = try #require(schema["required"]?.arrayValue)
+        #expect(Set(required) == [.string("image_path"), .string("question")])
     }
 
     @Test
@@ -552,32 +554,121 @@ struct MCPSpecificToolTests {
         }
     }
 
-    @Test
+    @Test(AuthorityTestIsolation())
     func `Agent no cache rejects session lookup options`() throws {
-        let conflictingOptions: [(resume: Bool, resumeSession: String?, listSessions: Bool)] = [
-            (true, nil, false),
-            (false, "saved", false),
-            (false, nil, true),
+        let tool = MCPAgentTool(context: MCPToolContext(services: AuthorityTestSupport.services()))
+        let conflictingOptions: [ToolArguments] = [
+            .init(raw: ["task": "continue", "noCache": true, "resume": true]),
+            .init(raw: ["task": "continue", "noCache": true, "resumeSession": "saved"]),
+            .init(raw: ["noCache": true, "listSessions": true]),
         ]
-        for options in conflictingOptions {
+        for arguments in conflictingOptions {
             #expect(throws: (any Error).self) {
-                try MCPAgentTool.validateSessionOptions(
-                    noCache: true,
-                    resume: options.resume,
-                    resumeSession: options.resumeSession,
-                    listSessions: options.listSessions)
+                try tool.validateArgumentSemantics(arguments)
             }
         }
-        try MCPAgentTool.validateSessionOptions(
-            noCache: true,
-            resume: false,
-            resumeSession: nil,
-            listSessions: false)
+        try tool.validateArgumentSemantics(.init(raw: ["task": "run", "noCache": true]))
+    }
+
+    @Test(AuthorityTestIsolation())
+    func `Agent dry run and resume selectors are mutually exclusive`() async throws {
+        let context = MCPToolContext(services: AuthorityTestSupport.services())
+        let tool = MCPAgentTool(context: context)
+        let valid: [ToolArguments] = [
+            .init(raw: ["task": "preview", "dry_run": true, "resume": false]),
+            .init(raw: ["task": "preview", "dry_run": true, "noCache": true]),
+            .init(raw: ["task": "continue", "resume": true]),
+            .init(raw: ["task": "continue", "resume": false, "resumeSession": "saved"]),
+            .init(raw: ["listSessions": true]),
+        ]
+        for arguments in valid {
+            try tool.validateArgumentSemantics(arguments)
+        }
+
+        let conflicts: [(ToolArguments, String)] = [
+            (.init(raw: ["task": "preview", "dry_run": true, "resume": true]), "dry_run"),
+            (.init(raw: ["task": "preview", "dry_run": true, "resumeSession": "saved"]), "dry_run"),
+            (.init(raw: ["task": "continue", "resume": true, "resumeSession": "saved"]), "resumeSession"),
+        ]
+        for (arguments, option) in conflicts {
+            #expect(throws: (any Error).self) {
+                try tool.validateArgumentSemantics(arguments)
+            }
+            let response = try await tool.execute(arguments: arguments)
+            #expect(response.isError)
+            guard case let .text(message, _, _) = response.content.first else {
+                Issue.record("Expected a session option error")
+                continue
+            }
+            #expect(message.contains(option))
+        }
+    }
+
+    @Test(AuthorityTestIsolation(), arguments: [false, true])
+    func `Agent dry run cannot resume a saved session`(explicitID: Bool) async throws {
+        let provider = EventRenderingProvider(streaming: false, usesTool: false)
+        let configuration = try #require(TachikomaConfiguration.default)
+        configuration.setProviderFactoryOverride { _, _ in provider }
+        let directory = try AgentTestStorage.sessionDirectory()
+        let manager = try AgentSessionManager(sessionDirectory: directory)
+        let session = AgentSession(
+            id: "saved",
+            modelName: "synthetic-model",
+            toolExecutionPolicy: .backgroundOnly,
+            messages: [.system("system"), .user("original task")],
+            metadata: SessionMetadata(),
+            createdAt: Date(),
+            updatedAt: Date())
+        try manager.saveSession(session)
+        let file = directory.appendingPathComponent("saved.json")
+        let original = try Data(contentsOf: file)
+
+        let base = AuthorityTestSupport.services()
+        let applications = ScriptedApplicationInventoryService()
+        let services = PeekabooServices(
+            screenCapture: base.screenCapture,
+            applications: applications,
+            automation: InspectUITestAutomationService(accessibilityGranted: false),
+            windows: ScriptedWindowInventoryService(),
+            menu: base.menu,
+            dock: base.dock,
+            dialogs: base.dialogs,
+            snapshots: base.snapshots,
+            files: base.files,
+            clipboard: ScriptedClipboardService(),
+            browser: base.browser)
+        services.agent = try AuthorityTestSupport.agent(services: services, sessionManager: manager)
+        let context = MCPToolContext(services: services)
+        var fields: [String: Value] = ["task": "preview", "dry_run": true, "model": "gpt-5.5"]
+        if explicitID {
+            fields["resumeSession"] = .string(session.id)
+        } else {
+            fields["resume"] = .bool(true)
+        }
+        let response = try await context.execute(
+            tool: MCPAgentTool(context: context),
+            arguments: .init(value: .object(fields)))
+
+        #expect(response.isError)
+        guard case let .text(message, _, _) = response.content.first else {
+            Issue.record("Expected a dry_run validation error")
+            return
+        }
+        #expect(message.contains("dry_run"))
+        #expect(provider.requests.value.isEmpty)
+        #expect(applications.listApplicationsCallCount == 0)
+        #expect(try FileManager.default.contentsOfDirectory(atPath: directory.path) == ["saved.json"])
+        #expect(try Data(contentsOf: file) == original)
     }
 
     @Test
-    func `MCP Agent advertises background-only authority without shell`() {
-        let description = makeTestTool(MCPAgentTool.init).description
+    func `MCP Agent advertises background-only authority without shell`() throws {
+        let tool = makeTestTool(MCPAgentTool.init)
+        let properties = try #require(tool.inputSchema.objectValue?["properties"]?.objectValue)
+        let modelHelp = try #require(properties["model"]?.objectValue?["description"]?.stringValue)
+        #expect(modelHelp.contains("configured default"))
+        #expect(!modelHelp.contains("list_models"))
+        let description = tool.description
         #expect(description.contains("always background-only"))
         #expect(description.contains("raw `press` only with a fresh exact non-dialog snapshot receipt"))
         #expect(description.contains("typing requires an explicit fresh exact non-dialog snapshot receipt"))

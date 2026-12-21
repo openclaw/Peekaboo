@@ -78,6 +78,11 @@ public final class InMemorySnapshotManager: SnapshotManagerProtocol {
         var isImplicitLatestEligible: Bool
         var detectionResult: ElementDetectionResult?
         var snapshotData: UIAutomationSnapshot
+        var managedArtifactPaths: Set<String> = []
+
+        var artifactPaths: Set<String> {
+            Set([self.snapshotData.screenshotPath, self.snapshotData.annotatedPath].compactMap(\.self))
+        }
     }
 
     struct ImplicitLatestPreservation {

@@ -76,6 +76,27 @@ struct ConfigurationManagerEnvironmentTests {
         }
     }
 
+    @Test(arguments: [
+        #"{"agent":{"maxTokens":1/**/2}}"#,
+        #"{"agent":{"showThoughts":tr/**/ue}}"#,
+        "{} /* unfinished",
+    ])
+    func `malformed comments fail loading`(json: String) throws {
+        try withIsolatedConfigurationEnvironment { directory in
+            try Data(json.utf8).write(to: directory.appendingPathComponent("config.json"))
+            #expect(self.manager.loadConfiguration() == nil)
+        }
+    }
+
+    @Test
+    func `comments preserve quoted text and carriage returns`() throws {
+        try withIsolatedConfigurationEnvironment { directory in
+            let json = "// header\r" + #"{"defaults":{"savePath":"https://example.org/🦞\"/*literal*/"}} /* end */"#
+            try Data(json.utf8).write(to: directory.appendingPathComponent("config.json"))
+            #expect(self.manager.loadConfiguration()?.defaults?.savePath == #"https://example.org/🦞"/*literal*/"#)
+        }
+    }
+
     @Test(arguments: ["type", "syntax", "number"])
     func `configuration decoding warnings omit expanded credential values`(failure: String) throws {
         let key = "PEEKABOO_OWNED_FAKE_CONFIG_TOKEN"
@@ -342,12 +363,12 @@ private func captureConfigurationWarnings(in directory: URL, _ body: () throws -
     let output = try FileHandle(forUpdating: path)
     defer { try? output.close() }
     func capture() throws {
-        let original = dup(STDOUT_FILENO)
+        let original = dup(STDERR_FILENO)
         guard original >= 0 else { throw POSIXError(.EIO) }
         defer { close(original) }
         fflush(nil)
-        guard dup2(output.fileDescriptor, STDOUT_FILENO) >= 0 else { throw POSIXError(.EIO) }
-        defer { fflush(nil); #expect(dup2(original, STDOUT_FILENO) >= 0) }
+        guard dup2(output.fileDescriptor, STDERR_FILENO) >= 0 else { throw POSIXError(.EIO) }
+        defer { fflush(nil); #expect(dup2(original, STDERR_FILENO) >= 0) }
         try body()
     }
     try capture()

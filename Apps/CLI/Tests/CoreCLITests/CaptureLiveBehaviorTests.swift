@@ -151,6 +151,39 @@ struct CaptureLiveBehaviorTests {
     }
 
     @Test
+    @MainActor
+    func `invalid resolution caps refuse live and action before dispatch`() async throws {
+        let runtime = CommandRuntime(
+            configuration: .init(verbose: false, jsonOutput: true, logLevel: nil),
+            services: OwnerPolicyFixtureServices(ownerAware: true)
+        )
+        for cap in [Double.nan, .infinity, -.infinity, -1, 0, 0.5, 1e30] {
+            var live = CaptureLiveCommand()
+            live.resolutionCap = cap
+            #expect(throws: PeekabooError.self) {
+                _ = try live.buildOptions()
+            }
+
+            var action = CaptureActionCommand()
+            action.runtime = runtime
+            action.app = "Fixture"
+            action.captureFocus = .foreground
+            action.resolutionCap = cap
+            action.command = ["/usr/bin/true"]
+            let error = await #expect(throws: PeekabooError.self) {
+                _ = try await action.executeActionCapture()
+            }
+            #expect(error?.localizedDescription.contains("resolution-cap") == true)
+            #expect(action.captureFocusOutcome == nil)
+            #expect(!action.captureMutationDispatched)
+            #expect(!action.childCommandDispatched)
+        }
+        var live = CaptureLiveCommand()
+        live.resolutionCap = 320.9
+        #expect(try live.buildOptions().resolutionCap == 320)
+    }
+
+    @Test
     func `live cadence rejects nonfinite out of range and inverted rates`() {
         for idle in [Double.nan, 0, 0.099, 5.001] {
             var command = CaptureLiveCommand()

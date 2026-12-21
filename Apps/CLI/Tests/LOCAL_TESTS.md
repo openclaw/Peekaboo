@@ -47,7 +47,9 @@ If LaunchServices cannot resolve `Playground` by name, also set `PEEKABOO_PLAYGR
 
 `RUN_AUTOMATION_READ=true` and `RUN_AUTOMATION_ACTIONS=true` select the reusable automation suites used by `test:automation:read` and `test:automation:actions`. `RUN_LOCAL_TESTS=true` enables tests that require locally built companion fixtures or an interactive Aqua session. Do not introduce one-off per-test environment flags; route new tests through these shared selectors.
 
-Tests that read or mutate uncontrolled host state use the shared `PEEKABOO_INCLUDE_AMBIENT_STATE_TESTS=true` selector. Ordinary local and automation-action selectors never imply this consent, and `test:safe` explicitly overrides inherited ambient-state opt-ins. The live clipboard smoke test uses this selector and must only be enabled with fresh authorization to read, replace, and restore the ambient clipboard.
+`test:safe` clears inherited local, read, action, screen, input and ambient-state selectors before running any checks. It includes the CLI automation target for fixture coverage, but builds with `-DPEEKABOO_SKIP_AUTOMATION` always disable the shared read and action selectors.
+
+Tests that read or mutate uncontrolled host state use the shared `PEEKABOO_INCLUDE_AMBIENT_STATE_TESTS=true` selector. Ordinary local and automation-action selectors never imply this consent. The live clipboard smoke test uses this selector and must only be enabled with fresh authorization to read, replace, and restore the ambient clipboard.
 
 The live visualizer smoke also requires this opt-in: `--no-remote` isolates CLI runtime selection, not visualizer notifications to an already-running Peekaboo.app. The disabled-feedback JSON smoke remains safe and runs without ambient consent. The real-daemon launch smoke requires both automation-test inclusion and ambient consent because daemon startup observes native windows and connects to shared visualizer storage; `PEEKABOO_SKIP_AUTOMATION` always skips it. These skipped live tests are not covered by a passing `test:safe` run.
 
@@ -59,7 +61,7 @@ The caller-barrier and rejected-host-certificate tests in `InteractionMutationIn
 - **Image content validation**: Captures windows with known content and validates the output
 - **Visual regression testing**: Compares screenshots to detect visual changes
 - **Format testing**: Tests PNG and JPG output formats
-- **Multi-display support**: Tests capturing from multiple monitors
+- **Multi-display support** requires both action automation and `PEEKABOO_INCLUDE_AMBIENT_STATE_TESTS=true` (exact lowercase) because it captures every display, including other apps. The remaining screenshot tests capture only their own test windows.
 - **Performance benchmarks**: Measures screenshot capture performance
 
 ### Local Integration Tests (`LocalOnlyTests.swift`)
