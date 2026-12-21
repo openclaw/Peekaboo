@@ -11,41 +11,55 @@ enum WindowDetail: String, CaseIterable {
 }
 
 struct WindowListFormatter {
-    let appInfo: ServiceApplicationInfo?
+    let output: UnifiedToolOutput<ServiceWindowListData>
     let identifier: String
-    let windows: [ServiceWindowInfo]
     let details: Set<WindowDetail>
 
-    func response() -> ToolResponse {
-        var lines = self.headerLines()
-        lines.append("")
-        lines.append(contentsOf: self.windowLines())
-        let baseMeta: Value = .object([
-            "window_count": .int(self.windows.count),
-            "app": self.appInfo?.name != nil ? .string(self.appInfo!.name) : .string(self.identifier),
-            "windows": .array(self.windows.map(Self.windowMetadata)),
-        ])
-        let summary = ToolEventSummary(
-            targetApp: self.appInfo?.name ?? self.identifier,
-            actionDescription: "List Windows",
-            notes: "\(self.windows.count) windows")
-        return ToolResponse.text(
-            lines.joined(separator: "\n"),
-            meta: ToolEventSummary.merge(summary: summary, into: baseMeta))
+    private var windows: [ServiceWindowInfo] {
+        self.output.data.windows
     }
 
-    private func headerLines() -> [String] {
-        let windowLabel = self.windows.count == 1 ? "window" : "windows"
-        let countLine = "\(AgentDisplayTokens.Status.success) Found \(self.windows.count) \(windowLabel)"
-        if let info = appInfo {
-            var line = countLine + " for \(info.name)"
-            if let bundleID = info.bundleIdentifier, !bundleID.isEmpty {
-                line += " (\(bundleID))"
-            }
-            line += " - PID: \(info.processIdentifier)"
-            return [line]
+    private var appInfo: ServiceApplicationInfo? {
+        self.output.data.targetApplication
+    }
+
+    func response() -> ToolResponse {
+        var lines = [self.header()]
+        lines += self.output.metadata.warnings.map { "\(AgentDisplayTokens.Status.warning) \($0)" }
+        if !self.windows.isEmpty || self.output.summary.status == .success {
+            lines.append("")
+            lines.append(contentsOf: self.windowLines())
         }
-        return [countLine + " for \(self.identifier)"]
+        let app = self.appInfo?.name ?? self.identifier
+        let baseMeta: Value = .object([
+            "window_count": .int(self.windows.count),
+            "app": .string(app),
+            "windows": .array(self.windows.map(Self.windowMetadata)),
+            "inventory_status": .string(self.output.summary.status.rawValue),
+            "warnings": .array(self.output.metadata.warnings.map(Value.string)),
+        ])
+        let summary = ToolEventSummary(
+            targetApp: app,
+            actionDescription: "List Windows",
+            notes: "\(self.windows.count) windows")
+        let meta = ToolEventSummary.merge(summary: summary, into: baseMeta)
+        let text = lines.joined(separator: "\n")
+        return self.output.summary.status == .failed ? .error(text, meta: meta) : .text(text, meta: meta)
+    }
+
+    private func header() -> String {
+        let count = "\(self.windows.count) \(self.windows.count == 1 ? "window" : "windows")"
+        let headline = switch self.output.summary.status {
+        case .success: "\(AgentDisplayTokens.Status.success) Found \(count)"
+        case .partial: "\(AgentDisplayTokens.Status.warning) Partial inventory: \(count) returned"
+        case .failed: "\(AgentDisplayTokens.Status.failure) Failed to list windows"
+        }
+        guard let info = self.appInfo else { return "\(headline) for \(self.identifier)" }
+        var line = "\(headline) for \(info.name)"
+        if let bundleID = info.bundleIdentifier, !bundleID.isEmpty {
+            line += " (\(bundleID))"
+        }
+        return line + " - PID: \(info.processIdentifier)"
     }
 
     private func windowLines() -> [String] {
@@ -71,7 +85,8 @@ struct WindowListFormatter {
             parts.append("ID: \(window.windowID)")
         }
         if self.details.contains(.offScreen) {
-            parts.append(window.isOffScreen ? "OFF-SCREEN" : "ON-SCREEN")
+            let visible = window.isOnScreen && !window.isMinimized && !window.isOffScreen
+            parts.append(visible ? "ON-SCREEN" : "OFF-SCREEN")
         }
         if self.details.contains(.bounds) {
             let bounds = window.bounds
@@ -79,22 +94,33 @@ struct WindowListFormatter {
                 "\(Int(bounds.width))×\(Int(bounds.height))"
             parts.append(text)
         }
-        parts.append("Observation: \(Self.observationDescription(for: window))")
+        parts.append("Observation: \(self.observationDescription(for: window))")
         guard !parts.isEmpty else { return "" }
         return "[" + parts.joined(separator: ", ") + "]"
     }
 
-    private static func observationDescription(for window: ServiceWindowInfo) -> String {
+    private func observationDescription(for window: ServiceWindowInfo) -> String {
         switch window.observationCapability {
         case .combinedEligible:
             "combined_eligible"
         case let .pixelsOnly(reason):
-            "pixels_only (\(reason.rawValue); use see with no_elements: true)"
+            "pixels_only (\(reason.rawValue); \(self.imageGuidance(for: window)))"
         case let .unknown(reason):
             "unknown (\(reason.rawValue); refresh inventory before choosing an observation mode)"
         case nil:
             "unknown"
         }
+    }
+
+    private func imageGuidance(for window: ServiceWindowInfo) -> String {
+        guard window.windowID > 0, UInt32(exactly: window.windowID) != nil else {
+            return "refresh inventory for an exact window ID"
+        }
+        let owner = window.mutationIdentity?.ownerProcessIdentifier ?? self.appInfo?.processIdentifier
+        if let owner, owner > 0 {
+            return #"use image with {"window_id":\#(window.windowID),"app_target":"PID:\#(owner)"}"#
+        }
+        return #"use image with {"window_id":\#(window.windowID)}"#
     }
 
     private static func windowMetadata(_ window: ServiceWindowInfo) -> Value {
