@@ -5,6 +5,7 @@
 - Update Chrome DevTools MCP to 1.17.0 and Puppeteer to 26.3.0. Browser connections honor the remaining handshake deadline. The same 31 raw tools remain available and screencasts stay limited to the target page.
 - Reduce CPU work and temporary memory when watch mode locates motion in changed frames.
 - Skip motion mask allocation and similarity scoring when consecutive watch frames have identical luma samples.
+- Resolve the app once for local `window list` and prevent a relaunched app's windows from appearing under the previous process ID.
 
 ## 4.9.12 - 2026-12-13
 
@@ -31,7 +32,6 @@
 - Update AXorcist to 0.2.5 to preserve menu shortcut modifiers and restore the default path depth. Thanks @SebTardif! #1231.
 - Refresh pnpm (11.29.1), SwiftNIO (2.106.0), Subprocess (1.0.3), Configuration (1.6.0), System (1.9.1) and CI Node (26.15.0), and update Swiftdansi to preserve terminal styles across wrapped lines. Swift Collections, Async Algorithms and Sparkle stay pinned for runtime and signing compatibility. #1231.
 - Retire the local background computer use qualification and multi-target certification tooling (scripts, `peekaboo-certification-controller`, its docs and tests); releases continue to publish only through the hosted release workflow. #1225.
-- Resolve the app once for local `window list` and prevent a relaunched app's windows from appearing under the previous process ID.
 
 ## 4.9.11 - 2026-12-05
 
