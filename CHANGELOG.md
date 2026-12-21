@@ -4,6 +4,7 @@
 
 - Reduce CPU work and temporary memory when watch mode locates motion in changed frames.
 - Skip motion mask allocation and similarity scoring when consecutive watch frames have identical luma samples.
+- Keep unrelated screenshots and other files intact when an in-memory snapshot is replaced, evicted, or cleaned up.
 
 ## 4.9.12 - 2026-12-13
 
