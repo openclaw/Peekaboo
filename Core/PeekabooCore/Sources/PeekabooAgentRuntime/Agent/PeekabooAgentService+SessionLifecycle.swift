@@ -222,7 +222,7 @@ extension PeekabooAgentService {
         model: LanguageModel? = nil,
         maxSteps: Int = 20,
         dryRun: Bool = false,
-        queueMode: QueueMode = .oneAtATime,
+        queueMode _: QueueMode = .oneAtATime,
         eventDelegate: (any AgentEventDelegate)? = nil,
         verbose: Bool = false,
         enhancementOptions: AgentEnhancementOptions? = .default,
@@ -234,7 +234,6 @@ extension PeekabooAgentService {
             model: model,
             maxSteps: maxSteps,
             dryRun: dryRun,
-            queueMode: queueMode,
             eventDelegate: eventDelegate,
             verbose: verbose,
             enhancementOptions: enhancementOptions,
@@ -248,7 +247,6 @@ extension PeekabooAgentService {
         model: LanguageModel?,
         maxSteps: Int,
         dryRun: Bool,
-        queueMode: QueueMode,
         eventDelegate: (any AgentEventDelegate)?,
         verbose: Bool,
         enhancementOptions: AgentEnhancementOptions?,
@@ -312,27 +310,19 @@ extension PeekabooAgentService {
         if let eventDelegate {
             return try await self
                 .withAgentEventDelivery(task: taskDescription, delegate: eventDelegate) { eventHandler in
-                    if selectedModel.supportsStreaming {
-                        try await self.executeWithStreaming(
-                            context: sessionContext,
-                            model: selectedModel,
-                            maxSteps: maxSteps,
-                            queueMode: queueMode,
-                            eventHandler: eventHandler,
-                            enhancementOptions: enhancementOptions)
-                    } else {
-                        try await self.executeWithoutStreaming(
-                            context: sessionContext,
-                            model: selectedModel,
-                            maxSteps: maxSteps,
-                            eventHandler: eventHandler,
-                            enhancementOptions: enhancementOptions)
-                    }
+                    try await self.executeSession(
+                        context: sessionContext,
+                        model: selectedModel,
+                        streaming: selectedModel.supportsStreaming,
+                        maxSteps: maxSteps,
+                        eventHandler: eventHandler,
+                        enhancementOptions: enhancementOptions)
                 }
         } else {
-            return try await self.executeWithoutStreaming(
+            return try await self.executeSession(
                 context: sessionContext,
                 model: selectedModel,
+                streaming: false,
                 maxSteps: maxSteps,
                 enhancementOptions: enhancementOptions)
         }
@@ -371,7 +361,6 @@ extension PeekabooAgentService {
             model: model,
             maxSteps: maxSteps,
             dryRun: false,
-            queueMode: .oneAtATime,
             eventDelegate: eventDelegate,
             verbose: self.isVerbose,
             enhancementOptions: enhancementOptions,
