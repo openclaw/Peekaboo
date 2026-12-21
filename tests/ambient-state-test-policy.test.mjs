@@ -62,6 +62,54 @@ test("safe suite forces ambient-state tests off", () => {
   );
 });
 
+test("safe suite clears inherited automation selectors before running Swift", () => {
+  const selectors = [
+    "RUN_LOCAL_TESTS", "RUN_AUTOMATION_TESTS", "RUN_AUTOMATION_READ", "RUN_AUTOMATION_ACTIONS",
+    "PEEKABOO_RUN_INPUT_AUTOMATION_TESTS", "RUN_INPUT_AUTOMATION_TESTS", "RUN_SCREEN_TESTS",
+  ];
+  // Replace unrelated preflight commands with shell no-ops, keeping the setup and Swift commands intact.
+  const script = packageJSON.scripts["test:safe"].replace(/(^| && )(?=pnpm |node |python3 |scripts\/)/g, "$1: ");
+  const directory = mkdtempSync(join(tmpdir(), "peekaboo-safe-policy-"));
+  try {
+    const probe = selectors.map((name) => `"\${${name}+${name}}"`).join(" ");
+    writeFileSync(join(directory, "swift"), `#!/bin/sh
+printf '%s|%s|%s\\n' "$*" "$PEEKABOO_INCLUDE_AUTOMATION_TESTS" "$PEEKABOO_INCLUDE_AMBIENT_STATE_TESTS"
+for inherited in ${probe}; do
+  if [ -n "$inherited" ]; then echo "Inherited $inherited"; fi
+done
+`, {mode: 0o755});
+
+    for (const names of [...selectors.map((name) => [name]), selectors]) {
+      for (const value of ["true", "TrUe"]) {
+        const result = spawnSync("/bin/sh", ["-c", script], {
+          cwd: directory,
+          encoding: "utf8",
+          env: {
+            PATH: directory,
+            PEEKABOO_INCLUDE_AMBIENT_STATE_TESTS: "true",
+            ...Object.fromEntries(names.map((name) => [name, value])),
+          },
+        });
+        assert.equal(result.status, 0, result.stderr);
+        assert.deepEqual(result.stdout.trimEnd().split("\n"), [
+          "test --package-path Core/PeekabooFoundation||",
+          "test --package-path Apps/CLI -Xswiftc -DPEEKABOO_SKIP_AUTOMATION --no-parallel|true|false",
+        ], `${names.join(", ")}=${value}`);
+      }
+    }
+  } finally {
+    rmSync(directory, {recursive: true, force: true});
+  }
+});
+
+test("screenshot validation gates window creation on actions and full displays on ambient consent", () => {
+  const source = readFileSync(
+    `${repositoryRoot}/Apps/CLI/Tests/CLIAutomationTests/ScreenshotValidationTests.swift`, "utf8",
+  );
+  assert.match(source, /\.enabled\(if: CLITestEnvironment\.runAutomationActions\)\s*\)\s*struct ScreenshotValidationTests/);
+  assert.match(source, /@Test\(\.tags\(\.multiDisplay\), \.enabled\(if: CLITestEnvironment\.runDisplayCapture\)\)\s*func `Capture from multiple displays`/);
+});
+
 test("application running-state CI executes both production and Bridge suites with nonempty guards", () => {
   const workflow = readFileSync(`${repositoryRoot}/.github/workflows/macos-ci.yml`, "utf8");
   for (const [name, packagePath, suite] of [

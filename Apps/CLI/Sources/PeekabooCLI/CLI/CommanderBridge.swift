@@ -39,44 +39,46 @@ struct CommanderCommandSummary: Codable {
 
 @MainActor
 enum CommanderRegistryBuilder {
-    static func buildDescriptors() -> [CommanderCommandDescriptor] {
-        CommandRegistry.entries.map { self.buildDescriptor(for: $0.type) }
-    }
+    @MainActor
+    final class Cache {
+        static let shared = Cache()
 
-    private static var descriptorLookup: [ObjectIdentifier: CommandDescriptor]?
+        fileprivate let entries: [CommandRegistryEntry]
+        fileprivate var descriptors: [ObjectIdentifier: CommanderCommandDescriptor] = [:]
 
-    static func descriptor(for type: any ParsableCommand.Type) -> CommandDescriptor? {
-        if let cached = self.descriptorLookup {
-            return cached[ObjectIdentifier(type)]
-        }
-        let lookup = self.buildDescriptorLookup()
-        self.descriptorLookup = lookup
-        return lookup[ObjectIdentifier(type)]
-    }
-
-    static func buildCommandSummaries() -> [CommanderCommandSummary] {
-        self.buildDescriptors().map { CommanderCommandSummary(descriptor: $0) }
-    }
-
-    private static func buildDescriptorLookup() -> [ObjectIdentifier: CommandDescriptor] {
-        var lookup: [ObjectIdentifier: CommandDescriptor] = [:]
-
-        func register(_ descriptor: CommanderCommandDescriptor) {
-            lookup[ObjectIdentifier(descriptor.type)] = descriptor.metadata
-            descriptor.subcommands.forEach(register)
+        init(entries: [CommandRegistryEntry] = CommandRegistry.entries) {
+            self.entries = entries
         }
 
-        self.buildDescriptors().forEach(register)
-        return lookup
+        func root(named name: String) -> CommanderCommandDescriptor? {
+            guard let entry = self.entries.first(where: {
+                CommanderRegistryBuilder.commandName(for: $0.type) == name
+            }) else { return nil }
+            return CommanderRegistryBuilder.buildDescriptor(for: entry.type, cache: self)
+        }
     }
 
-    static func buildDescriptor(for type: any ParsableCommand.Type) -> CommanderCommandDescriptor {
+    static func buildDescriptors(cache: Cache = .shared) -> [CommanderCommandDescriptor] {
+        cache.entries.map { self.buildDescriptor(for: $0.type, cache: cache) }
+    }
+
+    static func buildCommandSummaries(cache: Cache = .shared) -> [CommanderCommandSummary] {
+        self.buildDescriptors(cache: cache).map { CommanderCommandSummary(descriptor: $0) }
+    }
+
+    static func buildDescriptor(
+        for type: any ParsableCommand.Type,
+        cache: Cache = .shared
+    ) -> CommanderCommandDescriptor {
+        let key = ObjectIdentifier(type)
+        if let cached = cache.descriptors[key] {
+            return cached
+        }
         let description = type.commandDescription
-        let commandInstance = type.init()
-        let signature = self.resolveSignature(for: type, instance: commandInstance)
+        let signature = self.resolveSignature(for: type)
             .flattened()
             .withPeekabooRuntimeFlags()
-        let childDescriptors = description.subcommands.map { self.buildDescriptor(for: $0) }
+        let childDescriptors = description.subcommands.map { self.buildDescriptor(for: $0, cache: cache) }
         let defaultName = description.defaultSubcommand.map { self.commandName(for: $0) }
         let metadata = CommandDescriptor(
             name: commandName(for: type),
@@ -86,7 +88,9 @@ enum CommanderRegistryBuilder {
             subcommands: childDescriptors.map(\.metadata),
             defaultSubcommandName: defaultName
         )
-        return CommanderCommandDescriptor(metadata: metadata, type: type, subcommands: childDescriptors)
+        let descriptor = CommanderCommandDescriptor(metadata: metadata, type: type, subcommands: childDescriptors)
+        cache.descriptors[key] = descriptor
+        return descriptor
     }
 
     static func commandName(for type: any ParsableCommand.Type) -> String {
@@ -96,14 +100,11 @@ enum CommanderRegistryBuilder {
         return String(describing: type)
     }
 
-    private static func resolveSignature(
-        for type: any ParsableCommand.Type,
-        instance: any ParsableCommand
-    ) -> CommandSignature {
+    private static func resolveSignature(for type: any ParsableCommand.Type) -> CommandSignature {
         if let provider = type as? any CommanderSignatureProviding.Type {
             return provider.commanderSignature()
         }
-        return CommandSignature.describe(instance)
+        return CommandSignature.describe(type.init())
     }
 }
 

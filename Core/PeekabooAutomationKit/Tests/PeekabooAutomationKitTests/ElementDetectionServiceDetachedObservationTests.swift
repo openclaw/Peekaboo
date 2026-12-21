@@ -8,6 +8,78 @@ import Testing
 @Suite(.serialized)
 @MainActor
 struct ElementDetectionServiceDetachedObservationTests {
+    @Test(arguments: [true, false])
+    func `invalidation during a detached read prevents reuse`(local: Bool) async throws {
+        let state = RunnerState()
+        let snapshots = InMemorySnapshotManager()
+        let cache = ElementDetectionCache(now: { state.now })
+        let key = try #require(cache.key(windowID: 42, processID: 123, processStartIdentity: 7, allowWebFocus: false))
+        let (started, signal) = AsyncStream<Void>.makeStream()
+        let (resume, release) = AsyncStream<Void>.makeStream()
+        let service = ElementDetectionService(
+            snapshotManager: snapshots,
+            applicationService: nil,
+            axTreeCache: cache,
+            detachedAXObservationRunner: { request in
+                state.requests.append(request)
+                if state.requests.count == 1 {
+                    signal.finish()
+                    for await _ in resume {}
+                }
+                return Self.completeResult(request)
+            })
+
+        @MainActor
+        func inspect() async throws -> DetachedAXObservationOutcome {
+            try await service.cachedOrRunDetachedAXObservation(
+                cacheKey: key,
+                cachedContext: Self.cachedContext,
+                makeRequest: { state.makeRequest(timeoutSeconds: 20) })
+        }
+
+        let pending = Task { try await inspect() }
+        for await _ in started {}
+        state.now.addTimeInterval(0.1)
+        if local {
+            service.invalidateCache()
+        } else {
+            _ = try await snapshots.invalidateImplicitLatestSnapshot(through: state.now)
+        }
+        state.now.addTimeInterval(0.1)
+        release.finish()
+        let first = try await pending.value
+        #expect(!first.usedCache)
+        #expect(cache.retainedEntryCount == 0)
+        let second = try await inspect()
+        #expect(!second.usedCache)
+        let third = try await inspect()
+        #expect(third.usedCache)
+        #expect(state.requests.count == 2)
+    }
+
+    @Test
+    func `late watermarks use observation start while TTL uses completion`() async throws {
+        let state = RunnerState()
+        let cache = ElementDetectionCache(now: { state.now })
+        let key = try #require(cache.key(windowID: 42, processID: 123, processStartIdentity: 7, allowWebFocus: false))
+        let service = ElementDetectionService(
+            snapshotManager: nil,
+            applicationService: nil,
+            axTreeCache: cache,
+            detachedAXObservationRunner: { request in
+                state.now.addTimeInterval(2)
+                return Self.completeResult(request)
+            })
+
+        let start = state.now
+        _ = try await service.cachedOrRunDetachedAXObservation(
+            cacheKey: key, cachedContext: Self.cachedContext,
+            makeRequest: { state.makeRequest(timeoutSeconds: 20) })
+        state.now.addTimeInterval(1.5)
+        #expect(cache.result(for: key, windowBounds: Self.cachedContext.windowBounds) != nil)
+        #expect(cache.result(for: key, windowBounds: Self.cachedContext.windowBounds, invalidatedThrough: start) == nil)
+    }
+
     @Test
     func `cached elements follow window moves and resizes across displays`() async throws {
         let cache = ElementDetectionCache(now: { Date(timeIntervalSince1970: 1000) })
@@ -31,7 +103,7 @@ struct ElementDetectionServiceDetachedObservationTests {
                 processStartIdentity: 7, windowID: 42, windowTitle: "Fixture", windowBounds: bounds)
             for expectedHit in [false, true] {
                 let outcome = try await service.cachedOrRunDetachedAXObservation(
-                    cacheKey: key, invalidatedThrough: nil, cachedContext: context,
+                    cacheKey: key, cachedContext: context,
                     makeRequest: { state.makeRequest(timeoutSeconds: 20, bounds: bounds) })
                 #expect(outcome.usedCache == expectedHit)
                 #expect(state.requests.count == index + 1)
@@ -83,7 +155,7 @@ struct ElementDetectionServiceDetachedObservationTests {
             processStartIdentity: 7, windowID: 42, windowTitle: "Fixture", windowBounds: current)
         for _ in 0..<2 {
             let outcome = try await service.cachedOrRunDetachedAXObservation(
-                cacheKey: key, invalidatedThrough: nil, cachedContext: context,
+                cacheKey: key, cachedContext: context,
                 makeRequest: { state.makeRequest(timeoutSeconds: 20, bounds: current) })
             #expect(!outcome.usedCache)
         }
@@ -118,7 +190,6 @@ struct ElementDetectionServiceDetachedObservationTests {
 
         let first = try await service.cachedOrRunDetachedAXObservation(
             cacheKey: cacheKey,
-            invalidatedThrough: nil,
             cachedContext: Self.cachedContext,
             makeRequest: { state.makeRequest(timeoutSeconds: 60) })
 
@@ -130,7 +201,6 @@ struct ElementDetectionServiceDetachedObservationTests {
 
         let second = try await service.cachedOrRunDetachedAXObservation(
             cacheKey: cacheKey,
-            invalidatedThrough: nil,
             cachedContext: Self.cachedContext,
             makeRequest: { state.makeRequest(timeoutSeconds: 60) })
         #expect(second.usedCache == false)
@@ -141,7 +211,6 @@ struct ElementDetectionServiceDetachedObservationTests {
 
         let third = try await service.cachedOrRunDetachedAXObservation(
             cacheKey: cacheKey,
-            invalidatedThrough: nil,
             cachedContext: Self.cachedContext,
             makeRequest: {
                 Issue.record("A complete cached result must not rebuild or rerun the AX request")
@@ -174,7 +243,6 @@ struct ElementDetectionServiceDetachedObservationTests {
 
         let first = try await service.cachedOrRunDetachedAXObservation(
             cacheKey: cacheKey,
-            invalidatedThrough: nil,
             cachedContext: Self.cachedContext,
             makeRequest: { state.makeRequest(timeoutSeconds: 0.01) })
 
@@ -185,7 +253,6 @@ struct ElementDetectionServiceDetachedObservationTests {
 
         let second = try await service.cachedOrRunDetachedAXObservation(
             cacheKey: cacheKey,
-            invalidatedThrough: nil,
             cachedContext: Self.cachedContext,
             makeRequest: { state.makeRequest(timeoutSeconds: 0.01) })
         #expect(second.usedCache == false)
@@ -193,7 +260,6 @@ struct ElementDetectionServiceDetachedObservationTests {
 
         let third = try await service.cachedOrRunDetachedAXObservation(
             cacheKey: cacheKey,
-            invalidatedThrough: nil,
             cachedContext: Self.cachedContext,
             makeRequest: {
                 Issue.record("A complete cached retry must not rebuild the AX request")
@@ -220,7 +286,6 @@ struct ElementDetectionServiceDetachedObservationTests {
 
         let first = try await service.cachedOrRunDetachedAXObservation(
             cacheKey: cacheKey,
-            invalidatedThrough: nil,
             cachedContext: Self.cachedContext,
             makeRequest: { state.makeRequest(timeoutSeconds: 20) })
         #expect(!first.usedCache)
@@ -228,7 +293,6 @@ struct ElementDetectionServiceDetachedObservationTests {
 
         let second = try await service.cachedOrRunDetachedAXObservation(
             cacheKey: cacheKey,
-            invalidatedThrough: nil,
             cachedContext: Self.cachedContext,
             makeRequest: {
                 Issue.record("A complete cached dialog result must not rerun the AX request")
@@ -263,7 +327,6 @@ struct ElementDetectionServiceDetachedObservationTests {
 
         let first = try await service.cachedOrRunDetachedAXObservation(
             cacheKey: cacheKey,
-            invalidatedThrough: nil,
             cachedContext: Self.cachedContext,
             makeRequest: { state.makeRequest(timeoutSeconds: 20) })
         #expect(first.isApplicationScopedFallback)
@@ -273,7 +336,6 @@ struct ElementDetectionServiceDetachedObservationTests {
 
         let second = try await service.cachedOrRunDetachedAXObservation(
             cacheKey: cacheKey,
-            invalidatedThrough: nil,
             cachedContext: Self.cachedContext,
             makeRequest: { state.makeRequest(timeoutSeconds: 20) })
         #expect(second.isApplicationScopedFallback)
@@ -353,6 +415,7 @@ struct ElementDetectionServiceDetachedObservationTests {
 private final class RunnerState {
     var requests: [DetachedAXObservationRequest] = []
     var requestBuildCount = 0
+    var now = Date(timeIntervalSince1970: 1000)
 
     func makeRequest(
         timeoutSeconds: TimeInterval,

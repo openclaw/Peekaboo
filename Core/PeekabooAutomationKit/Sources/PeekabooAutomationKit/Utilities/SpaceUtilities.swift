@@ -46,7 +46,8 @@ public final class SpaceManagementService {
             return []
         }
 
-        return self.decodeSpaces(spacesRef)
+        let ids = (spacesRef as NSArray).compactMap(Self.spaceID(from:))
+        return self.displayMapping(connection: self.connection).spaces(for: ids, metadata: self.spaceMetadata)
     }
 
     /// Get information about all Spaces organized by display
@@ -56,13 +57,7 @@ public final class SpaceManagementService {
             return [:]
         }
 
-        let managedSpacesRef = CGSCopyManagedDisplaySpaces(connection)
-        let managedSpacesArray = managedSpacesRef as NSArray
-        let activeSpace = CGSGetActiveSpace(connection)
-
-        return buildSpacesByDisplay(
-            managedSpaces: managedSpacesArray,
-            activeSpace: activeSpace)
+        return self.displayMapping(connection: self.connection).spacesByDisplay
     }
 
     /// Get the current active Space
@@ -72,12 +67,9 @@ public final class SpaceManagementService {
             return nil
         }
 
-        let activeSpaceID = CGSGetActiveSpace(connection)
-        guard activeSpaceID != 0 else {
-            return nil
-        }
-
-        return self.spaceInfo(id: activeSpaceID, activeSpace: activeSpaceID)
+        let mapping = self.displayMapping(connection: self.connection)
+        guard mapping.activeSpace != 0 else { return nil }
+        return mapping.spaces(for: [mapping.activeSpace], metadata: self.spaceMetadata).first
     }
 
     /// Get Spaces that contain a specific window
@@ -87,48 +79,39 @@ public final class SpaceManagementService {
             return []
         }
 
-        let windowArray = [windowID] as CFArray
-
-        guard let spacesRef = CGSCopySpacesForWindows(connection, kCGSAllSpacesMask, windowArray) else {
-            return []
-        }
-
-        return self.decodeSpaces(spacesRef)
+        let ids = self.spaceIDsForWindow(windowID)
+        guard !ids.isEmpty else { return [] }
+        return self.displayMapping(connection: self.connection).spaces(for: ids, metadata: self.spaceMetadata)
     }
 
-    private func decodeSpaces(_ records: CFArray) -> [SpaceInfo] {
-        let activeSpace = CGSGetActiveSpace(self.connection)
-        return (records as NSArray).compactMap { record in
-            guard let id = Self.spaceID(from: record) else { return nil }
-            return self.spaceInfo(id: id, activeSpace: activeSpace)
-        }
+    private func spaceIDsForWindow(_ windowID: CGWindowID) -> [CGSSpaceID] {
+        guard self.connection != 0,
+              let records = CGSCopySpacesForWindows(self.connection, kCGSAllSpacesMask, [windowID] as CFArray)
+        else { return [] }
+        return (records as NSArray).compactMap(Self.spaceID(from:))
+    }
+
+    private func destinationExists(_ id: CGSSpaceID) -> Bool {
+        guard self.connection != 0,
+              let records = CGSCopySpaces(self.connection, kCGSAllSpacesMask) else { return false }
+        return (records as NSArray).contains { Self.spaceID(from: $0) == id }
     }
 
     nonisolated static func spaceID(from record: Any) -> CGSSpaceID? {
-        if let id = record as? Int {
-            return CGSSpaceID(id)
+        let value: NSNumber? = if let fields = record as? [String: Any] {
+            fields["ManagedSpaceID"] as? NSNumber ?? fields["id64"] as? NSNumber ?? fields["id"] as? NSNumber
+        } else {
+            record as? NSNumber
         }
-        guard let fields = record as? [String: Any],
-              let id = fields["ManagedSpaceID"] as? Int ?? fields["id64"] as? Int ?? fields["id"] as? Int
-        else { return nil }
-        return CGSSpaceID(id)
+        guard let value, CFGetTypeID(value) != CFBooleanGetTypeID() else { return nil }
+        return CGSSpaceID(exactly: value)
     }
 
-    private func spaceInfo(id: CGSSpaceID, activeSpace: CGSSpaceID) -> SpaceInfo {
-        let type: SpaceInfo.SpaceType = switch CGSSpaceGetType(self.connection, id) {
-        case kCGSSpaceUser: .user
-        case kCGSSpaceFullscreen: .fullscreen
-        case kCGSSpaceSystem: .system
-        case kCGSSpaceTiled: .tiled
-        default: .unknown
-        }
-        return SpaceInfo(
-            id: id,
-            type: type,
-            isActive: id == activeSpace,
-            displayID: nil,
-            name: CGSSpaceCopyName(self.connection, id) as String?,
-            ownerPIDs: CGSSpaceCopyOwners(self.connection, id) as? [Int] ?? [])
+    private func spaceMetadata(_ id: CGSSpaceID) -> (type: Int, name: String?, ownerPIDs: [Int]) {
+        (
+            CGSSpaceGetType(self.connection, id),
+            CGSSpaceCopyName(self.connection, id) as String?,
+            CGSSpaceCopyOwners(self.connection, id) as? [Int] ?? [])
     }
 
     // MARK: - Space Switching
@@ -139,12 +122,14 @@ public final class SpaceManagementService {
 
     /// Switch to a specific Space and return the canonical native dispatch outcome.
     public func switchToSpaceResult(_ spaceID: CGSSpaceID) async throws -> DesktopActionResult<Void> {
-        if CGSGetActiveSpace(self.connection) == spaceID {
+        let mapping = self.displayMapping(connection: self.connection)
+        let route = try mapping.route(for: spaceID)
+        if mapping.isActive(spaceID) {
             return DesktopActionResult(outcome: .confirmedNoChange())
         }
 
         try Task.checkCancellation()
-        CGSManagedDisplaySetCurrentSpace(self.connection, kCGSPackagesMainDisplayIdentifier, spaceID)
+        CGSManagedDisplaySetCurrentSpace(self.connection, route.identifier as CFString, spaceID)
 
         do {
             try await Task.sleep(for: .milliseconds(300))
@@ -167,6 +152,7 @@ public final class SpaceManagementService {
 
     /// Switch to a specific Space
     public func switchToSpace(_ spaceID: CGSSpaceID) async throws {
+        guard spaceID != 0 else { throw SpaceError.spaceNotFound(spaceID) }
         _ = try await self.switchToSpaceResult(spaceID)
     }
 
@@ -195,19 +181,12 @@ public final class SpaceManagementService {
             windowID: windowID,
             expectedIdentity: expectedIdentity,
             backend: .init(
-                destinationExists: { destination in
-                    self.getAllSpaces().contains { $0.id == destination }
-                },
+                destinationExists: self.destinationExists,
                 validateIdentity: SystemIdentityResolver.validateWindowMutationIdentity,
-                spaceIDsForWindow: {
-                    self.getSpacesForWindow(windowID: windowID).map(\.id)
-                },
-                activeSpaceID: { CGSGetActiveSpace(connection) },
-                setCurrentSpace: { destination in
-                    CGSManagedDisplaySetCurrentSpace(
-                        connection,
-                        kCGSPackagesMainDisplayIdentifier,
-                        destination)
+                spaceIDsForWindow: { self.spaceIDsForWindow(windowID) },
+                displayMapping: { self.displayMapping(connection: connection) },
+                setCurrentSpace: { identifier, destination in
+                    CGSManagedDisplaySetCurrentSpace(connection, identifier as CFString, destination)
                 },
                 settle: {
                     try await Task.sleep(for: .milliseconds(300))
@@ -268,13 +247,9 @@ public final class SpaceManagementService {
             expectedIdentity: expectedIdentity,
             targetSpaceID: spaceID,
             backend: .init(
-                destinationExists: { destination in
-                    self.getAllSpaces().contains { $0.id == destination }
-                },
+                destinationExists: self.destinationExists,
                 validateIdentity: SystemIdentityResolver.validateWindowMutationIdentity,
-                spaceIDsForWindow: {
-                    self.getSpacesForWindow(windowID: windowID).map(\.id)
-                },
+                spaceIDsForWindow: { self.spaceIDsForWindow(windowID) },
                 removeWindows: { sourceSpaceIDs in
                     CGSRemoveWindowsFromSpaces(connection, windowArray, sourceSpaceIDs as CFArray)
                 },
