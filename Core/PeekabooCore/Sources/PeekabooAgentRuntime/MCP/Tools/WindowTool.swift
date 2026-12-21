@@ -300,11 +300,7 @@ public struct WindowTool: MCPTool {
 
     private func listWindows(app: String, details: Set<WindowDetail>) async throws -> ToolResponse {
         let output = try await self.context.applications.listWindows(for: app, timeout: nil)
-        return WindowListFormatter(
-            appInfo: output.data.targetApplication,
-            identifier: app,
-            windows: output.data.windows,
-            details: details).response()
+        return WindowListFormatter(output: output, identifier: app, details: details).response()
     }
 
     // MARK: - Helper Methods

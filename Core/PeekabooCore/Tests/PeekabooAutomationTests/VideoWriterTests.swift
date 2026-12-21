@@ -1,3 +1,4 @@
+import AppKit
 @preconcurrency import AVFoundation
 import CoreGraphics
 import Foundation
@@ -84,6 +85,42 @@ struct VideoWriterTests {
         #expect(videoOut.withCString { lstat($0, &videoInformation) } == 0)
         #expect((videoInformation.st_mode & 0o777) == (S_IRUSR | S_IWUSR))
         try CaptureArtifactIntegrityValidator.validate(result)
+    }
+
+    @Test
+    func `MP4 preserves black, white, and primary colors`() async throws {
+        let outputDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("peekaboo-video-colors-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: outputDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: outputDir) }
+        let output = outputDir.appendingPathComponent("capture.mp4")
+        let writer = try VideoWriter(outputPath: output.path, width: 64, height: 64, fps: 5)
+        let colors: [(red: CGFloat, green: CGFloat, blue: CGFloat)] = [
+            (0, 0, 0), (1, 1, 1), (1, 0, 0), (0, 1, 0), (0, 0, 1),
+        ]
+        for color in colors {
+            let fill = try #require(CGColor(
+                colorSpace: CGColorSpaceCreateDeviceRGB(),
+                components: [color.red, color.green, color.blue, 1]))
+            let image = try #require(Self.makeSolidImage(size: CGSize(width: 64, height: 64), color: fill))
+            try await writer.append(image: image)
+        }
+        _ = try await writer.finish()
+
+        let generator = AVAssetImageGenerator(asset: AVURLAsset(url: output))
+        generator.requestedTimeToleranceBefore = .zero
+        generator.requestedTimeToleranceAfter = .zero
+        for (index, expected) in colors.enumerated() {
+            let time = CMTime(value: Int64(index), timescale: 5)
+            let (image, _) = try await generator.image(at: time)
+            let bitmap = NSBitmapImageRep(cgImage: image)
+            let center = bitmap.colorAt(x: image.width / 2, y: image.height / 2)
+            let actual = try #require(center?.usingColorSpace(.deviceRGB))
+            let tolerance: CGFloat = 0.25
+            #expect(abs(actual.redComponent - expected.red) < tolerance, "Frame \(index) red")
+            #expect(abs(actual.greenComponent - expected.green) < tolerance, "Frame \(index) green")
+            #expect(abs(actual.blueComponent - expected.blue) < tolerance, "Frame \(index) blue")
+        }
     }
 
     @Test
@@ -323,7 +360,10 @@ struct VideoWriterTests {
         #expect(longPrimary.localizedDescription.utf8.count <= 512)
     }
 
-    private static func makeSolidImage(size: CGSize) -> CGImage? {
+    private static func makeSolidImage(
+        size: CGSize,
+        color: CGColor = CGColor(red: 0.3, green: 0.4, blue: 0.5, alpha: 1)) -> CGImage?
+    {
         guard let context = CGContext(
             data: nil,
             width: Int(size.width),
@@ -333,7 +373,7 @@ struct VideoWriterTests {
             space: CGColorSpaceCreateDeviceRGB(),
             bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
         else { return nil }
-        context.setFillColor(CGColor(red: 0.3, green: 0.4, blue: 0.5, alpha: 1))
+        context.setFillColor(color)
         context.fill(CGRect(origin: .zero, size: size))
         return context.makeImage()
     }

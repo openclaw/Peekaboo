@@ -5,6 +5,7 @@ import SwiftUI
 
 struct DetailedMessageRow: View {
     let message: ConversationMessage
+    let sessionId: String
     /// The ordinary Sessions window activates the retried chat. An opened window does not.
     var activatesSessionOnRetry = false
     @State private var isExpanded = false
@@ -12,7 +13,6 @@ struct DetailedMessageRow: View {
     @State private var selectedImage: NSImage?
     @State private var appeared = false
     @Environment(PeekabooAgent.self) private var agent
-    @Environment(SessionStore.self) private var sessionStore
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -274,31 +274,14 @@ struct DetailedMessageRow: View {
     }
 
     private func retryLastTask() {
-        guard let session = sessionStore.sessions.first(where: { session in
-            session.messages.contains(where: { $0.id == message.id })
-        }) else { return }
-
-        guard let errorIndex = session.messages.firstIndex(where: { $0.id == message.id }),
-              errorIndex > 0 else { return }
-
-        for i in stride(from: errorIndex - 1, through: 0, by: -1) {
-            let msg = session.messages[i]
-            if msg.role == .user {
-                Task {
-                    do {
-                        if self.activatesSessionOnRetry {
-                            if self.sessionStore.currentSession?.id != session.id {
-                                self.sessionStore.selectSession(session)
-                            }
-                            try await self.agent.executeTask(msg.content)
-                        } else {
-                            try await self.agent.executeTask(msg.content, in: session)
-                        }
-                    } catch {
-                        print("Retry failed: \(error)")
-                    }
-                }
-                break
+        Task {
+            do {
+                try await self.agent.retryMessage(
+                    self.message.id,
+                    in: self.sessionId,
+                    activatesSession: self.activatesSessionOnRetry)
+            } catch {
+                print("Retry failed: \(error)")
             }
         }
     }

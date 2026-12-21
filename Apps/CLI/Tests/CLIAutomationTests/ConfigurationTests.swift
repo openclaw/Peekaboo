@@ -69,6 +69,24 @@ struct ConfigurationTests {
         #expect(parsed["multiline"] as? String == "This /* is also */ not a comment")
     }
 
+    @Test(.tags(.fast), arguments: [#"{"key":1/**/2}"#, #"{"key":tr/**/ue}"#, "{} /* unfinished"])
+    func `comments cannot repair invalid JSON`(json: String) {
+        let stripped = ConfigurationManager.shared.stripJSONComments(from: json)
+        #expect(throws: (any Error).self) {
+            try Self.decodedDictionary(from: Data(stripped.utf8))
+        }
+    }
+
+    @Test(.tags(.fast), arguments: ["\r", "\n", "\r\n"])
+    func `comments keep line endings and quoted text`(newline: String) throws {
+        let quoted = #""https://example.org/🦞\"/*literal*/""#
+        let json = "{// line\(newline)\"key\": /* block\(newline)*/ \(quoted)} /* end */"
+        let stripped = ConfigurationManager.shared.stripJSONComments(from: json)
+        #expect(stripped.components(separatedBy: newline).count == 3)
+        let parsed = try Self.decodedDictionary(from: Data(stripped.utf8))
+        #expect(parsed["key"] as? String == #"https://example.org/🦞"/*literal*/"#)
+    }
+
     // MARK: - Environment Variable Expansion Tests
 
     @Test(.tags(.fast))

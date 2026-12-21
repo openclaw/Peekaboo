@@ -58,7 +58,7 @@ struct DetachedAXObservationWorkerTests {
         values["AXEditable"] = true
         values["AXKeyboardShortcut"] = "⌘K"
         let read = DetachedAXObservationWorker.decodeDescriptor(values)
-        guard case let .value(descriptor, isEditable, shortcut) = read else {
+        guard case let .value(descriptor, _, isEditable, shortcut) = read else {
             Issue.record("Expected a readable toggle")
             return
         }

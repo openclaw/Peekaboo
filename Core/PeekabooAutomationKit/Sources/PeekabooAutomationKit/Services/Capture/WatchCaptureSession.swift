@@ -204,6 +204,9 @@ public final class WatchCaptureSession {
         do {
             // Validate public API options before creating or cleaning any artifacts.
             let validatedTiming = try self.validateTiming()
+            if let cap = self.options.resolutionCap {
+                _ = try CaptureOptions.resolvedResolutionCap(Double(cap))
+            }
             try self.store.prepareOutputRoot()
             if let autocleanWarning = self.store.performAutoclean() {
                 self.warnings.append(autocleanWarning)

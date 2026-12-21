@@ -123,6 +123,27 @@ struct CaptureToolPathResolverTests {
     }
 
     @Test
+    func `resolution caps are checked before target or video lookup`() async throws {
+        let windows = CaptureWindowResolverWindowService(windows: [])
+        for source in ["live", "video"] {
+            for cap in [-1.0, 0, 0.5, 1e30] {
+                let arguments = ToolArguments(value: .object([
+                    "source": .string(source), "app": .string("Fixture"), "resolution_cap": .double(cap),
+                ]))
+                let error = await #expect(throws: PeekabooError.self) {
+                    _ = try await CaptureRequest(arguments: arguments, windows: windows)
+                }
+                #expect(error?.localizedDescription.contains("resolution-cap") == true)
+            }
+        }
+        #expect(windows.requestedTargets.isEmpty)
+        let request = try await CaptureRequest(
+            arguments: ToolArguments(value: .object(["resolution_cap": .double(320.9)])),
+            windows: windows)
+        #expect(request.options.resolutionCap == 320)
+    }
+
+    @Test
     func `MCP live cadence rejects out of range and inverted rates`() async {
         let windows = CaptureWindowResolverWindowService(windows: [])
         for arguments: [String: Value] in [

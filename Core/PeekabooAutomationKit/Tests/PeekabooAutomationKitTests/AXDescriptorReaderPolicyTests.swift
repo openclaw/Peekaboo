@@ -39,7 +39,7 @@ struct AXDescriptorReaderPolicyTests {
             descriptorReader: { $0 == root ? malformed : valid },
             childrenReader: { $0 == root ? [child] : [] })
 
-        let result = collector.collect(window: root, deadline: Date().addingTimeInterval(1))
+        let result = collector.collect(window: root, deadline: ContinuousClock.now.advanced(by: .seconds(1)))
 
         #expect(result.elements.map(\.id) == ["elem_0"])
         #expect(result.elements.first?.label == "Child")

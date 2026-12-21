@@ -1127,6 +1127,7 @@ final class StubDialogService: DialogServiceProtocol {
 
 @MainActor
 class StubWindowService: WindowManagementServiceProtocol, WindowMutationInventoryProviding {
+    var focusedWindow: ServiceWindowInfo?
     var windowsByApp: [String: [ServiceWindowInfo]]
     var inventoryCompleteness: DesktopTargetPlanning.Inventory<ServiceWindowInfo>.Completeness = .complete
     var inventoryWarnings: [String] = []
@@ -1260,8 +1261,9 @@ class StubWindowService: WindowManagementServiceProtocol, WindowMutationInventor
         )
     }
 
+    @MainActor
     func getFocusedWindow() async throws -> ServiceWindowInfo? {
-        nil
+        self.focusedWindow
     }
 
     @MainActor

@@ -341,16 +341,54 @@ struct ElementDetectionTimeoutRunnerTests {
 
 @Suite(.tags(.fast))
 struct ElementDetectionCacheTests {
+    private let bounds = CGRect(x: 10, y: 20, width: 800, height: 600)
+
+    @Test
+    func `Unique windows release expired trees without another lookup`() {
+        var now = Date(timeIntervalSince1970: 1000)
+        let cache = ElementDetectionCache(now: { now })
+        for windowID in 1...1001 {
+            let key = ElementDetectionCache.Key(windowID: windowID, processID: 42, allowWebFocus: false)
+            cache.store([Self.element(id: "element-\(windowID)")], for: key, windowBounds: self.bounds)
+            now.addTimeInterval(2)
+        }
+        #expect(cache.retainedEntryCount == 1)
+    }
+
+    @Test
+    func `Bursts evict the oldest tree and replacements keep their slot`() {
+        var now = Date(timeIntervalSince1970: 1000)
+        let cache = ElementDetectionCache(now: { now })
+        func key(_ generation: UInt64) -> ElementDetectionCache.Key {
+            .init(windowID: 7, processID: 42, processStartIdentity: generation, allowWebFocus: false)
+        }
+        for generation in 1...16 {
+            cache.store([Self.element(id: "original")], for: key(UInt64(generation)), windowBounds: self.bounds)
+            now.addTimeInterval(0.001)
+        }
+        for index in 1...20 {
+            cache.store([Self.element(id: "update-\(index)")], for: key(1), windowBounds: self.bounds)
+        }
+        #expect(cache.retainedEntryCount == 16)
+        cache.store([Self.element(id: "new")], for: key(17), windowBounds: self.bounds)
+        #expect(cache.retainedEntryCount == 16)
+        #expect(cache.elements(for: key(1), windowBounds: self.bounds)?.first?.id == "update-20")
+        #expect(cache.elements(for: key(2), windowBounds: self.bounds) == nil)
+        #expect(cache.elements(for: key(17), windowBounds: self.bounds)?.first?.id == "new")
+        cache.removeAll()
+        #expect(cache.retainedEntryCount == 0)
+    }
+
     @Test
     func `Cache returns stored elements before TTL expires`() {
         var now = Date(timeIntervalSince1970: 1000)
         let cache = ElementDetectionCache(ttl: 1.0) { now }
         let key = ElementDetectionCache.Key(windowID: 7, processID: pid_t(42), allowWebFocus: true)
 
-        cache.store([Self.element(id: "elem_1")], for: key)
+        cache.store([Self.element(id: "elem_1")], for: key, windowBounds: self.bounds)
         now.addTimeInterval(0.5)
 
-        #expect(cache.elements(for: key)?.map(\.id) == ["elem_1"])
+        #expect(cache.elements(for: key, windowBounds: self.bounds)?.map(\.id) == ["elem_1"])
     }
 
     @Test
@@ -359,10 +397,10 @@ struct ElementDetectionCacheTests {
         let key = ElementDetectionCache.Key(windowID: 7, processID: pid_t(42), allowWebFocus: true)
         let truncationInfo = DetectionTruncationInfo(maxElementCountReached: true)
 
-        cache.store([Self.element(id: "elem_1")], truncationInfo: truncationInfo, for: key)
+        cache.store([Self.element(id: "elem_1")], truncationInfo: truncationInfo, for: key, windowBounds: self.bounds)
 
-        #expect(cache.result(for: key)?.elements.map(\.id) == ["elem_1"])
-        #expect(cache.result(for: key)?.truncationInfo == truncationInfo)
+        #expect(cache.result(for: key, windowBounds: self.bounds)?.elements.map(\.id) == ["elem_1"])
+        #expect(cache.result(for: key, windowBounds: self.bounds)?.truncationInfo == truncationInfo)
     }
 
     @Test
@@ -371,11 +409,11 @@ struct ElementDetectionCacheTests {
         let cache = ElementDetectionCache(ttl: 1.0) { now }
         let key = ElementDetectionCache.Key(windowID: 7, processID: pid_t(42), allowWebFocus: true)
 
-        cache.store([Self.element(id: "elem_1")], for: key)
+        cache.store([Self.element(id: "elem_1")], for: key, windowBounds: self.bounds)
         now.addTimeInterval(1.1)
 
-        #expect(cache.elements(for: key) == nil)
-        #expect(cache.elements(for: key) == nil)
+        #expect(cache.elements(for: key, windowBounds: self.bounds) == nil)
+        #expect(cache.elements(for: key, windowBounds: self.bounds) == nil)
     }
 
     @Test
@@ -384,14 +422,15 @@ struct ElementDetectionCacheTests {
         let cache = ElementDetectionCache(ttl: 1.5) { now }
         let key = ElementDetectionCache.Key(windowID: 7, processID: pid_t(42), allowWebFocus: false)
 
-        cache.store([Self.element(id: "old-value")], for: key)
+        cache.store([Self.element(id: "old-value")], for: key, windowBounds: self.bounds)
         now.addTimeInterval(0.6)
 
         #expect(
             cache.elements(
                 for: key,
+                windowBounds: self.bounds,
                 invalidatedThrough: Date(timeIntervalSince1970: 1000.5)) == nil)
-        #expect(cache.elements(for: key) == nil)
+        #expect(cache.elements(for: key, windowBounds: self.bounds) == nil)
     }
 
     @Test
@@ -400,12 +439,13 @@ struct ElementDetectionCacheTests {
         let cache = ElementDetectionCache(ttl: 1.5) { now }
         let key = ElementDetectionCache.Key(windowID: 7, processID: pid_t(42), allowWebFocus: false)
 
-        cache.store([Self.element(id: "new-value")], for: key)
+        cache.store([Self.element(id: "new-value")], for: key, windowBounds: self.bounds)
         now.addTimeInterval(0.6)
 
         #expect(
             cache.elements(
                 for: key,
+                windowBounds: self.bounds,
                 invalidatedThrough: Date(timeIntervalSince1970: 999.9))?.map(\.id) == ["new-value"])
     }
 
@@ -425,11 +465,11 @@ struct ElementDetectionCacheTests {
         let focusedKey = ElementDetectionCache.Key(windowID: 7, processID: pid_t(42), allowWebFocus: true)
         let unfocusedKey = ElementDetectionCache.Key(windowID: 7, processID: pid_t(42), allowWebFocus: false)
 
-        cache.store([Self.element(id: "focused")], for: focusedKey)
-        cache.store([Self.element(id: "unfocused")], for: unfocusedKey)
+        cache.store([Self.element(id: "focused")], for: focusedKey, windowBounds: self.bounds)
+        cache.store([Self.element(id: "unfocused")], for: unfocusedKey, windowBounds: self.bounds)
 
-        #expect(cache.elements(for: focusedKey)?.map(\.id) == ["focused"])
-        #expect(cache.elements(for: unfocusedKey)?.map(\.id) == ["unfocused"])
+        #expect(cache.elements(for: focusedKey, windowBounds: self.bounds)?.map(\.id) == ["focused"])
+        #expect(cache.elements(for: unfocusedKey, windowBounds: self.bounds)?.map(\.id) == ["unfocused"])
     }
 
     @Test
@@ -446,10 +486,10 @@ struct ElementDetectionCacheTests {
             processStartIdentity: 101,
             allowWebFocus: false)
 
-        cache.store([Self.element(id: "original")], for: original)
+        cache.store([Self.element(id: "original")], for: original, windowBounds: self.bounds)
 
-        #expect(cache.elements(for: original)?.map(\.id) == ["original"])
-        #expect(cache.elements(for: replacement) == nil)
+        #expect(cache.elements(for: original, windowBounds: self.bounds)?.map(\.id) == ["original"])
+        #expect(cache.elements(for: replacement, windowBounds: self.bounds) == nil)
     }
 
     private static func element(id: String) -> DetectedElement {
