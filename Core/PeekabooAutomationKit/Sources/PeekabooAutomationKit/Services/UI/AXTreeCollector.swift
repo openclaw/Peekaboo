@@ -49,14 +49,6 @@ struct AXTreeCollector {
         }
     }
 
-    private static let textualRoles: Set<String> = [
-        "axstatictext",
-        "axtext",
-        "axbutton",
-        "axlink",
-        "axdescription",
-        "axunknown",
-    ]
     private static let textFieldRoles: Set<String> = [
         "axtextfield",
         "axtextarea",
@@ -249,7 +241,7 @@ struct AXTreeCollector {
     }
 
     private func textualDescendants(of element: Element, depth: Int = 0, limit: Int = 4) -> [String] {
-        guard depth < 3, limit > 0, !Task.isCancelled,
+        guard depth < ElementLabelResolver.descendantDepth, limit > 0, !Task.isCancelled,
               let children = element.children(), !children.isEmpty
         else {
             return []
@@ -258,7 +250,7 @@ struct AXTreeCollector {
         var results: [String] = []
         for child in children {
             if let role = child.role()?.lowercased(),
-               Self.textualRoles.contains(role)
+               ElementLabelResolver.textualRoles.contains(role)
             {
                 if let candidate = child.title() ?? child.label() ?? child.stringValue() ?? child.descriptionText() {
                     let normalized = candidate.trimmingCharacters(in: .whitespacesAndNewlines)

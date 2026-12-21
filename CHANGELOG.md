@@ -45,6 +45,11 @@
 - Honor long `--wait-for` values in foreground clicks over Bridge so a match or an element-not-found result can arrive after 10 seconds. #1289.
 - Show the correct display and active Space for each monitor in CLI and MCP Space listings, and switch Spaces on the destination display. #1288.
 - Speed up application menu listings by reading each menu item’s properties and children in one Accessibility request. #1259.
+- Show names such as “Allow” in `see --tree` and MCP `inspect_ui` when a button exposes its text only through a child element. #1295.
+- Let long `peekaboo press --hold` requests finish over the Bridge without releasing the key early at the default 10-second timeout. #1293.
+- Stop `click --foreground` from clicking an element in another instance of the same app or a different window when focus changes. #1296.
+- Reduce disk reads after desktop actions and speed up window listing when many windows share the same bounds. #1302.
+- Give `menubar click --verify` its full popover polling time when macOS is slow to list displays. #1303.
 
 ## 4.9.12 - 2026-12-13
 

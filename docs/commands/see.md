@@ -169,6 +169,10 @@ text never turns missing Accessibility evidence into a false completeness claim.
 
 For agent and automation runs, pass `--path` to a known temporary file when using `see` so capture artifacts land at one exact caller-owned path. Use `peekaboo see --tree --no-screenshot --json` when you need AX metadata without a screenshot artifact.
 
+When a button has no meaningful label of its own, background inspection uses the first readable text it encounters
+up to three levels below the button before falling back to its identifier. This also applies to MCP `inspect_ui`.
+Only elements reached within the current traversal limits can supply text.
+
 Passive background observations retry one resolve-and-capture transaction when the target's exact receipt changes during capture, then fail closed if it changes again. Foreground capture, explicit web-focus fallback, and menu-opening observations never retry because they can mutate visible desktop state.
 
 Classic (`cg`) window capture excludes attached windows and checks the returned raster against the selected

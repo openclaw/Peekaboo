@@ -294,9 +294,31 @@ struct DaemonControlTransportTests {
     @Test(arguments: [false, true])
     func `shutdown deadline covers stalled handshake and late status`(lateStatus: Bool) async throws {
         let probe: [[ScriptedBridgePeer.Step]] = lateStatus ? [
+            [.respond(.handshake(Self.handshake))],
+            [.delay(seconds: 0.8), .respond(.daemonStatus(.init(running: false)))],
+        ] : [[.idle(seconds: 2)]]
+        let peer = try await self.expectShutdownProbeTimeout(probe)
+        #expect(await peer.acceptedConnectionCount == (lateStatus ? 4 : 3))
+        let data = try #require(await peer.requests.last)
+        let request = try JSONDecoder.peekabooBridgeDecoder().decode(PeekabooBridgeRequest.self, from: data)
+        switch (lateStatus, request) {
+        case (false, .handshake), (true, .daemonStatus):
+            break
+        default:
+            Issue.record("The shutdown probe timed out on the wrong request")
+        }
+    }
+
+    @Test
+    func `shutdown deadline is shared by handshake and status`() async throws {
+        // A delayed handshake can consume the entire budget before the status connection opens.
+        _ = try await self.expectShutdownProbeTimeout([
             [.delay(seconds: 0.4), .respond(.handshake(Self.handshake))],
             [.delay(seconds: 0.4), .respond(.daemonStatus(.init(running: false)))],
-        ] : [[.idle(seconds: 2)]]
+        ])
+    }
+
+    private func expectShutdownProbeTimeout(_ probe: [[ScriptedBridgePeer.Step]]) async throws -> ScriptedBridgePeer {
         let peer = try ScriptedBridgePeer(scripts: [
             [.respond(.handshake(Self.handshake))], [.respond(.bool(true))],
         ] + probe)
@@ -310,9 +332,9 @@ struct DaemonControlTransportTests {
         await peer.stop()
         #expect(error?.code == .timeout)
         #expect(error?.message.contains("accepted stop request") == false)
-        #expect(await peer.acceptedConnectionCount == (lateStatus ? 4 : 3))
         #expect(elapsed >= .milliseconds(450))
         #expect(elapsed < .milliseconds(750))
+        return peer
     }
 
     @Test

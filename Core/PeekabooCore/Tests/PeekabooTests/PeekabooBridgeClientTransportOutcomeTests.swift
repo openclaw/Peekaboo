@@ -610,6 +610,9 @@ struct PeekabooBridgeClientTransportOutcomeTests {
             .click,
             .permissionsStatus,
             .targetedClick,
+            .hotkey,
+            .targetedHotkey,
+            .exactWindowTargetedHotkey,
             .moveMouse,
             .browserConnect,
             .browserExecute,
@@ -866,5 +869,89 @@ extension PeekabooBridgeClientTransportOutcomeTests {
             throw error
         }
         await peer.waitUntilFinished()
+    }
+}
+
+extension PeekabooBridgeClientTransportOutcomeTests {
+    @Test
+    func `hotkey deadline covers the hold and release without shortening a longer timeout`() {
+        func timeout(_ hold: Int, defaultSeconds: TimeInterval = 10) -> TimeInterval? {
+            PeekabooBridgeClient.hotkeyRequestTimeout(
+                for: .hotkey(.init(keys: "return", holdDuration: hold)), defaultTimeoutSec: defaultSeconds)
+        }
+
+        #expect(timeout(15000) == 18)
+        #expect(timeout(250, defaultSeconds: 0.1) == 3.25)
+        #expect(timeout(50) == 10)
+        #expect(timeout(15000, defaultSeconds: 30) == 30)
+        #expect(timeout(15000, defaultSeconds: 0) == nil)
+        #expect(timeout(0) == nil)
+        #expect(timeout(Int.max) == nil)
+    }
+
+    @Test
+    func `foreground hotkey waits for key release beyond the client default`() async throws {
+        try await Self.expectHeldHotkey(.hotkey, delivery: .init(mechanism: .globalEvents, mode: .foreground)) {
+            try await $0.hotkeyWithOutcome(keys: "return", holdDuration: 250)
+        }
+    }
+
+    @Test
+    func `process hotkey waits for key release beyond the client default`() async throws {
+        let identity = ApplicationProcessIdentity(processIdentifier: 420, processStartIdentity: 9001)
+        try await Self.expectHeldHotkey(
+            .targetedHotkey, delivery: .init(mechanism: .processTargetedEvents, mode: .background))
+        {
+            try await $0.hotkeyWithOutcome(keys: "return", holdDuration: 250, expectedProcessIdentity: identity)
+        }
+    }
+
+    @Test
+    func `focused window hotkey waits for key release beyond the client default`() async throws {
+        let target = try await BridgeInputCapabilityFixture.exactTarget().keyboardTarget
+        try await Self.expectHeldHotkey(
+            .exactWindowTargetedHotkey, delivery: .init(mechanism: .windowTargetedEvents, mode: .background))
+        {
+            try await $0.hotkeyWithOutcome(keys: "return", holdDuration: 250, target: target)
+        }
+    }
+
+    @Test
+    func `disconnect during a hotkey hold remains indeterminate and retry unsafe`() async throws {
+        let peer = try Self.receiptlessPeer(steps: [.close])
+        let client = PeekabooBridgeClient(socketPath: peer.socketPath, requestTimeoutSec: 1)
+        try await Self.negotiateReceiptless(client)
+
+        do {
+            _ = try await client.hotkeyWithOutcome(keys: "return", holdDuration: 15000)
+            Issue.record("Expected response EOF")
+        } catch let failure as DesktopActionFailure {
+            Self.expectResponseLostFailure(failure)
+        }
+        await peer.waitUntilFinished()
+        #expect(await peer.requests.count == 2)
+    }
+
+    private static func expectHeldHotkey(
+        _ operation: PeekabooBridgeOperation,
+        delivery: DesktopActionOutcome.Delivery,
+        send: (PeekabooBridgeClient) async throws -> UIAutomationActionResult<Void>) async throws
+    {
+        let outcome = DesktopActionOutcome.dispatchedUnverified(
+            route: .bridge, delivery: delivery, evidence: .deliveryAccepted, unitCount: .init(2))
+        let peer = try ScriptedBridgePeer(scripts: [
+            [.respond(.handshake(self.projectedReceiptlessHandshake))],
+            [.delay(seconds: 0.25), .respond(.projectedAction(.init(response: .ok, outcome: outcome.projection)))],
+        ])
+        let client = PeekabooBridgeClient(socketPath: peer.socketPath, requestTimeoutSec: 0.1)
+        try await self.negotiateReceiptless(client)
+
+        let result = try await send(client)
+        await peer.waitUntilFinished()
+        #expect(result.outcome == outcome)
+        let operations = try await peer.requests.dropFirst().map {
+            try JSONDecoder.peekabooBridgeDecoder().decode(PeekabooBridgeRequest.self, from: $0).operation
+        }
+        #expect(operations == [operation])
     }
 }
