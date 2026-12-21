@@ -57,6 +57,10 @@ The same action tools are available to CLI users as `peekaboo set-value`, `peeka
 (`actionFirst` or `actionOnly`). They are hidden under `synthFirst` or `synthOnly`, because these operations do not
 have a synthetic-input equivalent.
 
+Background-only servers list the nested `agent` tool when tool filters allow it. Foreground-authorized servers
+and unrestricted embedded contexts omit it. Choose a model that supports tool calls or omit `model` to use the
+configured default for a new task or the saved model when resuming a session.
+
 Supported transports:
 
 - **stdio**: supported and default.
@@ -83,8 +87,8 @@ provide a filesystem path for binary clipboard data. The separate CLI `clipboard
 
 ## Analyzing existing image files
 
-The `analyze` tool accepts existing `.png`, `.jpg`, `.jpeg`, and `.webp` files. Image-file analysis accepts
-at most **10 MiB (10,485,760 bytes)** of raw file data, including files exactly at that limit. Resize or compress
+The `analyze` tool requires both `question` and `image_path`. Supply the path to an existing `.png`, `.jpg`, `.jpeg`,
+or `.webp` file. The file size limit is **10 MiB (10,485,760 bytes)** of raw data, inclusive. Resize or compress
 larger images before retrying. Directories and special files such as FIFOs are rejected before provider dispatch;
 ordinary readable regular files, including symlinks and hardlinks to them, remain supported.
 

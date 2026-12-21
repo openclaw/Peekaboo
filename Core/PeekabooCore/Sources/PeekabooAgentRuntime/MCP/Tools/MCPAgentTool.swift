@@ -63,10 +63,8 @@ public struct MCPAgentTool: MCPTool {
                     description: "Task to perform in natural language (omit when only listing sessions)"),
                 "model": SchemaBuilder.string(
                     description: """
-                    OpenAI model to use (e.g., gpt-5.6, gpt-5-mini).
-                    Call `list_models` first to see available presets and descriptions.
-                    Choose 'FastChat' for quick responses, 'DeepAnalysis' for complex reasoning, etc.
-                    If omitted, the tool auto-selects the first mode-compatible preset.
+                    Optional model ID resolved using the server configuration. The model must support tool calls.
+                    Omit to use the configured default for a new task or the saved model when resuming a session.
                     """),
                 "quiet": SchemaBuilder.boolean(
                     description: "Quiet mode - only show final result",
