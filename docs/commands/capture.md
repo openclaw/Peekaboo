@@ -15,6 +15,8 @@ read_when:
 
 Each command produces a "capture": a set of screenshots, a `contact.png` file with thumbnails, and a [`metadata.json`](#metadatajson) with a summary of the capture. For `capture action`, an `action.json` is also written with details of the action performed.
 
+When you use the default output location, `--autoclean` removes only expired, inactive sessions marked by Peekaboo. It leaves older unmarked sessions and unrelated files alone. Supplying `--path` keeps the output outside automatic cleanup and skips cleanup of other sessions.
+
 ## `capture live`
 
 `capture live` takes a series of screenshots of a screen, window, or region of the screen. It samples faster (`--active-fps`) while the image is changing and slower (`--idle-fps`) while it is still.
