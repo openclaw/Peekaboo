@@ -5,7 +5,7 @@
 - Update Chrome DevTools MCP to 1.17.0 and Puppeteer to 26.3.0. Browser connections honor the remaining handshake deadline. The same 31 raw tools remain available and screencasts stay limited to the target page.
 - Reduce CPU work and temporary memory when watch mode locates motion in changed frames.
 - Skip motion mask allocation and similarity scoring when consecutive watch frames have identical luma samples.
-- Keep CLI and MCP settings intact when changing visualizer feedback in the Mac app, and preserve the element box preference when switching providers.
+- Keep CLI and MCP settings intact when changing visualizer feedback in the Mac app, and preserve the element box preference when switching providers. #1266.
 
 ## 4.9.12 - 2026-12-13
 
