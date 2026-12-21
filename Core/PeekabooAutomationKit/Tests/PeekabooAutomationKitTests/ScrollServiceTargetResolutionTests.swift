@@ -195,9 +195,9 @@ struct ScrollServiceTargetResolutionTests {
         }.count == 33)
     }
 
-    @Test
+    @Test(arguments: ["S1", "lis", "  List  "])
     @MainActor
-    func `background targeted scroll uses only Accessibility action`() async throws {
+    func `background targeted scroll uses only Accessibility action`(target: String) async throws {
         let element = DetectedElement(
             id: "S1",
             type: .other,
@@ -218,7 +218,7 @@ struct ScrollServiceTargetResolutionTests {
         let result = try await service.scroll(ScrollRequest(
             direction: .down,
             amount: 3,
-            target: "S1",
+            target: target,
             snapshotId: Self.snapshotID))
 
         #expect(result.path == .action)
@@ -483,16 +483,18 @@ struct ScrollServiceTargetResolutionTests {
         #expect(synthetic.events.isEmpty)
     }
 
-    @Test
+    @Test(arguments: ["ocr_1", "August", "holiday", "calendar-date"])
     @MainActor
-    func `foreground OCR target refuses before pointer motion or scroll dispatch`() async throws {
+    func `foreground OCR target refuses before pointer motion or scroll dispatch`(target: String) async throws {
         let element = DetectedElement(
             id: "ocr_1",
             type: .staticText,
             label: "August",
+            value: "holiday",
             bounds: CGRect(x: 10, y: 20, width: 100, height: 20),
             attributes: [
                 "description": "ocr",
+                "identifier": "calendar-date",
                 "confidence": "0.93",
             ])
         let result = ElementDetectionResult(
@@ -510,18 +512,44 @@ struct ScrollServiceTargetResolutionTests {
             try await service.scroll(ScrollRequest(
                 direction: .down,
                 amount: 1,
-                target: "ocr_1",
+                target: target,
                 smooth: true,
                 snapshotId: Self.snapshotID,
                 foreground: true))
             Issue.record("Expected OCR semantic evidence refusal")
         } catch let PeekabooError.invalidInput(message) {
+            #expect(target == "ocr_1")
             #expect(message.contains("semantic evidence"))
+        } catch let PeekabooError.elementNotFound(query) {
+            #expect(target != "ocr_1")
+            #expect(query == target)
         } catch {
             Issue.record("Unexpected error: \(error)")
         }
 
         #expect(synthetic.events.isEmpty)
+    }
+
+    @Test(arguments: ["S1", "lis"])
+    @MainActor
+    func `foreground ID and AX query share moved window geometry and lookup cost`(target: String) async throws {
+        let snapshots = try await SnapshotMutationRecordingManager(
+            wrapping: InMemorySnapshotManager.containing(Self.exactDetectionResult(element: Self.scrollElement())))
+        let synthetic = ScrollRecordingSyntheticInputDriver()
+        let service = ScrollService(snapshotManager: snapshots, syntheticInputDriver: synthetic)
+        let tracker = ScrollWindowTracker()
+        try await WindowMovementTrackingProviderScope.withProvider(tracker) {
+            _ = try await service.scroll(ScrollRequest(
+                direction: .down,
+                amount: 1,
+                target: target,
+                snapshotId: Self.snapshotID,
+                foreground: true))
+        }
+
+        let point = CGPoint(x: 180, y: 250)
+        #expect(synthetic.events == [.move(point), .scroll(deltaX: 0, deltaY: -50, at: point)])
+        #expect(snapshots.getDetectionResultCalls == [Self.snapshotID, Self.snapshotID])
     }
 
     @Test
@@ -1049,6 +1077,13 @@ extension ScrollServiceTargetResolutionTests {
                         processStartIdentity: processStartIdentity),
                     windowID: 42,
                     bounds: bounds).coordinateContext : nil))
+    }
+}
+
+private final class ScrollWindowTracker: WindowTrackingProviding {
+    func windowBounds(for windowID: CGWindowID) -> CGRect? {
+        #expect(windowID == 42)
+        return CGRect(x: 10, y: 20, width: 800, height: 600)
     }
 }
 

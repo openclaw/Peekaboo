@@ -225,6 +225,14 @@ struct AgentObservationProjectionTests {
         #expect(AgentToolMCPBridge.providerContextMessages(inspect.messages()) == inspect.messages())
     }
 
+    @Test
+    func `see omission keeps both representations`() throws {
+        let fixture = try ObservationProjectionFixture(toolName: "see", count: 250)
+        #expect(fixture.text.contains("additional elements omitted from text output"))
+        let messages = fixture.messages()
+        #expect(AgentToolMCPBridge.providerContextMessages(messages) == messages)
+    }
+
     private static func result(in messages: [ModelMessage]) throws -> AgentToolResult {
         let results = messages.compactMap { message -> AgentToolResult? in
             guard case let .toolResult(result)? = message.content.first else { return nil }
