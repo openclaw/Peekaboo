@@ -8,12 +8,27 @@ struct EmptyCoordinateComponentTests {
     @Test(arguments: ["1,,2", ",1,2", "1,2,", "1,2,3"])
     func `move and drag reject an empty coordinate component`(_ raw: String) async throws {
         let context = await MCPToolTestHelpers.makeContext()
-        #expect(throws: CoordinateParseError.self) {
+        let moveError = #expect(throws: CoordinateParseError.self) {
             try MoveTool(context: context).parseCoordinates(raw, parameterName: "coordinates")
         }
-        #expect(throws: CoordinateParseError.self) {
+        let dragError = #expect(throws: CoordinateParseError.self) {
             try DragTool(context: context).parseCoordinates(raw, parameterName: "from")
         }
+        #expect(moveError?.message == "Invalid coordinates format. Use 'x,y' (e.g., '100,200') or 'center'")
+        #expect(dragError?.message == "Invalid from coordinates format. Use 'x,y' (e.g., '100,200')")
+    }
+
+    @Test(arguments: ["1,", ",2", ","])
+    func `move and drag report a missing number in a two-field pair`(_ raw: String) async {
+        let context = await MCPToolTestHelpers.makeContext()
+        let moveError = #expect(throws: CoordinateParseError.self) {
+            try MoveTool(context: context).parseCoordinates(raw, parameterName: "coordinates")
+        }
+        let dragError = #expect(throws: CoordinateParseError.self) {
+            try DragTool(context: context).parseCoordinates(raw, parameterName: "from")
+        }
+        #expect(moveError?.message == "Invalid coordinates. Both x and y must be valid numbers")
+        #expect(dragError?.message == "Invalid from coordinates. Both x and y must be valid numbers")
     }
 
     @Test

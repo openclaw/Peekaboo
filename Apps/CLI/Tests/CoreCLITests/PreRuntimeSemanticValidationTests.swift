@@ -107,7 +107,7 @@ struct PreRuntimeSemanticValidationTests {
 
     @Test
     func `move keeps spaces around a finite coordinate pair`() throws {
-        #expect(MoveCommand.parseCoordinates(" -5.5 , 20 ") == CGPoint(x: -5.5, y: 20))
+        #expect(CoordinatePair.parse(" -5.5 , 20 ") == CGPoint(x: -5.5, y: 20))
         let resolved = try CommanderRuntimeRouter.resolve(argv: [
             "peekaboo", "move", "--at", " -5.5 , 20 ", "--foreground", "--no-remote", "--json",
         ])

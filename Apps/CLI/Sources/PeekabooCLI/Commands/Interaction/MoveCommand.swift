@@ -44,7 +44,7 @@ struct MoveCommand: ActionOutputFormattable, ErrorHandlingCommand, OutputFormatt
             )
         }
 
-        if let coordString = self.at, Self.parseCoordinates(coordString) == nil {
+        if let coordString = self.at, CoordinatePair.parse(coordString) == nil {
             throw ValidationError("Invalid coordinates format. Use: x,y")
         }
 
@@ -156,7 +156,7 @@ struct MoveCommand: ActionOutputFormattable, ErrorHandlingCommand, OutputFormatt
     private func resolveTarget() async throws -> MoveExecutionTargetResolution {
         if let coordString = self.at {
             let focusResult = try await self.focusForCoordinateTarget()
-            guard let inputPoint = Self.parseCoordinates(coordString) else {
+            guard let inputPoint = CoordinatePair.parse(coordString) else {
                 throw ValidationError("Invalid coordinates format. Use: x,y")
             }
             let x = inputPoint.x
@@ -256,12 +256,6 @@ struct MoveCommand: ActionOutputFormattable, ErrorHandlingCommand, OutputFormatt
         let roleDescription = element.type.rawValue.replacingOccurrences(of: "_", with: " ").capitalized
         let label = element.label ?? element.value ?? element.id
         return "\(roleDescription): \(label)"
-    }
-}
-
-extension MoveCommand {
-    static func parseCoordinates(_ coords: String) -> CGPoint? {
-        FiniteCoordinatePair.parse(coords)
     }
 }
 

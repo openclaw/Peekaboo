@@ -2,6 +2,7 @@ import Commander
 import CoreGraphics
 import Foundation
 import PeekabooCore
+import PeekabooFoundation
 
 extension ClickCommand: PreRuntimeValidatingCommand {
     func validateBeforeRuntime() throws {
@@ -119,7 +120,7 @@ extension ClickCommand: PreRuntimeValidatingCommand {
     }
 
     static func parseCoordinates(_ coords: String) -> CGPoint? {
-        FiniteCoordinatePair.parse(coords)
+        CoordinatePair.parse(coords)
     }
 
     private static func nonEmptyClickSelector(_ value: String?) -> String? {

@@ -114,7 +114,7 @@ enum InteractionTargetPointResolver {
 
     private static func parsedCoordinateResolution(_ coordinateString: String) throws
     -> InteractionTargetPointResolution {
-        guard let point = FiniteCoordinatePair.parse(coordinateString) else {
+        guard let point = CoordinatePair.parse(coordinateString) else {
             throw Commander.ValidationError("Invalid coordinates format: '\(coordinateString)'. Expected 'x,y'")
         }
 
