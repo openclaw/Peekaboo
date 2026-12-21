@@ -21,7 +21,7 @@ struct WatchCaptureFrame {
         imageData: Data,
         metadata: CaptureMetadata,
         preservePNG: Bool = true,
-        transform: (CGImage) -> CGImage)
+        transform: (CGImage) throws -> CGImage) rethrows
     {
         self.metadata = metadata
         self.motionBoxes = nil
@@ -32,7 +32,7 @@ struct WatchCaptureFrame {
             self.sourcePNG = nil
             return
         }
-        let image = transform(decoded)
+        let image = try transform(decoded)
         self.cgImage = image
         self.sourcePNG = preservePNG && image === decoded &&
             imageData.count <= CaptureArtifactIntegrityValidator.maximumPNGBytes &&
@@ -135,7 +135,7 @@ struct WatchCaptureFrameProvider {
             }
         }
 
-        return (
+        return try (
             WatchCaptureFrame(
                 imageData: result.imageData,
                 metadata: result.metadata,
@@ -151,7 +151,7 @@ struct WatchCaptureFrameProvider {
         guard let image = output.cgImage else {
             return (WatchCaptureFrame(cgImage: nil, metadata: output.metadata, motionBoxes: nil), nil)
         }
-        return (
+        return try (
             WatchCaptureFrame(
                 cgImage: self.capResolutionIfNeeded(image),
                 metadata: output.metadata,
@@ -159,15 +159,18 @@ struct WatchCaptureFrameProvider {
             nil)
     }
 
-    private func capResolutionIfNeeded(_ image: CGImage) -> CGImage {
-        guard let cap = self.options.resolutionCap else { return image }
+    private func capResolutionIfNeeded(_ image: CGImage) throws -> CGImage {
+        guard let cap = self.options.resolutionCap?.rounded(.down) else { return image }
         let width = CGFloat(image.width)
         let height = CGFloat(image.height)
         let maxDimension = max(width, height)
         guard maxDimension > cap else { return image }
         let scale = cap / maxDimension
         let newSize = CGSize(width: width * scale, height: height * scale)
-        return WatchCaptureArtifactWriter.resize(image: image, to: newSize) ?? image
+        guard let resized = WatchCaptureArtifactWriter.resize(image: image, to: newSize) else {
+            throw PeekabooError.captureFailed(reason: "Failed to resize frame to the requested resolution cap")
+        }
+        return resized
     }
 
     private func exactWindowIdentity() throws -> WindowMutationIdentity {
