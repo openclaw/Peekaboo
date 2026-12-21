@@ -9,7 +9,10 @@ extension MoveTool {
     @MainActor
     func getCenterOfScreen() throws -> CGPoint {
         guard let mainScreen = self.context.screens.primaryScreen else {
-            throw CoordinateParseError(message: "Unable to determine main screen dimensions")
+            throw DesktopActionFailure.preDispatchRefusal(
+                reason: .targetUnavailable,
+                message: "Unable to determine main screen dimensions. " +
+                    "Pass coordinates, or connect a display and try center again.")
         }
 
         let screenFrame = mainScreen.frame
