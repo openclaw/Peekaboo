@@ -8,10 +8,11 @@ struct SpaceWindowMutationDispatcherTests {
     @Test
     func `Space records keep source order and prefer managed IDs`() {
         let records: [Any] = [
-            9, ["ManagedSpaceID": 5, "id64": 6, "id": 7], "unsupported",
+            Int64(9), ["ManagedSpaceID": 5, "id64": 6, "id": 7], "unsupported",
             ["ManagedSpaceID": "invalid", "id64": 2, "id": 3], ["id": 4], ["other": 1], 9,
+            ["ManagedSpaceID": -1], false, ["id64": UInt64.max],
         ]
-        #expect(records.compactMap(SpaceManagementService.spaceID(from:)) == [9, 5, 2, 4, 9])
+        #expect(records.compactMap(SpaceManagementService.spaceID(from:)) == [9, 5, 2, 4, 9, UInt64.max])
     }
 
     @Test
@@ -89,8 +90,8 @@ struct SpaceWindowMutationDispatcherTests {
                     destinationExists: { _ in true },
                     validateIdentity: { _ in true },
                     spaceIDsForWindow: { [22] },
-                    activeSpaceID: { 11 },
-                    setCurrentSpace: { _ in didSwitch.withLock { $0 = true } },
+                    displayMapping: { SpaceDisplayFixture.mapping() },
+                    setCurrentSpace: { _, _ in didSwitch.withLock { $0 = true } },
                     settle: {}))
         }
 
@@ -394,8 +395,8 @@ struct SpaceWindowMutationDispatcherTests {
                         return validations.removeFirst()
                     },
                     spaceIDsForWindow: { events.append("memberships"); return [22] },
-                    activeSpaceID: { events.append("active"); return 11 },
-                    setCurrentSpace: { _ in events.append("set") },
+                    displayMapping: { events.append("mapping"); return SpaceDisplayFixture.mapping() },
+                    setCurrentSpace: { _, _ in events.append("set") },
                     settle: { events.append("settle") }))
             Issue.record("Expected final generation validation to refuse the switch")
         } catch let failure as DesktopActionFailure {
@@ -405,12 +406,12 @@ struct SpaceWindowMutationDispatcherTests {
 
         #expect(events == [
             "memberships",
-            "active",
+            "mapping",
             "destination",
             "validate:1234",
             "memberships",
             "validate:1234",
-            "active",
+            "mapping",
             "destination",
             "memberships",
             "validate:1234",
@@ -433,8 +434,8 @@ struct SpaceWindowMutationDispatcherTests {
                         membershipReads += 1
                         return membershipReads < 3 ? [22] : [33]
                     },
-                    activeSpaceID: { 11 },
-                    setCurrentSpace: { _ in didSwitch = true },
+                    displayMapping: { SpaceDisplayFixture.mapping() },
+                    setCurrentSpace: { _, _ in didSwitch = true },
                     settle: {}))
             Issue.record("Expected final Space membership drift to refuse the switch")
         } catch let failure as DesktopActionFailure {
@@ -459,17 +460,61 @@ struct SpaceWindowMutationDispatcherTests {
                 destinationExists: { $0 == 22 },
                 validateIdentity: { candidate in validated.append(candidate); return true },
                 spaceIDsForWindow: { [22] },
-                activeSpaceID: { 11 },
-                setCurrentSpace: { events.append("set:\($0)") },
+                displayMapping: { SpaceDisplayFixture.mapping() },
+                setCurrentSpace: { events.append("set:\($0):\($1)") },
                 settle: { events.append("settle") }))
 
         #expect(validated == [identity, identity, identity])
-        #expect(events == ["set:22", "settle"])
+        #expect(events == ["set:\(SpaceDisplayFixture.secondary):22", "settle"])
         #expect(result.outcome == .dispatchedUnverified(
             delivery: .init(mechanism: .nativeFramework, mode: .foreground),
             evidence: .deliveryAccepted,
             unitCount: .one))
         #expect(result.targetIdentity?.exactWindow?.identity == identity)
+    }
+
+    @Test
+    func `active secondary membership avoids switching from a different display`() async throws {
+        let result = try await SpaceWindowMutationDispatcher.switchToWindowSpace(
+            windowID: 4040,
+            expectedIdentity: Self.identity(),
+            backend: .init(
+                destinationExists: { $0 == 21 },
+                validateIdentity: { _ in true },
+                spaceIDsForWindow: { [22, 21] },
+                displayMapping: { SpaceDisplayFixture.mapping() },
+                setCurrentSpace: { _, _ in Issue.record("Unexpected switch") },
+                settle: { Issue.record("Unexpected settle") }))
+        #expect(result.outcome == .confirmedNoChange())
+        #expect(result.targetIdentity?.exactWindow?.identity == Self.identity())
+    }
+
+    @Test(arguments: ["unknown", SpaceDisplayFixture.primary])
+    func `unresolved or changed display at the switch boundary refuses with the exact receipt`(
+        identifier: String) async throws
+    {
+        var reads = 0
+        do {
+            _ = try await SpaceWindowMutationDispatcher.switchToWindowSpace(
+                windowID: 4040,
+                expectedIdentity: Self.identity(),
+                backend: .init(
+                    destinationExists: { $0 == 22 },
+                    validateIdentity: { _ in true },
+                    spaceIDsForWindow: { [22] },
+                    displayMapping: {
+                        reads += 1
+                        return reads == 1 ? SpaceDisplayFixture.mapping() :
+                            SpaceDisplayFixture.mapping(secondaryIdentifier: identifier)
+                    },
+                    setCurrentSpace: { _, _ in Issue.record("Unexpected switch") },
+                    settle: { Issue.record("Unexpected settle") }))
+            Issue.record("Expected a pre-dispatch refusal")
+        } catch let failure as DesktopActionFailure {
+            #expect(failure.outcome == .refused(reason: .targetUnavailable))
+            #expect(failure.targetReceipt == Self.targetReceipt)
+        }
+        #expect(reads == 2)
     }
 
     @Test

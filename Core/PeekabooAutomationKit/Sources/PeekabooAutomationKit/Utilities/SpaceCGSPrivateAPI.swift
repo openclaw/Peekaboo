@@ -94,7 +94,7 @@ func CGSRemoveWindowsFromSpaces(_ cid: CGSConnectionID, _ windows: CFArray, _ sp
 
 /// Returns information about managed display spaces
 @_silgen_name("CGSCopyManagedDisplaySpaces")
-func CGSCopyManagedDisplaySpaces(_ cid: CGSConnectionID) -> CFArray
+func CGSCopyManagedDisplaySpaces(_ cid: CGSConnectionID) -> CFArray?
 
 /// Get the level (z-order) of a window
 @_silgen_name("CGSGetWindowLevel")
