@@ -1,4 +1,5 @@
 import Foundation
+@_spi(Capture) import PeekabooAutomationKit
 import PeekabooCore
 
 extension CaptureCommandSettings {
@@ -9,7 +10,7 @@ extension CaptureCommandSettings {
         let heartbeat = max(self.heartbeat?.seconds ?? 5, 0)
         let quiet = max(self.quiet?.roundedMilliseconds ?? 1000, 0)
         let maxFrames = max(self.maxFrames ?? 800, 1)
-        let resolutionCap = self.resolutionCap ?? 1440
+        let resolutionCap = try CaptureOptions.resolvedResolutionCap(self.resolutionCap)
         let diffStrategy = try CaptureCommandOptionParser.diffStrategy(self.diffStrategy)
         let diffBudgetMs = self.diffBudget?.roundedMilliseconds ?? (diffStrategy == .quality ? 30 : nil)
         let maxMb = self.maxMb.flatMap { $0 > 0 ? $0 : nil }

@@ -20,6 +20,10 @@ and exact keyboard window. Losing focus before the first write refuses safely; l
 text edit stops before selection or further input, retaining the retry-unsafe accepted prefix.
 Value confirmation checks the same receiver again after fetching its value; focus or window drift cannot be
 confirmed using the earlier receiver metadata.
+Background Accessibility edits use the field's exact UTF-16 selection. Both endpoints must fall on Unicode
+scalar boundaries in the current text. An explicit selection can cover part of a composed character, but
+arrow and delete keys need a character boundary to step from a collapsed caret. Invalid ranges stop the edit
+without keyboard fallback. If the field provides no selection, insertion still appends at the end.
 Text edits and cursor changes also recheck their source text and selection immediately before mutation. If either
 changes during asynchronous preflight, the unit stops without recomputing or replaying it. These checks do not make
 macOS Accessibility reads and writes an atomic transaction.
@@ -34,8 +38,9 @@ Focused-text edits preserve exact Unicode storage; canonically equivalent text i
 An already-empty clear or already-satisfied caret move contributes no dispatch units. Signed Bridge receipts preserve
 those no-ops while separately accounting for subsequent text writes and keyboard fallback; they do not invent a write
 or reject a delivered text edit merely because its preceding clear needed no work.
-Cancellation prevents starting keyboard fallback or another stroke; an already-started stroke still finishes its
-key-up cleanup, and any accepted prefix remains unsafe to replay.
+Cancellation prevents starting keyboard fallback or another stroke. Foreground typing checks before every character,
+special key, and clear stroke, even with the default zero delay. An already-started stroke finishes its key-up
+cleanup. If any input was accepted, observe the field before retrying to avoid replaying the accepted prefix.
 
 ## Key options
 | Flag | Description |

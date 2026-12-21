@@ -238,10 +238,7 @@ final class PeekabooSettings {
     // MARK: - Visualizer Settings
 
     var visualizerEnabled: Bool = true {
-        didSet {
-            self.save()
-            self.updateConfigFile()
-        }
+        didSet { self.save() }
     }
 
     var visualizerAnimationSpeed: Double = PeekabooSettings.defaultVisualizerAnimationSpeed {
@@ -267,37 +264,26 @@ final class PeekabooSettings {
     }
 
     var visualizerSoundEnabled: Bool = true {
-        didSet {
-            self.save()
-            self.updateConfigFile()
-        }
+        didSet { self.save() }
     }
 
     var agentCursorEnabled: Bool = true {
-        didSet {
-            self.save()
-            self.updateConfigFile()
-        }
+        didSet { self.save() }
     }
 
     var inputHUDEnabled: Bool = true {
-        didSet {
-            self.save()
-            self.updateConfigFile()
-        }
+        didSet { self.save() }
     }
 
     var captureIndicatorsEnabled: Bool = true {
-        didSet {
-            self.save()
-            self.updateConfigFile()
-        }
+        didSet { self.save() }
     }
 
     var elementDetectionEnabled: Bool = false {
         didSet {
+            guard !self.isLoading, self.elementDetectionEnabled != oldValue else { return }
             self.save()
-            self.updateConfigFile()
+            self.persistElementDetectionEnabled()
         }
     }
 
@@ -614,6 +600,19 @@ extension PeekabooSettings {
         }
     }
 
+    private func persistElementDetectionEnabled() {
+        do {
+            try self.configManager.updateConfiguration { config in
+                if config.visualizer == nil {
+                    config.visualizer = Configuration.VisualizerConfig()
+                }
+                config.visualizer?.elementDetectionEnabled = self.elementDetectionEnabled
+            }
+        } catch {
+            print("Failed to update element detection in config.json: \(error)")
+        }
+    }
+
     /// Writes only the Ollama URL. A full settings save would rewrite unrelated keys.
     private func persistOllamaBaseURL() {
         guard !self.isLoading else { return }
@@ -736,13 +735,6 @@ extension PeekabooSettings {
                 }
 
                 self.assignPersistedOllamaBaseURL(to: &config)
-
-                // Mirror the element-box toggle into config.json so the CLI's
-                // dispatch gate (SeeTool) follows the app setting.
-                if config.visualizer == nil {
-                    config.visualizer = Configuration.VisualizerConfig()
-                }
-                config.visualizer?.elementDetectionEnabled = self.elementDetectionEnabled
             }
         } catch {
             print("Failed to update config.json: \(error)")

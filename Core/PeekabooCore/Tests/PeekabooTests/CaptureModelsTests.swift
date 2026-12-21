@@ -1,9 +1,9 @@
 import CoreGraphics
 import Foundation
-import PeekabooAutomationKit
 import Testing
 @testable import PeekabooAgentRuntime
 @testable import PeekabooAutomation
+@testable import PeekabooAutomationKit
 @testable import PeekabooCore
 @testable import PeekabooVisualizer
 
@@ -240,6 +240,27 @@ struct CaptureModelsTests {
         #expect(context.requestedScale == .logical1x)
         #expect(context.nativeScale == 2)
         #expect(context.outputScale == 2)
+    }
+
+    @Test(arguments: [CGFloat(1), CGFloat(2)])
+    func `Classic screen pixels map above the primary display at either scale`(scale: CGFloat) throws {
+        let display = LegacyScreenCaptureOperator.screenDisplayInfo(
+            index: 1,
+            appKitFrame: CGRect(x: 0, y: 900, width: 1440, height: 900),
+            primaryScreenFrame: CGRect(x: 0, y: 0, width: 1440, height: 900),
+            scaleFactor: scale)
+        let metadata = CaptureMetadata(
+            size: CGSize(width: 1440 * scale, height: 900 * scale),
+            mode: .screen,
+            displayInfo: display)
+        let context = CaptureCoordinateContext(metadata: metadata)
+        let center = try CaptureCoordinateMapper.globalPoint(
+            for: CGPoint(x: 720 * scale, y: 450 * scale),
+            in: .imagePixels,
+            context: context)
+
+        #expect(context.logicalBounds == CGRect(x: 0, y: -900, width: 1440, height: 900))
+        #expect(center == CGPoint(x: 720, y: -450))
     }
 
     @Test

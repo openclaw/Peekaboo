@@ -84,12 +84,33 @@ final class OutcomeStubDockService: StubDockService, DockServiceActionResultProv
     var actionOutcome: DesktopActionOutcome?
     var actionTargetIdentity: DesktopTargetIdentity?
     var actionError: (any Error)?
+    private var launchEvidence: [DesktopSelectedLeafEvidence]?
     var removeItemsAfterLaunch = false
     var findItemError: (any Error)?
     private(set) var launchCalls: [String] = []
     private(set) var rightClickCalls: [(app: String, menuItem: String?)] = []
     private(set) var hideCallCount = 0
     private(set) var showCallCount = 0
+
+    func selectLaunchTile(selector: String, bundleIdentifier: String?) throws {
+        guard let target = self.actionTargetIdentity, let item = self.items.first else {
+            throw TestStubError.unimplemented(#function)
+        }
+        self.launchEvidence = try [DesktopSelectedLeafEvidence(
+            kind: .dockItem,
+            normalizedSelector: selector.lowercased(),
+            matchKind: selector == item.title ? .exact : .partial,
+            selectedProcessIdentity: target.processIdentity,
+            selectedIndex: item.index,
+            selectedTitle: item.title,
+            selectedIdentifier: bundleIdentifier,
+            selectedRole: "AXDockItem",
+            selectedSubrole: "AXApplicationDockItem",
+            selectedFrame: CGRect(x: 10, y: 20, width: 40, height: 40),
+            candidateSetSHA256: String(repeating: "a", count: 64),
+            candidateCount: 4
+        )]
+    }
 
     func launchFromDockActionResult(appName: String) async throws -> UIAutomationActionResult<Void> {
         try self.throwActionErrorIfNeeded()
@@ -100,7 +121,8 @@ final class OutcomeStubDockService: StubDockService, DockServiceActionResultProv
         return UIAutomationActionResult(
             payload: (),
             outcome: self.actionOutcome,
-            targetIdentity: self.actionTargetIdentity
+            targetIdentity: self.actionTargetIdentity,
+            selectedLeafEvidence: self.launchEvidence
         )
     }
 

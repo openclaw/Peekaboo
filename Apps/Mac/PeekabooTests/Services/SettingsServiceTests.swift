@@ -148,6 +148,112 @@ struct PeekabooSettingsTests {
 @MainActor
 struct PeekabooSettingsPersistenceTests {
     @Test
+    func `Local visualizer switches leave external configuration byte identical`() throws {
+        try withIsolatedSettingsEnvironment { directory, coordinator in
+            let settings = PeekabooSettings(credentialCoordinator: coordinator)
+            let path = directory.appendingPathComponent("config.json")
+            let external = Data("""
+            {
+              "agent": {"maxTokens": 4096},
+              "aiProviders": {"providers": "openai/fixture"},
+              "visualizer": {"elementDetectionEnabled": true}
+            }
+            """.utf8)
+            let switches: [(ReferenceWritableKeyPath<PeekabooSettings, Bool>, String)] = [
+                (\.visualizerEnabled, "visualizerEnabled"),
+                (\.agentCursorEnabled, "agentCursorEnabled"),
+                (\.inputHUDEnabled, "inputHUDEnabled"),
+                (\.captureIndicatorsEnabled, "captureIndicatorsEnabled"),
+                (\.visualizerSoundEnabled, "visualizerSoundEnabled"),
+            ]
+            for (keyPath, key) in switches {
+                try external.write(to: path)
+                settings[keyPath: keyPath].toggle()
+                #expect(try Data(contentsOf: path) == external, "\(key)")
+                #expect(UserDefaults.standard.object(forKey: "peekaboo.\(key)") as? Bool == settings[keyPath: keyPath])
+            }
+        }
+    }
+
+    @Test
+    func `Element box edits change only the shared element detection key`() throws {
+        try withIsolatedSettingsEnvironment { directory, coordinator in
+            let path = directory.appendingPathComponent("config.json")
+            let settings = PeekabooSettings(credentialCoordinator: coordinator)
+            func configuration(boxes: Bool) -> Data {
+                Data("""
+                {
+                  "agent": {"defaultModel": "fixture", "temperature": 0.3, "maxTokens": 4096},
+                  "aiProviders": {"providers": "openai/fixture", "ollamaBaseUrl": "http://fixture.invalid"},
+                  "visualizer": {"animationSpeed": 1.5, "elementDetectionEnabled": \(boxes)}
+                }
+                """.utf8)
+            }
+            try configuration(boxes: false).write(to: path)
+
+            settings.elementDetectionEnabled = true
+
+            let expectedObject = try #require(JSONSerialization.jsonObject(with: configuration(boxes: true))
+                as? NSDictionary)
+            let saved = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: path)) as? NSDictionary)
+            #expect(saved == expectedObject)
+            #expect(UserDefaults.standard.bool(forKey: "peekaboo.elementDetectionEnabled"))
+        }
+    }
+
+    @Test
+    func `Loading and reassigning element boxes leaves the file untouched`() throws {
+        try withIsolatedSettingsEnvironment { directory, coordinator in
+            let path = directory.appendingPathComponent("config.json")
+            let initial = Data(#"{"visualizer":{"elementDetectionEnabled":true}}"#.utf8)
+            try initial.write(to: path)
+            let settings = PeekabooSettings(credentialCoordinator: coordinator)
+            #expect(settings.elementDetectionEnabled)
+            #expect(try Data(contentsOf: path) == initial)
+
+            let external = Data(#"{"agent":{"maxTokens":4096}}"#.utf8)
+            try external.write(to: path)
+            settings.elementDetectionEnabled = true
+            #expect(try Data(contentsOf: path) == external)
+
+            settings.elementDetectionEnabled = false
+            let saved = try #require(ConfigurationManager.shared.loadConfiguration())
+            #expect(saved.visualizer?.elementDetectionEnabled == false)
+            #expect(saved.agent?.maxTokens == 4096)
+        }
+    }
+
+    @Test
+    func `Element box edits refuse to replace unreadable configuration`() throws {
+        try withIsolatedSettingsEnvironment { directory, coordinator in
+            let settings = PeekabooSettings(credentialCoordinator: coordinator)
+            let path = directory.appendingPathComponent("config.json")
+            let malformed = Data("{".utf8)
+            try malformed.write(to: path)
+
+            settings.elementDetectionEnabled = true
+
+            #expect(try Data(contentsOf: path) == malformed)
+        }
+    }
+
+    @Test
+    func `Provider changes preserve an external element box edit`() throws {
+        try withIsolatedSettingsEnvironment { directory, coordinator in
+            let settings = PeekabooSettings(credentialCoordinator: coordinator)
+            let path = directory.appendingPathComponent("config.json")
+            let external = Data(#"{"visualizer":{"elementDetectionEnabled":true}}"#.utf8)
+            try external.write(to: path)
+
+            settings.selectedProvider = "openai"
+
+            let saved = try #require(ConfigurationManager.shared.loadConfiguration())
+            #expect(saved.aiProviders?.providers?.hasPrefix("openai/") == true)
+            #expect(saved.visualizer?.elementDetectionEnabled == true)
+        }
+    }
+
+    @Test
     func `First migration writes defaults and updates preserve unrelated fields`() throws {
         try withIsolatedSettingsEnvironment { _, coordinator in
             let defaults = UserDefaults.standard

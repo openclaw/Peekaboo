@@ -3,7 +3,7 @@ import PeekabooFoundation
 
 /// Owns the timer and locked admission boundary for both MainActor and detached detection work.
 final class ElementDetectionDeadline<T: Sendable>: @unchecked Sendable {
-    private let deadline: ContinuousClock.Instant
+    let deadline: ContinuousClock.Instant
     private let seconds: TimeInterval
     private let lock = NSLock()
     private var continuation: CheckedContinuation<T, any Error>?

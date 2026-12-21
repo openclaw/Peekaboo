@@ -212,7 +212,7 @@ public final class RemotePeekabooServices: PeekabooServiceProviding {
         self.clipboard = ClipboardService()
         self.configuration = ConfigurationManager.shared
         self.permissions = PermissionsService()
-        self.audioInput = AudioInputService(aiService: PeekabooAIService())
+        self.audioInput = AudioInputService()
         self.screens = screenService
         self.browser = RemoteBrowserMCPClient(
             client: client,

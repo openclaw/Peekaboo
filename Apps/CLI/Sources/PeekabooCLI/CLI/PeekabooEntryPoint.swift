@@ -2,6 +2,7 @@ import Commander
 import CoreGraphics
 import Darwin
 import Foundation
+@_spi(CLI) import PeekabooAutomation
 import PeekabooAutomationKit
 import PeekabooCore
 import PeekabooFoundation
@@ -33,7 +34,9 @@ func executePeekabooCLI(arguments: [String]) async -> Int32 {
 
     return await ResultEnvelopeContext.$isActionCommand.withValue(isActionCommand) {
         do {
-            try await CommanderRuntimeExecutor.resolveAndRun(arguments: arguments)
+            try await PeekabooAutomation.ConfigurationManager.withDeduplicatedDiagnostics {
+                try await CommanderRuntimeExecutor.resolveAndRun(arguments: arguments)
+            }
             return EXIT_SUCCESS
         } catch let exit as ExitCode {
             return exit.rawValue

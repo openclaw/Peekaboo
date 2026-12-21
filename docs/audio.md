@@ -52,11 +52,12 @@ Located in `/Tachikoma/Sources/TachikomaAudio/`:
 
 #### PeekabooCore Integration
 
-Located in `/Core/PeekabooCore/Sources/PeekabooCore/Services/Audio/`:
+Located in `/Core/PeekabooCore/Sources/PeekabooAutomation/Services/Audio/`:
 
 - **AudioInputService.swift**
   - @MainActor service for UI integration
   - Delegates recording to TachikomaAudio.AudioRecorder
+  - Creates its AI service on the first transcription and reuses it for recordings and files. Each request still looks up the current OpenAI credential.
   - Provides @Published properties for SwiftUI binding
   - Handles error conversion between TachikomaAudio and Peekaboo
 

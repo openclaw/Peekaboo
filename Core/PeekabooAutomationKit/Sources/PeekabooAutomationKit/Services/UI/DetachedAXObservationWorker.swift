@@ -89,7 +89,7 @@ enum DetachedAXPostChildStopReason: Equatable {
 /// It creates every AX reference inside the worker lane and returns only immutable Sendable values.
 enum DetachedAXObservationWorker {
     private static let maximumPerCallTimeout = 0.2
-    private static let childAttributeNames = [
+    static let childAttributeNames = [
         kAXChildrenAttribute,
         "AXVisibleChildren",
         "AXWebAreaChildren",
