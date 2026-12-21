@@ -50,6 +50,53 @@ struct AgentCommandValidationIntegrationTests {
         #expect(message.contains("received \(maxSteps)"))
     }
 
+    @Test(arguments: [["--debug-terminal"], ["--verbose"], ["--debug-terminal", "--verbose"]])
+    func `Agent diagnostics leave one JSON validation result on stdout`(flags: [String]) async throws {
+        try await self.withIsolatedAgentEnvironment { directory in
+            let result = try await self.runInvalidQueueMode(in: directory, flags: flags + ["--json"])
+            #expect(result.exitStatus == 1)
+            let response = try JSONDecoder().decode(JSONResponse.self, from: Data(result.stdout.utf8))
+            #expect(!response.success)
+            #expect(response.error?.code == ErrorCode.VALIDATION_ERROR.rawValue)
+            #expect(response.error?.message.contains("Invalid queue mode") == true)
+            #expect(result.stderr.contains("TERMINAL DETECTION DEBUG") == flags.contains("--debug-terminal"))
+        }
+    }
+
+    @Test
+    func `Human agent output retains terminal diagnostics`() async throws {
+        try await self.withIsolatedAgentEnvironment { directory in
+            let result = try await self.runInvalidQueueMode(in: directory, flags: ["--debug-terminal"])
+            #expect(result.exitStatus == 1)
+            #expect(result.stdout.contains("TERMINAL DETECTION DEBUG"))
+            #expect(result.stdout.contains("Actual Mode:"))
+        }
+    }
+
+    private func runInvalidQueueMode(in directory: URL, flags: [String]) async throws -> CommandRunResult {
+        let services = TestServicesFactory.makePeekabooServices()
+        let model = "ollama/llama3.3"
+        services.agent = try PeekabooAgentService(
+            services: services,
+            defaultModel: #require(LanguageModel.parse(from: model)),
+            sessionManager: AgentSessionManager(sessionDirectory: directory)
+        )
+        return try await InProcessCommandRunner.run(
+            [
+                "agent",
+                "run",
+                "demo",
+                "--model",
+                model,
+                "--queue-mode",
+                "sideways",
+                "--no-desktop-context",
+                "--no-remote"
+            ] + flags,
+            services: services
+        )
+    }
+
     @Test
     @MainActor
     func `Terminal agent failures use raw envelopes and nonzero exits`() async throws {

@@ -155,7 +155,10 @@ safe classic path, and request-local engine selection. Explicit `modern`/`sckit`
 the CLI does not reroute, change the target, or stop the other process. Unknown readiness and implicit host selection
 retain their existing refusal rules.
 
-Note: `--app menubar` captures only the menu bar strip; `--menubar` attempts to find the active popover and OCR its text.
+`--app menubar` captures the strip at the top of the primary display, including with `--no-elements`.
+`--menubar` looks for the active popover and reads its text with OCR. When Peekaboo opens a menu extra
+and no stable popover window appears, it can search below the menu bar on the clicked display.
+Capture bounds use logical points from the top left of the primary display, so displays above it have negative y coordinates.
 
 `--ocr` is additive: Accessibility controls remain the authoritative actionable elements, while Vision text is
 returned as `staticText` with global logical bounds and confidence. OCR rows are marked non-actionable and are

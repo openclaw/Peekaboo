@@ -3,6 +3,40 @@ import Subprocess
 import Testing
 
 struct StaticCommandStartupTests {
+    @Test
+    func `Config path lookup leaves legacy configuration untouched until an actual edit`() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let legacy = root.appendingPathComponent(".config/peekaboo")
+        let destination = root.appendingPathComponent("current")
+        try FileManager.default.createDirectory(at: legacy, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let original = Data(#"{"agent":{"maxTokens":42}}"#.utf8)
+        try original.write(to: legacy.appendingPathComponent("config.json"))
+        let environment = [
+            "HOME": root.path,
+            "CFFIXED_USER_HOME": root.path,
+            "PEEKABOO_CONFIG_DIR": destination.path,
+            "PEEKABOO_CONFIG_DISABLE_MIGRATION": "0",
+            "PEEKABOO_CHECK_BUILD_STALENESS": "0",
+        ]
+        let arguments = ["config", "edit", "--json", "--no-remote", "--editor", "/usr/bin/true"]
+        let lookup = try await TestChildProcess.runPeekaboo(arguments + ["--print-path"], environment: environment)
+        #expect(lookup.status == .exited(0))
+        #expect(!FileManager.default.fileExists(atPath: destination.path))
+
+        let edit = try await TestChildProcess.runPeekaboo(arguments, environment: environment)
+        #expect(edit.status == .exited(0))
+        #expect(try Data(contentsOf: destination.appendingPathComponent("config.json")) == original)
+        for result in [lookup, edit] {
+            let response = try #require(
+                JSONSerialization.jsonObject(with: Data(result.standardOutput.utf8)) as? [String: Any]
+            )
+            #expect(response["success"] as? Bool == true)
+            let data = try #require(response["data"] as? [String: String])
+            #expect(data["path"] == destination.appendingPathComponent("config.json").path)
+        }
+    }
+
     @Test(arguments: [
         [],
         ["--help"],
