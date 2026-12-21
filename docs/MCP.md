@@ -40,6 +40,12 @@ on errors. The count measures chord acceptance, so it cannot establish which eff
 it is safe to resume. Unverified dispatch remains retry-unsafe. Observe the target before deciding whether to continue
 or retry.
 
+The `app` tool accepts `{"action":"quit","name":"Editor"}` for one application. Quitting multiple apps requires
+foreground authority (`peekaboo mcp --allow-foreground`). Use `{"action":"quit","all":true,"except":"Editor,Viewer"}`
+to keep the named apps running. The optional `except` field takes a comma-separated string of app names and requires
+`all: true`. Combining `all: true` with an application selector or passing a non-string exclusion stops the request
+before any app quits.
+
 Inventory is exposed on the nouns: use `app` with `action: "list"` for running applications and `window` with
 `action: "list"` plus `app` for window IDs, bounds, off-screen state, and combined-observation eligibility. Each
 window line and the response `_meta.windows` row reports `observation_capability`: `combined_eligible` means the exact
