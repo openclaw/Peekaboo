@@ -580,21 +580,10 @@ public struct ClickTool: MCPTool {
             meta: metaValue)
     }
 
-    private func parseCoordinates(_ raw: String) throws -> CGPoint {
-        let parts = raw.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }
-        guard parts.count == 2,
-              let x = Double(parts[0]),
-              let y = Double(parts[1]),
-              x.isFinite,
-              y.isFinite
-        else {
+    private func resolveCoordinates(_ raw: String, request: ClickRequest) async throws -> ClickResolution {
+        guard let point = CoordinatePair.parse(raw) else {
             throw ClickToolError("Invalid coordinates format. Use 'x,y' (e.g., '100,200').")
         }
-        return CGPoint(x: x, y: y)
-    }
-
-    private func resolveCoordinates(_ raw: String, request: ClickRequest) async throws -> ClickResolution {
-        let point = try self.parseCoordinates(raw)
         let referenceID = request.coordinateReference ?? request.snapshotId
         guard let referenceID else {
             guard request.deliveryMode == .foreground else {

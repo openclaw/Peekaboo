@@ -135,7 +135,6 @@ struct AgentEventRenderingTests {
                         try await service.executeAudioStreamingTask(
                             input: "synthetic transcript",
                             maxSteps: 1,
-                            queueMode: .oneAtATime,
                             eventDelegate: delegate)
                     }
                     #expect(terminal == .success)

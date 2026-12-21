@@ -135,7 +135,7 @@ struct ClickServiceTargetResolutionTests {
 
     @Test
     @MainActor
-    func `post-click focus failure preserves dispatched outcome for id and query targets`() async throws {
+    func `synthetic button clicks dispatch once for id and query targets`() async throws {
         let element = DetectedElement(
             id: "B1",
             type: .button,
@@ -149,27 +149,178 @@ struct ClickServiceTargetResolutionTests {
             metadata: DetectionMetadata(detectionTime: 0, elementCount: 1, method: "test"))
 
         for target in [ClickTarget.elementId("B1"), .query("Post Validation Target")] {
-            let synthetic = ClickRecordingSyntheticInputDriver(failGlobalClickAt: 2)
+            let synthetic = ClickRecordingSyntheticInputDriver()
             let service = try await ClickService(
                 snapshotManager: InMemorySnapshotManager.containing(detection),
                 inputPolicy: UIInputPolicy(defaultStrategy: .synthOnly),
                 syntheticInputDriver: synthetic)
 
+            try await service.click(target: target, clickType: .single, snapshotId: Self.snapshotID)
+            #expect(synthetic.events == [
+                .click(point: CGPoint(x: 70, y: 50), button: .left, count: 1),
+            ])
+        }
+    }
+
+    @Test
+    @MainActor
+    func `post-click focus failure preserves dispatched outcome for id and query targets`() async throws {
+        for target in [ClickTarget.elementId("T1"), .query("Search")] {
+            let fixture = FocusFixture(failGlobalClickAt: 2)
             do {
-                _ = try await service.click(target: target, clickType: .single, snapshotId: Self.snapshotID)
+                try await fixture.click(target)
                 Issue.record("Expected post-click focus validation failure")
             } catch let failure as DesktopActionFailure {
                 #expect(failure.outcome.state == .dispatchedUnverified)
                 #expect(failure.outcome.delivery == .init(mechanism: .globalEvents, mode: .foreground))
                 #expect(failure.outcome.retrySafety == .unsafe)
                 #expect(failure.causeDescription?.contains("synthetic click failure") == true)
-            } catch {
-                Issue.record("Unexpected error: \(error)")
             }
+            #expect(fixture.candidates == [CGPoint(x: 70, y: 21)])
+            #expect(fixture.synthetic.events == [FocusFixture.firstClick])
+        }
+    }
 
-            #expect(synthetic.events == [
-                .click(point: CGPoint(x: 70, y: 50), button: .left, count: 1),
-            ])
+    @Test
+    @MainActor
+    func `focus recovery stops when the first click changes windows`() async throws {
+        let fixture = FocusFixture()
+        fixture.windowAfterClick = 43
+        do {
+            try await fixture.click(.elementId("T1"))
+            Issue.record("Expected post-dispatch window drift")
+        } catch let failure as DesktopActionFailure {
+            #expect(failure.outcome.dispatchState.mutationDispatched)
+            #expect(failure.outcome.retrySafety == .unsafe)
+        }
+        #expect(fixture.candidates.isEmpty)
+        #expect(fixture.field.setFocusedValues.isEmpty)
+        #expect(fixture.synthetic.events == [FocusFixture.firstClick])
+    }
+
+    @Test
+    @MainActor
+    func `cancellation during a recovery hit test stops before another click`() async throws {
+        let fixture = FocusFixture()
+        fixture.cancelOnHit = true
+        let task = Task { @MainActor in
+            try await fixture.click(.query("Search"))
+        }
+        do {
+            try await task.value
+            Issue.record("Expected post-dispatch cancellation")
+        } catch let failure as DesktopActionFailure {
+            #expect(failure.outcome.dispatchState.mutationDispatched)
+            #expect(failure.outcome.retrySafety == .unsafe)
+        }
+        #expect(fixture.candidates.count == 1)
+        #expect(fixture.synthetic.events == [FocusFixture.firstClick])
+    }
+
+    @Test
+    @MainActor
+    func `synthetic recovery clicks only a hit on the original field and stops once focused`() async throws {
+        let fixture = FocusFixture()
+        fixture.hitY = 26
+        try await fixture.click(.query("Search"))
+        #expect(fixture.candidates == [CGPoint(x: 70, y: 21), CGPoint(x: 70, y: 26)])
+        #expect(fixture.field.setFocusedValues.isEmpty)
+        #expect(fixture.synthetic.events == [
+            FocusFixture.firstClick,
+            .click(point: CGPoint(x: 70, y: 26), button: .left, count: 1),
+        ])
+    }
+
+    @Test
+    @MainActor
+    func `focus recovery prefers a verified focus write when allowed`() async throws {
+        let fixture = FocusFixture()
+        try await fixture.click(.elementId("T1"), strategy: .synthFirst)
+        #expect(fixture.field.setFocusedValues == [true])
+        #expect(fixture.candidates.isEmpty)
+        #expect(fixture.synthetic.events == [FocusFixture.firstClick])
+    }
+
+    @Test
+    @MainActor
+    func `read only text field receives no recovery input`() async throws {
+        let fixture = FocusFixture(editable: false)
+        try await fixture.click(.elementId("T1"), strategy: .synthFirst)
+        #expect(fixture.field.setFocusedValues.isEmpty)
+        #expect(fixture.candidates.isEmpty)
+        #expect(fixture.synthetic.events == [FocusFixture.firstClick])
+    }
+
+    @MainActor
+    private final class FocusFixture {
+        static let firstClick = ClickRecordingSyntheticInputDriver.Event.click(
+            point: CGPoint(x: 70, y: 50), button: .left, count: 1)
+        let field: ActionInputMockAutomationElement
+        let synthetic: ClickRecordingSyntheticInputDriver
+        var windowAfterClick = 42
+        var candidates: [CGPoint] = []
+        var hitY: CGFloat = 21
+        var cancelOnHit = false
+
+        init(editable: Bool = true, failGlobalClickAt: Int? = nil) {
+            self.synthetic = ClickRecordingSyntheticInputDriver(failGlobalClickAt: failGlobalClickAt)
+            self.field = ActionInputMockAutomationElement(
+                identifier: "search",
+                role: "AXTextField",
+                frame: CGRect(x: 20, y: 30, width: 100, height: 40),
+                isValueSettable: editable,
+                isFocusedSettable: true)
+        }
+
+        func click(_ target: ClickTarget, strategy: UIInputStrategy = .synthOnly) async throws {
+            let element = try DetectedElement(
+                id: "T1",
+                type: .textField,
+                label: "Search",
+                bounds: #require(self.field.frame),
+                attributes: ["identifier": "search", "role": "AXTextField"])
+            let detection = ElementDetectionResult(
+                snapshotId: ClickServiceTargetResolutionTests.snapshotID,
+                screenshotPath: "/tmp/shot.png",
+                elements: DetectedElements(textFields: [element]),
+                metadata: DetectionMetadata(
+                    detectionTime: 0,
+                    elementCount: 1,
+                    method: "test",
+                    windowContext: ClickServiceTargetResolutionTests.exactWindowContext(processIdentifier: 777)))
+            let probe = ClickFocusProbe(
+                resolve: { _, _ in self.field },
+                foregroundFocus: { pid in
+                    if self.synthetic.events.count > 1 {
+                        self.field.isFocused = true
+                    }
+                    if self.field.isFocused {
+                        return self.field.focusedElementIdentity
+                    }
+                    return FocusedElementIdentity(
+                        processIdentifier: pid,
+                        windowID: self.synthetic.events.isEmpty ? 42 : self.windowAfterClick,
+                        role: "AXGroup",
+                        frame: ClickServiceTargetResolutionTests.testWindowBounds)
+                },
+                hitsField: { point, _ in
+                    self.candidates.append(point)
+                    if self.cancelOnHit {
+                        withUnsafeCurrentTask { $0?.cancel() }
+                    }
+                    return point.y == self.hitY
+                })
+            let service = try await ClickService(
+                snapshotManager: InMemorySnapshotManager.containing(detection),
+                inputPolicy: UIInputPolicy(defaultStrategy: strategy),
+                syntheticInputDriver: self.synthetic,
+                exactWindowIdentityValidator: { _, _ in true },
+                processStartIdentityProvider: { _ in 1 },
+                focusProbe: probe)
+            let tracker = ClickWindowTracker(bounds: ClickServiceTargetResolutionTests.testWindowBounds)
+            try await WindowMovementTrackingProviderScope.withProvider(tracker) {
+                _ = try await service.click(target: target, clickType: .single, snapshotId: detection.snapshotId)
+            }
         }
     }
 

@@ -44,6 +44,7 @@ private struct SyntheticClickDestination {
     let captureReceipt: DesktopOperationPlan.CaptureReceipt
     let validatesProcessIdentity: Bool
     let allowsAccessibilityValueDelivery: Bool
+    let strategy: UIInputStrategy
 
     var processIdentifier: pid_t? {
         self.captureReceipt.processIdentifier
@@ -114,6 +115,7 @@ public final class ClickService {
     private let desktopOperationExecutor: DesktopOperationExecutor
     private let operationFinalizer: @MainActor () -> Void
     private let tabSelectionVerifier: TabSelectionVerifier
+    private let focusProbe: ClickFocusProbe
     private let exactWindowPixelFocusExecutor: ExactWindowPixelFocusExecutor
 
     public convenience init(
@@ -140,6 +142,7 @@ public final class ClickService {
             SystemIdentityResolver.processStartIdentity,
         desktopOperationExecutor: DesktopOperationExecutor = DesktopOperationExecutor(),
         operationFinalizer: @escaping @MainActor () -> Void = {},
+        focusProbe: ClickFocusProbe? = nil,
         tabSelectionVerifier: @escaping TabSelectionVerifier = ClickService.verifyTabSelection,
         exactWindowPixelFocusExecutor: @escaping ExactWindowPixelFocusExecutor = { point, exactWindow in
             try await BackgroundInputDriver.focus(at: point, exactWindow: exactWindow)
@@ -154,6 +157,12 @@ public final class ClickService {
         self.processStartIdentityProvider = processStartIdentityProvider
         self.desktopOperationExecutor = desktopOperationExecutor
         self.operationFinalizer = operationFinalizer
+        self.focusProbe = focusProbe ?? ClickFocusProbe(resolve: { element, context in
+            automationElementResolver.resolve(
+                detectedElement: element,
+                windowContext: context,
+                targetProcessIdentifier: context.applicationProcessId)
+        })
         self.tabSelectionVerifier = tabSelectionVerifier
         self.exactWindowPixelFocusExecutor = exactWindowPixelFocusExecutor
     }
@@ -560,22 +569,12 @@ public final class ClickService {
             targetWindowID: destination.windowID)
         let center = CGPoint(x: element.bounds.midX, y: element.bounds.midY)
         let adjusted = try await self.resolveAdjustedPoint(center, snapshotId: snapshotId)
-        let outcome = try await self.performClick(
+        let outcome = try await self.clickResolvedElement(
             at: adjusted,
             clickType: clickType,
-            destination: destination)
-        do {
-            try await self.nudgeTextInputFocusIfNeeded(
-                afterClickAt: adjusted,
-                clickType: clickType,
-                expectedIdentifier: element.attributes["identifier"],
-                targetProcessIdentifier: destination.processIdentifier)
-        } catch {
-            throw clickPostDispatchFailure(
-                outcome: outcome,
-                message: "Click was dispatched, but post-click focus validation failed",
-                cause: error)
-        }
+            destination: destination,
+            detection: detectionResult,
+            element: .snapshot(element))
         self.logger.debug("Clicked element \(id) at (\(adjusted.x), \(adjusted.y))")
         return outcome
     }
@@ -587,65 +586,42 @@ public final class ClickService {
         snapshotId: String?,
         destination: SyntheticClickDestination) async throws -> DesktopActionOutcome
     {
-        var found = false
-        var clickFrame: CGRect?
-        var resolvedElement: DetectedElement?
-        var detectionResult: ElementDetectionResult?
-
-        if let snapshotId {
-            let loadedResult = try await self.requiredDetectionResult(snapshotId: snapshotId)
-            detectionResult = loadedResult
-            if let match = Self.resolveTargetElement(query: query, in: loadedResult) {
-                found = true
-                clickFrame = match.bounds
-                resolvedElement = match
-                self.logger.debug("Found element in snapshot matching query: \(query)")
-            }
+        let detection: ElementDetectionResult? = if let snapshotId {
+            try await self.requiredDetectionResult(snapshotId: snapshotId)
+        } else {
+            nil
         }
 
-        // Explicit snapshots stay pinned to their captured window; snapshotless lookup may use the app at the pointer.
-        if !found {
-            let element = self.resolveLiveQueryElement(
-                query,
-                snapshotId: snapshotId,
-                detectionResult: detectionResult,
-                targetProcessIdentifier: destination.processIdentifier)
-            if let element, let frame = element.frame {
-                found = true
-                clickFrame = frame
-                self.logger.debug("Found element via AX search matching query: \(query)")
-            }
-        }
-
-        if found, let frame = clickFrame {
-            try self.requireExactWindowForTargetedSynthesis(
-                targetProcessIdentifier: destination.processIdentifier,
-                targetWindowID: destination.windowID)
-            let center = CGPoint(x: frame.midX, y: frame.midY)
-            let adjusted = try await self.resolveAdjustedPoint(
-                center,
-                snapshotId: resolvedElement != nil ? snapshotId : nil)
-            let outcome = try await self.performClick(
-                at: adjusted,
-                clickType: clickType,
-                destination: destination)
-            do {
-                try await self.nudgeTextInputFocusIfNeeded(
-                    afterClickAt: adjusted,
-                    clickType: clickType,
-                    expectedIdentifier: resolvedElement?.attributes["identifier"],
-                    targetProcessIdentifier: destination.processIdentifier)
-            } catch {
-                throw clickPostDispatchFailure(
-                    outcome: outcome,
-                    message: "Click was dispatched, but post-click focus validation failed",
-                    cause: error)
-            }
-            self.logger.debug("Clicked element matching '\(query)' at (\(adjusted.x), \(adjusted.y))")
-            return outcome
+        let element: SyntheticClickElement
+        let point: CGPoint
+        if let detection, let match = Self.resolveTargetElement(query: query, in: detection) {
+            element = .snapshot(match)
+            point = CGPoint(x: match.bounds.midX, y: match.bounds.midY)
+        } else if let live = self.resolveLiveQueryElement(
+            query,
+            snapshotId: snapshotId,
+            detectionResult: detection,
+            targetProcessIdentifier: destination.processIdentifier),
+            let center = live.anchorPoint
+        {
+            element = .live(live)
+            point = center
         } else {
             throw NotFoundError.element(query)
         }
+
+        try self.requireExactWindowForTargetedSynthesis(
+            targetProcessIdentifier: destination.processIdentifier,
+            targetWindowID: destination.windowID)
+        let adjusted = try await self.resolveAdjustedPoint(point, snapshotId: element.isSnapshot ? snapshotId : nil)
+        let outcome = try await self.clickResolvedElement(
+            at: adjusted,
+            clickType: clickType,
+            destination: destination,
+            detection: detection,
+            element: element)
+        self.logger.debug("Clicked element matching '\(query)' at (\(adjusted.x), \(adjusted.y))")
+        return outcome
     }
 
     private func resolveAdjustedPoint(_ point: CGPoint, snapshotId: String?) async throws -> CGPoint {
@@ -687,56 +663,98 @@ public final class ClickService {
             targetProcessIdentifier: targetProcessIdentifier).map(AutomationElement.init)
     }
 
-    private func nudgeTextInputFocusIfNeeded(
-        afterClickAt point: CGPoint,
-        clickType: ClickType,
-        expectedIdentifier: String?,
-        targetProcessIdentifier: pid_t?) async throws
-    {
-        guard clickType == .single else { return }
-        guard targetProcessIdentifier == nil else { return }
+    private enum SyntheticClickElement {
+        case snapshot(DetectedElement)
+        case live(AutomationElement)
 
-        let normalizedExpectedIdentifier = expectedIdentifier?
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-            .lowercased()
-
-        // If we're already focused on a text input, don't introduce extra clicks.
-        if self.isFocusedTextInput(expectedIdentifier: normalizedExpectedIdentifier) {
-            return
-        }
-
-        // SwiftUI can report text input frames with a stable vertical offset (commonly ~28-32px).
-        // Retry a handful of small Y nudges to land inside the actual editable region.
-        let nudges: [CGFloat] = [-29, -24, -34, -20]
-
-        for dy in nudges {
-            let candidate = CGPoint(x: point.x, y: point.y + dy)
-            _ = try await self.performClick(
-                at: candidate,
-                clickType: .single,
-                destination: SyntheticClickDestination(
-                    captureReceipt: DesktopOperationPlan.CaptureReceipt(target: .foreground),
-                    validatesProcessIdentity: false,
-                    allowsAccessibilityValueDelivery: true))
-            try await Task.sleep(for: .milliseconds(60))
-
-            if self.isFocusedTextInput(expectedIdentifier: normalizedExpectedIdentifier) {
-                return
+        var isSnapshot: Bool {
+            if case .snapshot = self {
+                return true
             }
+            return false
         }
     }
 
-    private func isFocusedTextInput(expectedIdentifier: String?) -> Bool {
-        guard let frontApp = NSWorkspace.shared.frontmostApplication else { return false }
-        let appElement = AXApp(frontApp).element
-        guard let focused = appElement.focusedUIElement() else { return false }
+    private func clickResolvedElement(
+        at point: CGPoint,
+        clickType: ClickType,
+        destination: SyntheticClickDestination,
+        detection: ElementDetectionResult?,
+        element: SyntheticClickElement) async throws -> DesktopActionOutcome
+    {
+        let recovery = clickType == .single && destination.processIdentifier == nil
+            ? self.focusRecovery(for: element, detection: detection, destination: destination, at: point)
+            : nil
+        try Task.checkCancellation()
+        let outcome = try await self.performClick(at: point, clickType: clickType, destination: destination)
+        guard let recovery else { return outcome }
+        do {
+            let allowFocus = destination.strategy != .synthOnly && destination.allowsAccessibilityValueDelivery
+            try await recovery
+                .recover(at: point, actionDriver: allowFocus ? self.actionInputDriver : nil) { candidate in
+                    _ = try await self.performClick(at: candidate, clickType: .single, destination: destination)
+                }
+        } catch {
+            throw clickPostDispatchFailure(
+                outcome: outcome,
+                message: "Click was dispatched, but post-click focus validation failed",
+                cause: error)
+        }
+        return outcome
+    }
 
-        let role = focused.role()?.lowercased() ?? ""
-        let isTextInput = role.contains("textfield") || role.contains("searchfield") || role.contains("textarea")
-        guard isTextInput else { return false }
+    private func focusRecovery(
+        for element: SyntheticClickElement,
+        detection: ElementDetectionResult?,
+        destination: SyntheticClickDestination,
+        at point: CGPoint) -> ClickFocusRecovery?
+    {
+        let field: any AutomationElementRepresenting
+        let identity: FocusedElementIdentity
+        switch element {
+        case let .snapshot(snapshot):
+            guard snapshot.type == .textField, snapshot.isEnabled,
+                  let context = detection?.metadata.windowContext,
+                  let expected = try? FocusedElementReceiptResolver.receipt(element: snapshot, context: context),
+                  let resolved = self.focusProbe.resolve(snapshot, context),
+                  let actual = resolved.focusedElementIdentity,
+                  FocusedElementReceiptResolver.matches(actual, expected: expected)
+            else { return nil }
+            field = resolved
+            identity = actual
+        case let .live(live):
+            guard let actual = live.focusedElementIdentity else { return nil }
+            field = live
+            identity = actual
+        }
 
-        guard let expectedIdentifier, !expectedIdentifier.isEmpty else { return true }
-        return focused.identifier()?.lowercased() == expectedIdentifier
+        guard ["AXTextField", "AXTextArea", "AXSearchField"].contains(identity.role) else { return nil }
+        let window: UIAutomationTarget.ExactWindow
+        if let snapshotID = destination.captureReceipt.snapshotID {
+            guard let receipt = try? DesktopOperationSnapshotReceiptValidator.captureReceipt(
+                snapshotID: snapshotID,
+                detectionResult: detection,
+                requireExactWindow: true,
+                processStartIdentityProvider: self.processStartIdentityProvider,
+                exactWindowIdentityValidator: self.exactWindowIdentityValidator),
+                let exactWindow = receipt.exactWindow
+            else { return nil }
+            window = exactWindow
+        } else {
+            guard let windowID = CGWindowID(exactly: identity.windowID),
+                  let identity = SystemIdentityResolver.windowMutationIdentity(windowID: windowID),
+                  let bounds = identity.capturedBounds,
+                  let liveWindow = try? UIAutomationTarget.ExactWindow(identity: identity, bounds: bounds)
+            else { return nil }
+            window = liveWindow
+        }
+        return ClickFocusRecovery(
+            field: field,
+            identity: identity,
+            window: window,
+            point: point,
+            probe: self.focusProbe,
+            windowIsCurrent: self.exactWindowIdentityValidator)
     }
 
     @MainActor
@@ -1430,7 +1448,8 @@ extension ClickService {
                     syntheticDestination = SyntheticClickDestination(
                         captureReceipt: preparedReceipt,
                         validatesProcessIdentity: validatesProcessIdentity,
-                        allowsAccessibilityValueDelivery: request.allowsAccessibilityValueDelivery)
+                        allowsAccessibilityValueDelivery: request.allowsAccessibilityValueDelivery,
+                        strategy: strategy)
                 },
                 routing: {
                     DesktopOperationPlan.Routing(

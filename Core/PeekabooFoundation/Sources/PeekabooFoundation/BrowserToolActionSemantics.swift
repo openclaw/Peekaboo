@@ -36,6 +36,7 @@ public enum BrowserToolActionSemantics: Equatable, Sendable {
         "list_network_requests",
         "list_pages",
         "list_webmcp_tools",
+        "performance_analyze_custom_track",
         "performance_analyze_insight",
         "performance_stop_trace",
         "query_heapsnapshot_objects",
