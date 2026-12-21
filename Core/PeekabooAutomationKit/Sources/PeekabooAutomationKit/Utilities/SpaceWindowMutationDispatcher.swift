@@ -15,8 +15,8 @@ enum SpaceWindowMutationDispatcher {
         let destinationExists: (CGSSpaceID) -> Bool
         let validateIdentity: (WindowMutationIdentity) -> Bool
         let spaceIDsForWindow: () -> [CGSSpaceID]
-        let activeSpaceID: () -> CGSSpaceID
-        let setCurrentSpace: (CGSSpaceID) -> Void
+        let displayMapping: () -> SpaceDisplayMapping
+        let setCurrentSpace: (String, CGSSpaceID) -> Void
         let settle: () async throws -> Void
     }
 
@@ -193,8 +193,9 @@ enum SpaceWindowMutationDispatcher {
                 .attributed(to: targetReceipt)
         }
 
-        let activeSpaceID = backend.activeSpaceID()
-        let targetSpaceID = memberships.contains(activeSpaceID) ? activeSpaceID : memberships[0]
+        let mapping = backend.displayMapping()
+        let targetSpaceID = memberships.first(where: mapping.isActive) ?? memberships[0]
+        let route = try mapping.route(for: targetSpaceID, receipt: targetReceipt)
         guard backend.destinationExists(targetSpaceID) else {
             throw DesktopActionFailure.preDispatchRefusal(
                 reason: .targetUnavailable,
@@ -213,7 +214,15 @@ enum SpaceWindowMutationDispatcher {
                 .attributed(to: targetReceipt)
         }
 
-        if backend.activeSpaceID() == targetSpaceID {
+        let latest = backend.displayMapping()
+        guard try latest.route(for: targetSpaceID, receipt: targetReceipt) == route else {
+            throw DesktopActionFailure.preDispatchRefusal(
+                reason: .targetUnavailable,
+                message: "The destination Space changed displays before switching.",
+                hint: "Refresh the Space inventory before retrying.")
+                .attributed(to: targetReceipt)
+        }
+        if latest.isActive(targetSpaceID) {
             return UIAutomationActionResult(
                 payload: (),
                 outcome: .confirmedNoChange(),
@@ -242,7 +251,7 @@ enum SpaceWindowMutationDispatcher {
             delivery: self.switchDelivery,
             dispatchedUnitCount: 0,
             targetReceipt: targetReceipt)
-        backend.setCurrentSpace(targetSpaceID)
+        backend.setCurrentSpace(route.identifier, targetSpaceID)
 
         do {
             try await backend.settle()
