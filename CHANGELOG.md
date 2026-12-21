@@ -16,6 +16,7 @@
 - Show the signing guidance from a trusted Bridge host when it rejects the CLI before the handshake write completes, instead of reporting “Broken pipe”. #1258.
 - MCP window lists now report incomplete results and hidden windows accurately, include observation capabilities, and recommend `image` for pixel-only capture. #1265.
 - Resolve the app once for local `window list` and prevent a relaunched app's windows from appearing under the previous process ID. #1263.
+- Keep `scroll --on` bound to the selected app and window, require an exact element ID, and prevent OCR text from receiving scroll input. #1268.
 
 ## 4.9.12 - 2026-12-13
 
