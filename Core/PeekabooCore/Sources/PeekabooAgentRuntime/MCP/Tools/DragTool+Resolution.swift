@@ -1,5 +1,6 @@
 import Foundation
 import PeekabooAutomation
+import PeekabooFoundation
 
 extension DragTool {
     func resolveLocation(
@@ -60,25 +61,20 @@ extension DragTool {
     }
 
     func parseCoordinates(_ coordString: String, parameterName: String, background: Bool = false) throws -> CGPoint {
-        let parts = coordString.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }
-
-        guard parts.count == 2 else {
+        switch CoordinatePair.parseResult(coordString) {
+        case let .success(point):
+            guard background || ((-20000...20000).contains(point.x) && (-20000...20000).contains(point.y)) else {
+                throw CoordinateParseError(
+                    message: "Invalid \(parameterName) coordinates. Both x and y must be between -20000 and 20000")
+            }
+            return point
+        case .failure(.invalidFormat):
             throw CoordinateParseError(
                 message: "Invalid \(parameterName) coordinates format. Use 'x,y' (e.g., '100,200')")
-        }
-
-        guard let x = Double(parts[0]), let y = Double(parts[1]), x.isFinite, y.isFinite else {
+        case .failure(.invalidNumber), .failure(.nonFinite):
             throw CoordinateParseError(
                 message: "Invalid \(parameterName) coordinates. Both x and y must be valid numbers")
         }
-
-        // Displays left of or above the primary display have negative global coordinates.
-        guard background || ((-20000...20000).contains(x) && (-20000...20000).contains(y)) else {
-            throw CoordinateParseError(
-                message: "Invalid \(parameterName) coordinates. Both x and y must be between -20000 and 20000")
-        }
-
-        return CGPoint(x: x, y: y)
     }
 
     func getSnapshot(id: String?) async -> UISnapshot? {
