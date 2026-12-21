@@ -1,35 +1,70 @@
 import CoreGraphics
 import Foundation
+import PeekabooAutomationKitTestSupport
 import PeekabooCore
 import PeekabooFoundation
 import Testing
 @testable import PeekabooCLI
 
 struct MenuBarFocusVerificationTests {
+    @Test(arguments: [1, 2])
+    @MainActor
+    func `slow screen discovery leaves time to verify an owner popover`(visibleOnPoll: Int) async throws {
+        let services = PollingServices()
+        var polls = 0
+        let verifier = MenuBarClickVerifier(
+            services: services,
+            now: { services.now },
+            sleep: { services.advance(by: $0) },
+            popoverSnapshot: { _, _ in
+                polls += 1
+                guard polls == visibleOnPoll else { return .init(candidates: [], windowInfoByID: [:]) }
+                return ObservationMenuBarPopoverSnapshot(
+                    candidates: [.init(
+                        windowID: 42, ownerPID: 11, ownerName: "Extra", title: nil, bounds: Self.bounds, layer: 0
+                    )],
+                    windowInfoByID: [42: .init(ownerName: "Extra", title: nil)]
+                )
+            }
+        )
+        let target = MenuBarVerifyTarget(item: MenuBarItemInfo(title: nil, index: 0, ownerName: "Extra"))
+        let timeout: TimeInterval = visibleOnPoll == 1 ? 0.01 : 0.11
+        let result = try await verifier.verifyClick(target: target, preFocus: nil, clickLocation: nil, timeout: timeout)
+
+        #expect(result.method == "owner_name")
+        #expect(result.windowId == 42)
+        #expect(services.screenLookups == visibleOnPoll)
+        #expect(services.inventory.frontmostApplicationCallCount == 0)
+    }
+
     @Test
     @MainActor
     func `verification preserves cancellation from focused-window polling`() async throws {
-        let verifier = MenuBarClickVerifier(services: PeekabooServices())
+        let services = PollingServices()
+        var sleeps: [Duration] = []
+        let verifier = MenuBarClickVerifier(
+            services: services,
+            now: { services.now },
+            sleep: { duration in
+                sleeps.append(duration)
+                services.advance(by: duration)
+                if services.inventory.frontmostApplicationCallCount > 0 {
+                    withUnsafeCurrentTask { $0?.cancel() }
+                    try Task.checkCancellation()
+                }
+            },
+            popoverSnapshot: { _, _ in .init(candidates: [], windowInfoByID: [:]) }
+        )
         let target = MenuBarVerifyTarget(item: MenuBarItemInfo(title: nil, index: 0, rawOwnerPID: -1))
         let task = Task { @MainActor in
-            try await verifier.verifyClick(
-                target: target,
-                preFocus: nil,
-                clickLocation: nil,
-                timeout: 0.01
-            )
+            try await verifier.verifyClick(target: target, preFocus: nil, clickLocation: nil, timeout: 0.01)
         }
-
-        // The first popover poll sleeps for 100 ms. Cancel during the following
-        // focused-window poll, which historically converted cancellation to nil.
-        try await Task.sleep(for: .milliseconds(150), clock: .suspending)
-        let cancelledAt = Date()
-        task.cancel()
 
         await #expect(throws: CancellationError.self) {
             _ = try await task.value
         }
-        #expect(Date().timeIntervalSince(cancelledAt) < 0.5)
+        #expect(sleeps == [.milliseconds(100), .milliseconds(120)])
+        #expect(services.inventory.frontmostApplicationCallCount == 1)
     }
 
     @Test
@@ -217,5 +252,45 @@ struct MenuBarFocusVerificationTests {
             title: "Extra", index: 0, ownerName: "Extra", rawWindowID: 999, rawOwnerPID: 22,
             selectionEvidence: evidence
         ))
+    }
+}
+
+@MainActor
+private final class PollingServices: ForwardingTestServices, ScreenServiceProtocol {
+    let base = PeekabooServices(initializeAgentService: false)
+    let inventory = ScriptedApplicationInventoryService(applications: [
+        ServiceApplicationInfo(processIdentifier: 22, bundleIdentifier: nil, name: "Other"),
+    ])
+    var applications: any ApplicationServiceProtocol {
+        self.inventory
+    }
+
+    var screens: any ScreenServiceProtocol {
+        self
+    }
+
+    var now = ContinuousClock.now
+    var screenLookups = 0
+
+    func advance(by duration: Duration) {
+        self.now = self.now.advanced(by: duration)
+    }
+
+    func listScreens() -> [ScreenInfo] {
+        self.screenLookups += 1
+        self.advance(by: .milliseconds(15))
+        return []
+    }
+
+    var primaryScreen: ScreenInfo? {
+        nil
+    }
+
+    func screen(at index: Int) -> ScreenInfo? {
+        nil
+    }
+
+    func screenContainingWindow(bounds: CGRect) -> ScreenInfo? {
+        nil
     }
 }
