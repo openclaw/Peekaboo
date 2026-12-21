@@ -4,7 +4,7 @@
 
 - Reduce CPU work and temporary memory when watch mode locates motion in changed frames.
 - Skip motion mask allocation and similarity scoring when consecutive watch frames have identical luma samples.
-- Fix distorted colors in MP4 files saved with `--video-out` or the MCP `capture` tool.
+- Fix distorted colors in MP4 files saved with `--video-out` or the MCP `capture` tool. #1253.
 
 ## 4.9.12 - 2026-12-13
 
