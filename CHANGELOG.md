@@ -31,6 +31,7 @@
 - Hide the nested MCP `agent` tool outside background-only sessions and mark both `image_path` and `question` as required for `analyze`. #1286.
 - Reduce CPU work for large MCP stdio messages and avoid waiting at shutdown for cancelled requests in mixed batches. #1282.
 - Honor an explicit file type in MCP `clipboard` set requests and reject conflicting payloads or invalid file types before writing. #1285.
+- Require a positive PID for conditional daemon stops and honor subsecond `daemon stop --wait` deadlines across shutdown checks. #1281.
 
 ## 4.9.12 - 2026-12-13
 

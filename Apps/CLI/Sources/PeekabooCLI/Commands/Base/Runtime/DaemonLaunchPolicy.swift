@@ -498,7 +498,7 @@ enum DaemonLaunchPolicy {
 
                 do {
                     let stopped = try await legacyClient.stopAndWait(
-                        waitSeconds: DaemonControlClient.defaultShutdownWaitSeconds,
+                        waitSeconds: TimeInterval(DaemonControlClient.defaultShutdownWaitSeconds),
                         expectedPID: legacyStatus.pid,
                         requireIdentityMatch: true
                     )
