@@ -2,8 +2,12 @@
 
 ## Unreleased
 
+- Update Chrome DevTools MCP to 1.17.0 and Puppeteer to 26.3.0. Browser connections honor the remaining handshake deadline. The same 31 raw tools remain available and screencasts stay limited to the target page.
 - Reduce CPU work and temporary memory when watch mode locates motion in changed frames.
 - Skip motion mask allocation and similarity scoring when consecutive watch frames have identical luma samples.
+- Reject empty coordinate components such as `1,,2` in `peekaboo move --at` and in MCP `click`, `move` and `drag` instead of moving the pointer to a different point. MCP `move` now reports the coordinate format error. Thanks @SebTardif! #1244.
+- Keep `see` element coordinates and annotations aligned after a window moves or resizes, and stop showing the previous app’s menu bar after switching apps. #1254.
+- Fix distorted colors in MP4 files saved with `--video-out` or the MCP `capture` tool. #1253.
 - Prevent foreground element clicks on buttons and other non-editable controls from sending up to four extra clicks while trying to focus a text field. #1256.
 
 ## 4.9.12 - 2026-12-13

@@ -60,7 +60,7 @@ struct BrowserMCPConfigTests {
     private func expectStructuredCapabilityArguments(_ arguments: [String]) {
         #expect(Array(arguments.prefix(11)) == [
             "-y",
-            "--package=chrome-devtools-mcp@1.16.0",
+            "--package=chrome-devtools-mcp@1.17.0",
             "--",
             "node",
             "--input-type=module",

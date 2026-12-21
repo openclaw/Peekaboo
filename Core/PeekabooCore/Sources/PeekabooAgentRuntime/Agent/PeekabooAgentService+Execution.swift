@@ -208,7 +208,6 @@ extension PeekabooAgentService {
     func executeAudioStreamingTask(
         input: String,
         maxSteps: Int,
-        queueMode: QueueMode,
         eventDelegate: any AgentEventDelegate) async throws -> AgentExecutionResult
     {
         try await self.withAgentEventDelivery(task: input, delegate: eventDelegate) { eventHandler in
@@ -218,20 +217,12 @@ extension PeekabooAgentService {
                 label: "audio-stream",
                 logBehavior: .always)
 
-            return if self.defaultLanguageModel.supportsStreaming {
-                try await self.executeWithStreaming(
-                    context: sessionContext,
-                    model: self.defaultLanguageModel,
-                    maxSteps: maxSteps,
-                    queueMode: queueMode,
-                    eventHandler: eventHandler)
-            } else {
-                try await self.executeWithoutStreaming(
-                    context: sessionContext,
-                    model: self.defaultLanguageModel,
-                    maxSteps: maxSteps,
-                    eventHandler: eventHandler)
-            }
+            return try await self.executeSession(
+                context: sessionContext,
+                model: self.defaultLanguageModel,
+                streaming: self.defaultLanguageModel.supportsStreaming,
+                maxSteps: maxSteps,
+                eventHandler: eventHandler)
         }
     }
 }
@@ -252,8 +243,6 @@ actor EventHandler {
 
 @available(macOS 14.0, *)
 extension PeekabooAgentService {
-    // MARK: - Helper Functions
-
     private func acquireExecutionToolset(
         context: SessionContext,
         model: LanguageModel,
@@ -290,12 +279,11 @@ extension PeekabooAgentService {
         }
     }
 
-    /// Execute task using direct streamText calls with event streaming
-    func executeWithStreaming(
+    func executeSession(
         context: SessionContext,
         model: LanguageModel,
+        streaming: Bool,
         maxSteps: Int = 20,
-        queueMode: QueueMode = .oneAtATime,
         eventHandler: EventHandler? = nil,
         textHandler: TextStreamHandler? = nil,
         enhancementOptions: AgentEnhancementOptions? = nil) async throws -> AgentExecutionResult
@@ -313,7 +301,7 @@ extension PeekabooAgentService {
             context: context,
             model: model,
             snapshotOwner: snapshotOwner)
-        self.logModelUsage(model, prefix: "Streaming ")
+        self.logModelUsage(model, prefix: streaming ? "Streaming " : "")
         guard let provider = context.provider else {
             await self.endEphemeralBrowserClientIfNeeded(context)
             throw PeekabooError.invalidInput("The session has no verified model provider; refusing to execute it.")
@@ -339,12 +327,19 @@ extension PeekabooAgentService {
             reachedStepLimit: false)
         let outcome: StreamingLoopOutcome
         do {
-            outcome = try await self.runStreamingLoop(
-                configuration: configuration,
-                maxSteps: maxSteps,
-                initialMessages: initialMessages,
-                queueMode: queueMode)
-            { latestCheckpoint = $0 }
+            if streaming {
+                outcome = try await self.runStreamingLoop(
+                    configuration: configuration,
+                    maxSteps: maxSteps,
+                    initialMessages: initialMessages)
+                { latestCheckpoint = $0 }
+            } else {
+                outcome = try await self.runGenerationLoop(
+                    configuration: configuration,
+                    maxSteps: maxSteps,
+                    initialMessages: initialMessages)
+                { latestCheckpoint = $0 }
+            }
         } catch {
             let wasCancelled = self.isAgentCancellation(error)
             self.preserveExecutionCheckpoint(
@@ -395,111 +390,6 @@ extension PeekabooAgentService {
                 model: model,
                 executionTime: executionTime,
                 toolCallCount: toolCallCount,
-                startTime: context.executionStart,
-                endTime: endTime))
-        await self.endEphemeralBrowserClientIfNeeded(context)
-        return result
-    }
-
-    func executeWithoutStreaming(
-        context: SessionContext,
-        model: LanguageModel,
-        maxSteps: Int = 20,
-        eventHandler: EventHandler? = nil,
-        enhancementOptions: AgentEnhancementOptions? = nil) async throws -> AgentExecutionResult
-    {
-        defer {
-            self.finishAgentSessionExecution(
-                sessionID: context.id,
-                executionGeneration: context.executionGeneration)
-        }
-        let maxSteps = try AgentStepBudget.validate(maxSteps)
-        let snapshotOwner = MCPToolSnapshotOwner(sessionID: context.id)
-        await MCPToolUISnapshotStore(owner: snapshotOwner).retainOwner()
-        defer { self.scheduleSnapshotOwnerRelease(snapshotOwner) }
-        let tools = try await self.acquireExecutionToolset(
-            context: context,
-            model: model,
-            snapshotOwner: snapshotOwner)
-        self.logModelUsage(model, prefix: "")
-        guard let provider = context.provider else {
-            await self.endEphemeralBrowserClientIfNeeded(context)
-            throw PeekabooError.invalidInput("The session has no verified model provider; refusing to execute it.")
-        }
-        let initialMessages = Self.updatingSystemPrompt(
-            in: context.messages,
-            for: model,
-            executionAuthority: context.toolExecutionAuthority,
-            availableToolNames: Set(tools.map(\.name)))
-
-        let configuration = StreamingLoopConfiguration(
-            model: model,
-            provider: provider,
-            tools: tools,
-            sessionId: context.id,
-            eventHandler: eventHandler,
-            enhancementOptions: enhancementOptions,
-            executionAuthority: context.toolExecutionAuthority)
-
-        var latestCheckpoint = self.makeLoopOutcome(
-            state: StreamingLoopState(messages: initialMessages),
-            reachedStepLimit: false)
-        let outcome: StreamingLoopOutcome
-        do {
-            outcome = try await self.runGenerationLoop(
-                configuration: configuration,
-                maxSteps: maxSteps,
-                initialMessages: initialMessages)
-            { latestCheckpoint = $0 }
-        } catch {
-            let wasCancelled = self.isAgentCancellation(error)
-            self.preserveExecutionCheckpoint(
-                context: context,
-                model: model,
-                checkpoint: latestCheckpoint,
-                status: wasCancelled ? "cancelled" : "failed")
-            await self.endEphemeralBrowserClientIfNeeded(context)
-            if wasCancelled {
-                throw CancellationError()
-            }
-            throw error
-        }
-
-        let endTime = Date()
-        let executionTime = endTime.timeIntervalSince(context.executionStart)
-
-        do {
-            try self.saveExecutionSession(
-                context: context,
-                model: model,
-                finalMessages: outcome.messages,
-                endTime: endTime,
-                toolCallCount: outcome.toolCallCount,
-                usage: outcome.usage,
-                status: outcome.reachedStepLimit ? "max_steps_exhausted" : "completed")
-        } catch {
-            await self.endEphemeralBrowserClientIfNeeded(context)
-            throw error
-        }
-
-        if outcome.reachedStepLimit {
-            await self.endEphemeralBrowserClientIfNeeded(context)
-            throw AgentStepLimitExceededError(
-                maxSteps: maxSteps,
-                sessionId: context.id,
-                sessionWasPersisted: context.isPersistent,
-                executionTrace: AgentExecutionTrace(messages: outcome.messages))
-        }
-
-        let result = AgentExecutionResult(
-            content: outcome.content,
-            messages: outcome.messages,
-            sessionId: context.isPersistent ? context.id : nil,
-            usage: outcome.usage,
-            metadata: self.makeExecutionMetadata(
-                model: model,
-                executionTime: executionTime,
-                toolCallCount: outcome.toolCallCount,
                 startTime: context.executionStart,
                 endTime: endTime))
         await self.endEphemeralBrowserClientIfNeeded(context)
@@ -622,43 +512,17 @@ extension PeekabooAgentService {
                 continue
             }
 
-            state.content += response.text
-
-            var cancellationStep: GenerationStep?
-            let step: GenerationStep
-            do {
-                step = try await self.handleToolCalls(
-                    stepText: response.text,
-                    toolCalls: toolCalls,
-                    context: toolContext,
-                    currentMessages: &state.messages,
-                    stepIndex: stepIndex,
-                    appendAssistantMessage: !recordedAssistantTurn,
-                    emitToolStartEvents: true,
-                    onCancellationCheckpoint: { cancellationStep = $0 })
-            } catch {
-                if self.isAgentCancellation(error), let cancellationStep {
-                    state.steps.append(cancellationStep)
-                    state.toolCallCount += cancellationStep.toolResults.count
-                    onCheckpoint?(self.makeLoopOutcome(state: state, reachedStepLimit: false))
-                    throw CancellationError()
-                }
-                throw error
-            }
-            state.steps.append(step)
-            state.toolCallCount += step.toolResults.count
-            onCheckpoint?(self.makeLoopOutcome(state: state, reachedStepLimit: false))
-
-            if let boundarySignal = self.turnBoundarySignal(from: step.toolResults) {
-                switch boundarySignal {
-                case .continueNextStep:
-                    state.desktopContextState.lastFingerprint = nil
-                case let .stopAgent(reason):
-                    state.content = self.contentByAppendingTurnBoundaryReason(reason, to: state.content)
-                }
-                if case .stopAgent = boundarySignal {
-                    break
-                }
+            if try await self.handleToolStep(
+                text: response.text,
+                toolCalls: toolCalls,
+                context: toolContext,
+                state: &state,
+                stepIndex: stepIndex,
+                appendAssistantMessage: !recordedAssistantTurn,
+                emitToolStartEvents: true,
+                onCheckpoint: onCheckpoint)
+            {
+                break
             }
 
             if stepIndex == maxSteps - 1 {
