@@ -13,6 +13,7 @@
 - Prevent MCP `agent` dry runs from resuming saved sessions and reject requests that specify both `resume` and `resumeSession`. #1260.
 - Prevent MCP `app` requests from quitting unrelated apps by requiring foreground authority for bulk quit and rejecting conflicting targets or malformed exclusions. #1257.
 - Keep unrelated screenshots and other files intact when an in-memory snapshot is replaced, evicted, or cleaned up. #1261.
+- Show the signing guidance from a trusted Bridge host when it rejects the CLI before the handshake write completes, instead of reporting “Broken pipe”. #1258.
 
 ## 4.9.12 - 2026-12-13
 
