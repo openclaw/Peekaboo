@@ -87,15 +87,7 @@ enum CoordinateClickFocusVerifier {
         focusedWindow: FocusedWindowIdentity? = nil,
         lookupFailure: String? = nil
     ) -> String? {
-        guard targetApp != nil || targetPID != nil || targetWindowID != nil else {
-            return nil
-        }
-
-        if let targetWindowID {
-            if lookupFailure == nil, focusedWindow?.windowID == targetWindowID {
-                return nil
-            }
-
+        if let targetWindowID, lookupFailure != nil || focusedWindow?.windowID != targetWindowID {
             let targetDescription = self.targetDescription(
                 targetApp: targetApp,
                 targetPID: targetPID,
@@ -107,46 +99,34 @@ enum CoordinateClickFocusVerifier {
             let frontmostDescription = frontmost.displayDescription
 
             return """
-            \(targetDescription) is not focused before the coordinate click. Focused window: \(
+            \(targetDescription) is not focused before the click. Focused window: \(
                 focusedWindowDescription
             ). Currently frontmost: \(frontmostDescription).
-            The coordinate click would land on the focused/frontmost window instead.
-
-            Hints:
-              - Ensure no other window is overlapping the target
-              - Try clicking by element ID (--on) instead of coordinates
-              - Close or minimize interfering windows first
+            Check the target window and its focus before clicking again.
             """
         }
 
-        if let targetPID, frontmost.processIdentifier == targetPID {
+        let applicationMatches = if let targetPID {
+            frontmost.processIdentifier == targetPID
+        } else if let targetApp {
+            self.matches(targetApp: targetApp, frontmost: frontmost)
+        } else {
+            true
+        }
+        guard !applicationMatches else {
             return nil
         }
 
-        if let targetApp, self.matches(targetApp: targetApp, frontmost: frontmost) {
-            return nil
-        }
-
-        let targetDescription = self.targetDescription(
-            targetApp: targetApp,
-            targetPID: targetPID,
-            targetWindowID: targetWindowID,
-            targetWindowTitle: targetWindowTitle
-        )
+        let targetDescription = self.targetDescription(targetApp: targetApp, targetPID: targetPID)
         let frontmostDescription = frontmost.displayDescription
 
         return """
-        \(targetDescription) is not frontmost before the coordinate click. Currently frontmost: \(frontmostDescription).
-        The coordinate click would land on the frontmost window instead.
-
-        Hints:
-          - Ensure no other window is overlapping the target
-          - Try clicking by element ID (--on) instead of coordinates
-          - Close or minimize interfering windows first
+        \(targetDescription) is not frontmost before the click. Currently frontmost: \(frontmostDescription).
+        Check the target application and its focus before clicking again.
         """
     }
 
-    static func targetDescription(
+    private static func targetDescription(
         targetApp: String?,
         targetPID: Int32?,
         targetWindowID: Int? = nil,
@@ -158,11 +138,11 @@ enum CoordinateClickFocusVerifier {
             }
             return "Target window \(targetWindowID)"
         }
-        if let targetApp {
-            return "Target app '\(targetApp)'"
-        }
         if let targetPID {
             return "Target PID \(targetPID)"
+        }
+        if let targetApp {
+            return "Target app '\(targetApp)'"
         }
         return "Target application"
     }
@@ -173,8 +153,8 @@ enum CoordinateClickFocusVerifier {
             return false
         }
 
-        if let pid = self.parsePID(trimmedTarget), frontmost.processIdentifier == pid {
-            return true
+        if let pid = self.parsePID(trimmedTarget) {
+            return frontmost.processIdentifier == pid
         }
 
         if let bundleIdentifier = frontmost.bundleIdentifier,
@@ -201,44 +181,46 @@ enum CoordinateClickFocusVerifier {
 @available(macOS 14.0, *)
 @MainActor
 extension ClickCommand {
-    /// Verify that the resolved target is actually focused before dispatching a coordinate click.
-    func verifyFocusForCoordinateClick(coordinateResolution: InteractionCoordinateResolution?) async throws {
-        let frontmostInfo = try? await self.services.applications.getFrontmostApplication()
+    func verifyForegroundClickFocus(
+        targetApp: String?,
+        targetPID: Int32?,
+        selectedPID: Int32? = nil,
+        targetWindowID: Int?,
+        targetWindowTitle: String?
+    ) async throws {
+        guard targetApp != nil || targetPID != nil || selectedPID != nil || targetWindowID != nil else { return }
+        let frontmostInfo = try await FocusFailurePolicy.optional {
+            try await self.services.applications.getFrontmostApplication()
+        }
         let frontmost = FrontmostApplicationIdentity(application: frontmostInfo)
-        let targetWindowID = coordinateResolution?.targetWindowID
+        if let selectedPID, frontmost.processIdentifier != selectedPID {
+            throw PeekabooError.clickFailed(
+                "Selected PID \(selectedPID) is not frontmost. Currently frontmost: \(frontmost.displayDescription)."
+            )
+        }
         var focusedWindow: FocusedWindowIdentity?
         var lookupFailure: String?
         if targetWindowID != nil {
             do {
                 focusedWindow = try await FocusedWindowIdentity(window: self.services.windows.getFocusedWindow())
             } catch {
+                try FocusFailurePolicy.rethrowCancellation(error)
                 lookupFailure = error.localizedDescription
             }
         }
-        let targetApp = coordinateResolution?.targetApplicationName ?? self.target.app
-        let targetPID = coordinateResolution?.targetProcessIdentifier ?? self.target.pid
         if let message = CoordinateClickFocusVerifier.mismatchMessage(
             targetApp: targetApp,
             targetPID: targetPID,
             frontmost: frontmost,
             targetWindowID: targetWindowID,
-            targetWindowTitle: coordinateResolution?.targetWindowTitle,
+            targetWindowTitle: targetWindowTitle,
             focusedWindow: focusedWindow,
             lookupFailure: lookupFailure
         ) {
-            let targetDescription = CoordinateClickFocusVerifier.targetDescription(
-                targetApp: targetApp,
-                targetPID: targetPID,
-                targetWindowID: targetWindowID,
-                targetWindowTitle: coordinateResolution?.targetWindowTitle
-            )
-            self.outputLogger.warn(
-                "Coordinate click focus mismatch for " +
-                    "\(targetDescription). " +
-                    "Frontmost is \(frontmost.displayDescription)."
-            )
+            self.outputLogger.warn(message)
             throw PeekabooError.clickFailed(message)
         }
+        try Task.checkCancellation()
     }
 }
 

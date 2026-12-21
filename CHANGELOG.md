@@ -47,6 +47,7 @@
 - Speed up application menu listings by reading each menu item’s properties and children in one Accessibility request. #1259.
 - Show names such as “Allow” in `see --tree` and MCP `inspect_ui` when a button exposes its text only through a child element. #1295.
 - Let long `peekaboo press --hold` requests finish over the Bridge without releasing the key early at the default 10-second timeout. #1293.
+- Stop `click --foreground` from clicking an element in another instance of the same app or a different window when focus changes. #1296.
 
 ## 4.9.12 - 2026-12-13
 

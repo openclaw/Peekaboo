@@ -59,6 +59,48 @@ struct ClickCommandFocusVerificationTests {
         #expect(pidStringMessage == nil)
     }
 
+    @Test(arguments: ["Editor", "com.example.editor"])
+    func `Application labels cannot override a different PID`(identifier: String) {
+        let message = CoordinateClickFocusVerifier.mismatchMessage(
+            targetApp: identifier,
+            targetPID: 41,
+            frontmost: FrontmostApplicationIdentity(
+                name: "Editor",
+                bundleIdentifier: "com.example.editor",
+                processIdentifier: 42
+            )
+        )
+
+        #expect(message != nil)
+    }
+
+    @Test(arguments: [Int32(42), nil])
+    func `Window match cannot override a different or unavailable PID`(pid: Int32?) {
+        let message = CoordinateClickFocusVerifier.mismatchMessage(
+            targetApp: "Editor",
+            targetPID: 41,
+            frontmost: FrontmostApplicationIdentity(name: "Editor", processIdentifier: pid),
+            targetWindowID: 201,
+            focusedWindow: FocusedWindowIdentity(windowID: 201)
+        )
+
+        #expect(message != nil)
+    }
+
+    @Test
+    func `Matching PID cannot override a sibling window with the same title`() {
+        let message = CoordinateClickFocusVerifier.mismatchMessage(
+            targetApp: "Editor",
+            targetPID: 41,
+            frontmost: FrontmostApplicationIdentity(name: "Editor", processIdentifier: 41),
+            targetWindowID: 201,
+            targetWindowTitle: "Untitled",
+            focusedWindow: FocusedWindowIdentity(windowID: 202, title: "Untitled")
+        )
+
+        #expect(message?.contains("window 202") == true)
+    }
+
     @Test
     func `Partial app-name matches still fail`() {
         let frontmost = FrontmostApplicationIdentity(
