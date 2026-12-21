@@ -375,18 +375,12 @@ extension AgentCommand {
             // Embedders and in-process tests can invoke the CLI repeatedly; swift-log traps on a second bootstrap.
             guard !isBootstrapped else { return }
 
-            if suppressingMCPLogs {
-                LoggingSystem.bootstrap { label in
-                    var handler = StreamLogHandler.standardOutput(label: label)
-                    if label.hasPrefix("tachikoma.mcp") {
-                        handler.logLevel = .critical // hide MCP init chatter unless --verbose
-                    } else {
-                        handler.logLevel = .info
-                    }
-                    return handler
+            LoggingSystem.bootstrap { label in
+                var handler = StreamLogHandler.standardError(label: label)
+                if suppressingMCPLogs, label.hasPrefix("tachikoma.mcp") {
+                    handler.logLevel = .critical
                 }
-            } else {
-                LoggingSystem.bootstrap(StreamLogHandler.standardOutput)
+                return handler
             }
             isBootstrapped = true
         }

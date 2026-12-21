@@ -18,6 +18,10 @@ import Tachikoma
 public final class ConfigurationManager: @unchecked Sendable {
     public static let shared = ConfigurationManager()
 
+    func emitDiagnostic(_ message: String) {
+        try? FileHandle.standardError.write(contentsOf: Data("\(message)\n".utf8))
+    }
+
     /// Base directory for all Peekaboo configuration
     ///
     /// Can be overridden in tests or automation via `PEEKABOO_CONFIG_DIR`.
@@ -134,7 +138,7 @@ public final class ConfigurationManager: @unchecked Sendable {
             let migrationMessage =
                 "\(AgentDisplayTokens.Status.success) Migrated configuration from \(Self.legacyConfigPath) " +
                 "to \(Self.configPath)"
-            print(migrationMessage)
+            self.emitDiagnostic(migrationMessage)
         }
     }
 

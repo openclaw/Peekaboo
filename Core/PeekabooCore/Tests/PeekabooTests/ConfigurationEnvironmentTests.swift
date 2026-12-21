@@ -342,12 +342,12 @@ private func captureConfigurationWarnings(in directory: URL, _ body: () throws -
     let output = try FileHandle(forUpdating: path)
     defer { try? output.close() }
     func capture() throws {
-        let original = dup(STDOUT_FILENO)
+        let original = dup(STDERR_FILENO)
         guard original >= 0 else { throw POSIXError(.EIO) }
         defer { close(original) }
         fflush(nil)
-        guard dup2(output.fileDescriptor, STDOUT_FILENO) >= 0 else { throw POSIXError(.EIO) }
-        defer { fflush(nil); #expect(dup2(original, STDOUT_FILENO) >= 0) }
+        guard dup2(output.fileDescriptor, STDERR_FILENO) >= 0 else { throw POSIXError(.EIO) }
+        defer { fflush(nil); #expect(dup2(original, STDERR_FILENO) >= 0) }
         try body()
     }
     try capture()

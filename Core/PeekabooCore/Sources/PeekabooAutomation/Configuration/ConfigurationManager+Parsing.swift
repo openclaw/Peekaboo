@@ -152,7 +152,7 @@ extension ConfigurationManager {
     }
 
     private func printWarning(_ message: String) {
-        print("Warning: \(message)")
+        self.emitDiagnostic("Warning: \(message)")
     }
 
     private func codingPathDescription(_ context: DecodingError.Context) -> String {

@@ -138,44 +138,51 @@ extension AgentCommand {
             .map(String.init)
     }
 
-    private func printCapabilityFlag(_ label: String, supported: Bool, detail: String? = nil) {
-        let status = supported ? AgentDisplayTokens.Status.success : AgentDisplayTokens.Status.failure
-        let detailSuffix = detail.map { " (\($0))" } ?? ""
-        print("   • \(label): \(status)\(detailSuffix)")
-    }
-
-    /// Print detailed terminal detection debugging information
     func printTerminalDetectionDebug(_ capabilities: TerminalCapabilities, actualMode: OutputMode) {
-        print("\n" + String(repeating: "=", count: 60))
-        print("\(TerminalColor.bold)\(TerminalColor.cyan)TERMINAL DETECTION DEBUG (-vv)\(TerminalColor.reset)")
-        print(String(repeating: "=", count: 60))
+        func writeLine(_ line: String) {
+            fputs("\(line)\n", self.jsonOutput ? stderr : stdout)
+        }
 
-        print("[term] \(TerminalColor.bold)Terminal Type:\(TerminalColor.reset) \(capabilities.termType ?? "unknown")")
-        print(
+        func writeFlag(_ label: String, supported: Bool, detail: String? = nil) {
+            let status = supported ? AgentDisplayTokens.Status.success : AgentDisplayTokens.Status.failure
+            let detailSuffix = detail.map { " (\($0))" } ?? ""
+            writeLine("   • \(label): \(status)\(detailSuffix)")
+        }
+
+        writeLine("\n" + String(repeating: "=", count: 60))
+        writeLine("\(TerminalColor.bold)\(TerminalColor.cyan)TERMINAL DETECTION DEBUG (-vv)\(TerminalColor.reset)")
+        writeLine(String(repeating: "=", count: 60))
+
+        writeLine(
+            "[term] \(TerminalColor.bold)Terminal Type:\(TerminalColor.reset) \(capabilities.termType ?? "unknown")"
+        )
+        writeLine(
             "[size] \(TerminalColor.bold)Dimensions:\(TerminalColor.reset) \(capabilities.width)x\(capabilities.height)"
         )
 
-        print("\(AgentDisplayTokens.Status.running) \(TerminalColor.bold)Capabilities:\(TerminalColor.reset)")
-        self.printCapabilityFlag("Interactive", supported: capabilities.isInteractive, detail: "isatty check")
-        self.printCapabilityFlag("Colors", supported: capabilities.supportsColors, detail: "ANSI support")
-        self.printCapabilityFlag("True Color", supported: capabilities.supportsTrueColor, detail: "24-bit")
-        print("   • Dimensions: \(capabilities.width)x\(capabilities.height)")
+        writeLine("\(AgentDisplayTokens.Status.running) \(TerminalColor.bold)Capabilities:\(TerminalColor.reset)")
+        writeFlag("Interactive", supported: capabilities.isInteractive, detail: "isatty check")
+        writeFlag("Colors", supported: capabilities.supportsColors, detail: "ANSI support")
+        writeFlag("True Color", supported: capabilities.supportsTrueColor, detail: "24-bit")
+        writeLine("   • Dimensions: \(capabilities.width)x\(capabilities.height)")
 
-        print("[env] \(TerminalColor.bold)Environment:\(TerminalColor.reset)")
-        self.printCapabilityFlag("CI Environment", supported: capabilities.isCI)
-        self.printCapabilityFlag("Piped Output", supported: capabilities.isPiped)
+        writeLine("[env] \(TerminalColor.bold)Environment:\(TerminalColor.reset)")
+        writeFlag("CI Environment", supported: capabilities.isCI)
+        writeFlag("Piped Output", supported: capabilities.isPiped)
 
         let env = ProcessInfo.processInfo.environment
-        print("\(AgentDisplayTokens.Status.running) \(TerminalColor.bold)Environment Variables:\(TerminalColor.reset)")
-        print("   • TERM: \(env["TERM"] ?? "not set")")
-        print("   • COLORTERM: \(env["COLORTERM"] ?? "not set")")
-        print("   • NO_COLOR: \(env["NO_COLOR"] != nil ? "set" : "not set")")
-        print("   • FORCE_COLOR: \(env["FORCE_COLOR"] ?? "not set")")
-        print("   • PEEKABOO_OUTPUT_MODE: \(env["PEEKABOO_OUTPUT_MODE"] ?? "not set")")
+        writeLine(
+            "\(AgentDisplayTokens.Status.running) \(TerminalColor.bold)Environment Variables:\(TerminalColor.reset)"
+        )
+        writeLine("   • TERM: \(env["TERM"] ?? "not set")")
+        writeLine("   • COLORTERM: \(env["COLORTERM"] ?? "not set")")
+        writeLine("   • NO_COLOR: \(env["NO_COLOR"] != nil ? "set" : "not set")")
+        writeLine("   • FORCE_COLOR: \(env["FORCE_COLOR"] ?? "not set")")
+        writeLine("   • PEEKABOO_OUTPUT_MODE: \(env["PEEKABOO_OUTPUT_MODE"] ?? "not set")")
 
         let recommendedMode = capabilities.recommendedOutputMode
-        print("[focus] \(TerminalColor.bold)Recommended Mode:\(TerminalColor.reset) \(recommendedMode.description)")
-        print("[focus] \(TerminalColor.bold)Actual Mode:\(TerminalColor.reset) \(actualMode.description)")
+        writeLine("[focus] \(TerminalColor.bold)Recommended Mode:\(TerminalColor.reset) \(recommendedMode.description)")
+        writeLine("[focus] \(TerminalColor.bold)Actual Mode:\(TerminalColor.reset) \(actualMode.description)")
 
         if recommendedMode != actualMode {
             let modeOverrideLine = [
@@ -183,17 +190,17 @@ extension AgentCommand {
                 "\(TerminalColor.yellow)Mode Override Detected\(TerminalColor.reset)",
                 " - explicit flag or environment variable used"
             ].joined()
-            print(modeOverrideLine)
+            writeLine(modeOverrideLine)
         }
 
         if !capabilities.isInteractive || capabilities.isCI || capabilities.isPiped {
-            print("   → Minimal mode (non-interactive/CI/piped)")
+            writeLine("   → Minimal mode (non-interactive/CI/piped)")
         } else if capabilities.supportsColors {
-            print("   → Enhanced mode (colors available)")
+            writeLine("   → Enhanced mode (colors available)")
         } else {
-            print("   → Compact mode (basic terminal)")
+            writeLine("   → Compact mode (basic terminal)")
         }
 
-        print(String(repeating: "=", count: 60) + "\n")
+        writeLine(String(repeating: "=", count: 60) + "\n")
     }
 }
