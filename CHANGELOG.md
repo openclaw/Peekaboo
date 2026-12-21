@@ -20,6 +20,7 @@
 - Keep CLI and MCP settings intact when changing visualizer feedback in the Mac app, and preserve the element box preference when switching providers. #1266.
 - Fix the Overlay switch so each Inspector window can show and hide its own highlights in Peekaboo.app and the standalone Inspector. #1272.
 - Limit MCP `see` text summaries to 32 KiB, prioritize actionable IDs, and keep full values available with `include_elements: true`. #1277.
+- Keep configuration warnings and migration notices out of `--json` output, and reject unclosed comments or comments that split values before they can change saved settings. #1267.
 
 ## 4.9.12 - 2026-12-13
 
