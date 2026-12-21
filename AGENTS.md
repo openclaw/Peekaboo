@@ -23,6 +23,12 @@
 ## Coding Style & Naming Conventions
 - Swift 6.2, 4-space indent, 120-column wrap; explicit `self` is required (SwiftFormat enforces). Run `pnpm run format` before committing.
 - SwiftLint config lives in `.swiftlint.yml`; keep new code typed (avoid `Any`), prefer small scoped extensions over large files.
+- Write first-party source without explanatory comments. Use clear names and control flow, and test important invariants.
+  The ambient-state policy tests check that `test:safe` sets `PEEKABOO_INCLUDE_AMBIENT_STATE_TESTS=false`.
+- During source-comment cleanup, preserve licenses, legal notices, shebangs and required compiler, build, lint, type and
+  coverage directives. Keep text required by a verified external consumer. Preserve documentation, runtime strings and
+  fixtures. Leave generated code, vendored code and submodules intact. Remove trailing spaces and redundant blank lines
+  left by deleted comments.
 - Follow existing module boundaries: automation APIs in `PeekabooAutomation`, agent glue in `PeekabooAgentRuntime`, UI feedback in `PeekabooVisualizer`.
 
 ## Testing Guidelines

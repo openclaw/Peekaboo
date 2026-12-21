@@ -2,7 +2,9 @@
 
 ## Unreleased
 
-- Reject empty coordinate components in `peekaboo move --at` and in MCP click, move, and drag. `1,,2` is no longer the point (1, 2). MCP move returns that coordinate format error instead of a generic move failure. A move to screen center when no display is available reports that the display is missing, not a bad coordinate, and tells the caller to pass coordinates or connect a display.
+- Reduce CPU work and temporary memory when watch mode locates motion in changed frames.
+- Skip motion mask allocation and similarity scoring when consecutive watch frames have identical luma samples.
+- Reject empty coordinate components such as `1,,2` in `peekaboo move --at` and in MCP `click`, `move` and `drag` instead of moving the pointer to a different point. MCP `move` now reports the coordinate format error. Thanks @SebTardif! #1244.
 
 ## 4.9.12 - 2026-12-13
 
