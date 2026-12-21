@@ -10,7 +10,7 @@
 - Fix distorted colors in MP4 files saved with `--video-out` or the MCP `capture` tool. #1253.
 - Prevent foreground element clicks on buttons and other non-editable controls from sending up to four extra clicks while trying to focus a text field. #1256.
 - Limit capture autoclean to expired, inactive sessions so it preserves unrelated files and directories chosen with `--path`. #1255.
-- Reduce disk reads after desktop actions and speed up window listing when many windows share the same bounds.
+- Reduce disk reads after desktop actions and speed up window listing when many windows share the same bounds. #1302.
 
 ## 4.9.12 - 2026-12-13
 
