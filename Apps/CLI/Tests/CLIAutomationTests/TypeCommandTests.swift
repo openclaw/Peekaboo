@@ -1015,15 +1015,14 @@ final class InputExecutionHostServices: PeekabooServiceProviding {
     init(host: PeekabooServiceExecutionHost, base: PeekabooServices) {
         self.executionHost = host
         self.base = base
+        self.desktopObservation = base.desktopObservation
     }
 
     var logging: any LoggingServiceProtocol {
         self.base.logging
     }
 
-    var desktopObservation: any DesktopObservationServiceProtocol {
-        self.base.desktopObservation
-    }
+    var desktopObservation: any DesktopObservationServiceProtocol
 
     var screenCapture: any ScreenCaptureServiceProtocol {
         self.base.screenCapture
