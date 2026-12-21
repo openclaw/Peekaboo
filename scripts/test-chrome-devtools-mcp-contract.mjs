@@ -65,7 +65,7 @@ const expectedElementReferencePaths = namesInContractSection("element-reference-
 const expectedPageResponseNames = namesInContractSection("page-response");
 const expectedSnapshotResponseNames = namesInContractSection("snapshot-response");
 
-assert.equal(declaredVersion, "1.16.0", "keep the audited browser routing contract pinned exactly");
+assert.equal(declaredVersion, "1.17.0", "keep the audited browser routing contract pinned exactly");
 assert.equal(dependencyPackage.version, declaredVersion, "installed Chrome DevTools MCP must match the pin");
 assert.equal(swiftVersion, declaredVersion, "Swift browser routing contract must match the dependency pin");
 
@@ -117,8 +117,11 @@ assert.equal(serverArgs.idleTimeout, undefined, "idle disconnection and automati
 assert.notEqual(serverArgs.categoryExtensions, true);
 const snapshotSchema = handlers.get("take_snapshot").registeredInputSchema;
 assert.ok(snapshotSchema.safeParse({ pageId: 1 }).success);
-assert.ok(snapshotSchema.safeParse({ pageId: 1, selector: "button" }).success);
+assert.equal(snapshotSchema.safeParse({ pageId: 1, selector: "button" }).success, false);
 assert.equal(snapshotSchema.safeParse({ selector: "button" }).success, false);
+const screencastSchema = handlers.get("screencast_start").registeredInputSchema;
+assert.ok(screencastSchema.safeParse({ pageId: 1, browserWindow: true }).success);
+assert.equal(screencastSchema.parse({ pageId: 1 }).browserWindow, undefined);
 for (const name of ["get_console_message", "list_console_messages", "get_network_request", "list_network_requests"]) {
   assert.equal(handlers.get(name).registeredInputSchema.shape.serviceWorkerId, undefined,
     `${name} must not gain a service-worker route outside the page capability`);
@@ -659,9 +662,9 @@ const auditedNames = [
   ...expectedBlockedSelectedPageNames,
 ].sort();
 
-assert.equal(pageScopedTools.length, 44, "the pinned dependency page-scoped contract changed");
-assert.equal(auditedNames.length, 71);
-assert.equal(registeredNames.length, 33, "the pinned provider's configured catalog changed");
+assert.equal(pageScopedTools.length, 45, "the pinned dependency page-scoped contract changed");
+assert.equal(auditedNames.length, 72);
+assert.equal(registeredNames.length, 34, "the pinned provider's configured catalog changed");
 assert.equal(expectedAlwaysForegroundNames.length + expectedConditionalUserActivationNames.length +
   expectedSourceProvenBackgroundNames.length, 31, "the advertised raw catalog changed");
 assert.deepEqual(
@@ -742,7 +745,7 @@ assert.match(mcpResponseSource, /structuredContent\.openedPages = structuredPage
   "provider opened-page response contract changed");
 assert.deepEqual(expectedUnavailableNames, [
   "analyze_heapsnapshot_contexts", "configure_webauthn", "evaluate", "get_devtools_comments", "mock_network",
-  "navigate", "open_devtools", "remove_network_mock", "resolve_devtools_comment", "reveal_in_devtools",
+  "navigate", "open_devtools", "performance_analyze_custom_track", "remove_network_mock", "resolve_devtools_comment", "reveal_in_devtools",
   "screenshot", "set_logpoints",
 ], "new upstream tools must remain unavailable until separately audited for exposure");
 for (const tool of pageScopedTools.filter((tool) => !expectedBlockedSelectedPageNames.includes(tool.name))) {

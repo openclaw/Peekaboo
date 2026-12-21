@@ -1136,7 +1136,7 @@ public final class BrowserMCPService: BrowserMCPClientProviding, BrowserMCPActio
 
     private static let chromeDevToolsBaseArguments = [
         "-y",
-        "--package=chrome-devtools-mcp@1.16.0",
+        "--package=chrome-devtools-mcp@\(BrowserMCPPageRoutingContract.dependencyVersion)",
         "--",
         "node",
         "--input-type=module",
