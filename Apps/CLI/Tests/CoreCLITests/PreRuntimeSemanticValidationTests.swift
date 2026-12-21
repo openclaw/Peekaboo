@@ -64,6 +64,10 @@ struct PreRuntimeSemanticValidationTests {
             expectedMessage: "Invalid coordinates format. Use: x,y"
         ),
         Case(
+            arguments: ["peekaboo", "move", "--at", "1e20,0", "--foreground", "--no-remote", "--json"],
+            expectedMessage: "Invalid coordinates. Both x and y must fit in a 64-bit integer."
+        ),
+        Case(
             arguments: ["peekaboo", "type", "--profile", "human", "--no-remote", "--json"],
             expectedMessage: "No input specified. Provide text or use --clear."
         ),
@@ -110,6 +114,20 @@ struct PreRuntimeSemanticValidationTests {
         #expect(CoordinatePair.parse(" -5.5 , 20 ") == CGPoint(x: -5.5, y: 20))
         let resolved = try CommanderRuntimeRouter.resolve(argv: [
             "peekaboo", "move", "--at", " -5.5 , 20 ", "--foreground", "--no-remote", "--json",
+        ])
+        let command = try CommanderCLIBinder.instantiateCommand(
+            type: resolved.type,
+            parsedValues: resolved.parsedValues
+        )
+        let validator = try #require(command as? any PreRuntimeValidatingCommand)
+        try validator.validateBeforeRuntime()
+    }
+
+    @Test
+    func `move accepts a fractional coordinate pair`() throws {
+        #expect(CoordinatePair.parse("100.5,200") == CGPoint(x: 100.5, y: 200))
+        let resolved = try CommanderRuntimeRouter.resolve(argv: [
+            "peekaboo", "move", "--at", "100.5,200", "--foreground", "--no-remote", "--json",
         ])
         let command = try CommanderCLIBinder.instantiateCommand(
             type: resolved.type,

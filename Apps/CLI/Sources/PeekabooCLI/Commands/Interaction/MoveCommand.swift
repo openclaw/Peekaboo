@@ -44,8 +44,15 @@ struct MoveCommand: ActionOutputFormattable, ErrorHandlingCommand, OutputFormatt
             )
         }
 
-        if let coordString = self.at, CoordinatePair.parse(coordString) == nil {
-            throw ValidationError("Invalid coordinates format. Use: x,y")
+        if let coordString = self.at {
+            guard let point = CoordinatePair.parse(coordString) else {
+                throw ValidationError("Invalid coordinates format. Use: x,y")
+            }
+            guard Self.fitsTruncatingInt(Double(point.x)),
+                  Self.fitsTruncatingInt(Double(point.y))
+            else {
+                throw ValidationError("Invalid coordinates. Both x and y must fit in a 64-bit integer.")
+            }
         }
 
         if let profileName = self.profile?.lowercased(),
@@ -137,8 +144,10 @@ struct MoveCommand: ActionOutputFormattable, ErrorHandlingCommand, OutputFormatt
                         print("✅ Mouse moved successfully")
                     }
                     print("🎯 Target: \(targetDescription)")
-                    print("📍 Location: (\(Int(targetLocation.x)), \(Int(targetLocation.y)))")
-                    print("📏 Distance: \(Int(distance)) pixels")
+                    let formattedLocationX = Self.formatTruncatingInt(Double(targetLocation.x))
+                    let formattedLocationY = Self.formatTruncatingInt(Double(targetLocation.y))
+                    print("📍 Location: (\(formattedLocationX), \(formattedLocationY))")
+                    print("📏 Distance: \(Self.formatTruncatingInt(distance)) pixels")
                     print("🧭 Profile: \(movement.profileName.capitalized)")
                     if movement.smooth {
                         print("🎬 Animation: \(movement.duration)ms with \(movement.steps) steps")
@@ -174,10 +183,12 @@ struct MoveCommand: ActionOutputFormattable, ErrorHandlingCommand, OutputFormatt
                 )
             }
             let location = resolution.screenPoint
+            let formattedX = Self.formatTruncatingInt(Double(x))
+            let formattedY = Self.formatTruncatingInt(Double(y))
             return MoveExecutionTargetResolution(
                 target: MoveTargetResolution(
                     location: location,
-                    description: "Coordinates (\(Int(x)), \(Int(y)))",
+                    description: "Coordinates (\(formattedX), \(formattedY))",
                     diagnostics: InteractionTargetPointResolver.coordinate(
                         location,
                         source: .coordinates
@@ -256,6 +267,17 @@ struct MoveCommand: ActionOutputFormattable, ErrorHandlingCommand, OutputFormatt
         let roleDescription = element.type.rawValue.replacingOccurrences(of: "_", with: " ").capitalized
         let label = element.label ?? element.value ?? element.id
         return "\(roleDescription): \(label)"
+    }
+
+    private static func fitsTruncatingInt(_ value: Double) -> Bool {
+        value >= Double(Int.min) && value < Double(Int.max)
+    }
+
+    private static func formatTruncatingInt(_ value: Double) -> String {
+        guard self.fitsTruncatingInt(value) else {
+            return String(value)
+        }
+        return String(Int(value))
     }
 }
 
