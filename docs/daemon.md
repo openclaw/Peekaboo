@@ -90,8 +90,8 @@ host.
 Older daemons may still occupy Peekaboo.app's `bridge.sock`. Current daemon control detects the host kind before acting:
 
 - Peekaboo.app is never mistaken for a daemon.
-- Auto and manual daemons that advertise conditional stop migrate to `daemon.sock` while preserving lifecycle mode,
-  polling interval, and idle timeout.
+- Auto and manual daemons that advertise conditional stop and report a positive PID migrate to `daemon.sock` while
+  preserving lifecycle mode, polling interval, and idle timeout.
 - Migration defers while requests are active.
 - Older daemons without conditional stop remain on the legacy socket until they exit or are explicitly stopped.
 

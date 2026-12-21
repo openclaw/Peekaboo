@@ -248,6 +248,94 @@ struct DaemonControlTransportTests {
         await peer.stop()
     }
 
+    @Test(arguments: [nil, 0, -1] as [pid_t?])
+    func `conditional stop requires a positive PID before connecting`(pid: pid_t?) async throws {
+        let peer = try ScriptedBridgePeer(responses: [.handshake(Self.handshake), .bool(true)])
+        let client = DaemonControlClient(socketPath: peer.socketPath)
+        let error = await #expect(throws: PeekabooBridgeErrorEnvelope.self) {
+            _ = try await client.stopAndWait(waitSeconds: 0, expectedPID: pid, requireIdentityMatch: true)
+        }
+        await peer.stop()
+        #expect(error?.code == .invalidRequest)
+        #expect(await peer.acceptedConnectionCount == 0)
+        #expect(await peer.requests.isEmpty)
+    }
+
+    @Test(arguments: [false, true])
+    func `manual stop uses legacy requests only for hosts without conditional support`(
+        conditional: Bool
+    ) async throws {
+        let peer = try ScriptedBridgePeer(responses: [.handshake(Self.handshake), .bool(true)])
+        let target = DaemonControlTarget(
+            client: DaemonControlClient(socketPath: peer.socketPath),
+            status: .init(running: true, mode: .manual, supportsConditionalStop: conditional),
+            role: .explicit
+        )
+        let command = try DaemonCommand.Stop.parse([])
+        if conditional {
+            let error = await #expect(throws: PeekabooBridgeErrorEnvelope.self) {
+                try await command.stop([target])
+            }
+            await peer.stop()
+            #expect(error?.code == .invalidRequest)
+            #expect(await peer.acceptedConnectionCount == 0)
+            return
+        }
+        try await command.stop([target])
+        await peer.stop()
+        let data = try #require(await peer.requests.last)
+        let stop = try JSONDecoder.peekabooBridgeDecoder().decode(PeekabooBridgeRequest.self, from: data)
+        guard case .daemonStop = stop else {
+            Issue.record("Expected a legacy daemon stop")
+            return
+        }
+    }
+
+    @Test(arguments: [false, true])
+    func `shutdown deadline covers stalled handshake and late status`(lateStatus: Bool) async throws {
+        let probe: [[ScriptedBridgePeer.Step]] = lateStatus ? [
+            [.delay(seconds: 0.4), .respond(.handshake(Self.handshake))],
+            [.delay(seconds: 0.4), .respond(.daemonStatus(.init(running: false)))],
+        ] : [[.idle(seconds: 2)]]
+        let peer = try ScriptedBridgePeer(scripts: [
+            [.respond(.handshake(Self.handshake))], [.respond(.bool(true))],
+        ] + probe)
+        let client = DaemonControlClient(socketPath: peer.socketPath)
+        let command = try DaemonCommand.Stop.parse(["--wait", "500ms"])
+        let start = ContinuousClock.now
+        let error = await #expect(throws: PeekabooBridgeErrorEnvelope.self) {
+            _ = try await client.stopAndWait(waitSeconds: command.waitSeconds, expectedPID: nil)
+        }
+        let elapsed = start.duration(to: .now)
+        await peer.stop()
+        #expect(error?.code == .timeout)
+        #expect(error?.message.contains("accepted stop request") == false)
+        #expect(await peer.acceptedConnectionCount == (lateStatus ? 4 : 3))
+        #expect(elapsed >= .milliseconds(450))
+        #expect(elapsed < .milliseconds(750))
+    }
+
+    @Test
+    func `shutdown retry sleep respects a fractional wait`() async throws {
+        let peer = try ScriptedBridgePeer(responses: [.handshake(Self.handshake), .bool(true)])
+        let client = DaemonControlClient(socketPath: peer.socketPath)
+        let command = try DaemonCommand.Stop.parse(["--wait", "50ms"])
+        let start = ContinuousClock.now
+        let error = await #expect(throws: PeekabooBridgeErrorEnvelope.self) {
+            _ = try await client.stopAndWait(
+                waitSeconds: command.waitSeconds,
+                expectedPID: 42,
+                processHasTerminated: { _ in false }
+            )
+        }
+        let elapsed = start.duration(to: .now)
+        await peer.stop()
+        #expect(error?.code == .timeout)
+        #expect(error?.message.contains("accepted stop request") == true)
+        #expect(elapsed >= .milliseconds(45))
+        #expect(elapsed < .milliseconds(190))
+    }
+
     @Test(arguments: [false, true])
     func `accepted conditional stop requires confirmed process termination`(terminated: Bool) async throws {
         let peer = try ScriptedBridgePeer(responses: [.handshake(Self.handshake), .bool(true)])

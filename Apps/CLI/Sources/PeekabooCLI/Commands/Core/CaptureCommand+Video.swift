@@ -2,6 +2,7 @@ import AVFoundation
 import Commander
 import CoreGraphics
 import Foundation
+@_spi(Capture) import PeekabooAutomationKit
 import PeekabooCore
 import PeekabooFoundation
 
@@ -90,14 +91,7 @@ InjectedRuntimeBackedCommand {
             let outputDir = try self.resolveOutputDirectory()
             let options = try self.buildOptions()
             let videoURL = self.inputVideoURL()
-            let frameSource = try await VideoFrameSource(
-                url: videoURL,
-                sampleFps: self.sampleFps,
-                everyMs: self.every?.roundedMilliseconds,
-                startMs: self.start?.roundedMilliseconds,
-                endMs: self.end?.roundedMilliseconds,
-                resolutionCap: self.resolutionCap.map { CGFloat($0) }
-            )
+            let frameSource = try await self.makeFrameSource(url: videoURL, options: options)
 
             let deps = WatchCaptureDependencies(
                 screenCapture: self.services.screenCapture,
@@ -153,6 +147,17 @@ InjectedRuntimeBackedCommand {
         }
     }
 
+    func makeFrameSource(url: URL, options: CaptureOptions) async throws -> VideoFrameSource {
+        try await VideoFrameSource(
+            url: url,
+            sampleFps: self.sampleFps,
+            everyMs: self.every?.roundedMilliseconds,
+            startMs: self.start?.roundedMilliseconds,
+            endMs: self.end?.roundedMilliseconds,
+            resolutionCap: options.resolutionCap
+        )
+    }
+
     func validateBeforeRuntime() throws {
         if self.sampleFps != nil, self.every != nil {
             throw ValidationError("--sample-fps and --every are mutually exclusive")
@@ -190,7 +195,7 @@ InjectedRuntimeBackedCommand {
 
     func buildOptions() throws -> CaptureOptions {
         let maxFrames = max(self.maxFrames ?? 10000, 1)
-        let resolutionCap = self.resolutionCap ?? 1440
+        let resolutionCap = try CaptureOptions.resolvedResolutionCap(self.resolutionCap)
         let diffStrategy = try CaptureCommandOptionParser.diffStrategy(self.diffStrategy)
         let diffBudgetMs = self.diffBudget?.roundedMilliseconds ?? (diffStrategy == .quality ? 30 : nil)
         let maxMb = self.maxMb.flatMap { $0 > 0 ? $0 : nil }

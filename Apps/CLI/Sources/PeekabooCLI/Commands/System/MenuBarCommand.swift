@@ -163,7 +163,7 @@ InjectedRuntimeBackedCommand {
 
             let resolvedTarget = try await self.resolveClickTarget()
             let resolvedItem = resolvedTarget.item
-            let verifyTarget = self.verify ? Self.makeVerificationTarget(from: resolvedItem) : nil
+            let verifyTarget = self.verify ? MenuBarVerifyTarget(item: resolvedItem) : nil
             let verifier = MenuBarClickVerifier(services: self.services)
             let focusSnapshot = self.verify ? try await verifier.captureFocusSnapshot() : nil
             self.resolvedRuntime.beginInteractionMutation()
@@ -364,16 +364,6 @@ InjectedRuntimeBackedCommand {
             normalizedSelector: selection.normalizedSelector,
             matchKind: selection.matchKind,
             applicationScope: nil
-        )
-    }
-
-    private static func makeVerificationTarget(from item: MenuBarItemInfo) -> MenuBarVerifyTarget {
-        MenuBarVerifyTarget(
-            title: item.title ?? item.rawTitle,
-            ownerPID: item.rawOwnerPID,
-            ownerName: item.ownerName,
-            bundleIdentifier: item.bundleIdentifier,
-            preferredX: item.frame?.midX
         )
     }
 }

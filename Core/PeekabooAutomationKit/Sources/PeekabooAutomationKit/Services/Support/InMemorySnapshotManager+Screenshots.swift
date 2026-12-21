@@ -1,4 +1,5 @@
 import CoreGraphics
+import Darwin
 import Foundation
 import PeekabooFoundation
 
@@ -12,12 +13,9 @@ extension InMemorySnapshotManager {
             snapshotId: request.snapshotId,
             captureCoordinateContext: request.captureCoordinateContext)
         let storedPath = try self.storedArtifactPath(
+            entry: &entry,
             sourcePath: request.screenshotPath,
             preferredName: "raw")
-
-        if self.options.copyArtifactsOnStore {
-            self.deleteManagedTemporaryArtifacts(for: entry.snapshotData)
-        }
 
         entry.lastAccessedAt = Date()
         entry.detectionResult = nil
@@ -34,8 +32,7 @@ extension InMemorySnapshotManager {
         entry.snapshotData.focusedElement = nil
         entry.snapshotData.captureCoordinateContext = request.captureCoordinateContext
         entry.snapshotData.lastUpdateTime = Date()
-        self.entries[request.snapshotId] = entry
-        self.pruneIfNeeded()
+        self.publishScreenshotEntry(entry, snapshotId: request.snapshotId)
     }
 
     public func storeObservationSnapshot(_ request: SnapshotObservationPublicationRequest) async throws {
@@ -45,23 +42,24 @@ extension InMemorySnapshotManager {
             detectionResult: request.detectionResult,
             captureCoordinateContext: request.screenshot.captureCoordinateContext)
         let storedRawPath = try self.storedArtifactPath(
+            entry: &entry,
             sourcePath: request.screenshot.screenshotPath,
             preferredName: "raw")
         var storedAnnotatedPath: String?
         do {
             if let annotatedScreenshotPath = request.annotatedScreenshotPath {
                 storedAnnotatedPath = try self.storedArtifactPath(
+                    entry: &entry,
                     sourcePath: annotatedScreenshotPath,
                     preferredName: "annotated")
             }
         } catch {
-            self.deleteManagedTemporaryArtifact(at: storedRawPath)
+            Self.deleteArtifact(at: storedRawPath, managed: true)
             throw error
         }
 
         // Pending visibility belongs to the outer mutation coordinator. Ordinary reservations are already visible;
         // web-focus observations must stay pending until their mutation and preservation boundary is published.
-        let previousSnapshotData = entry.snapshotData
         entry.lastAccessedAt = Date()
         entry.snapshotData.screenshotPath = storedRawPath
         entry.snapshotData.annotatedPath = storedAnnotatedPath
@@ -88,30 +86,35 @@ extension InMemorySnapshotManager {
             entry.detectionResult = nil
         }
 
-        self.entries[request.screenshot.snapshotId] = entry
-        if self.options.copyArtifactsOnStore {
-            self.deleteManagedTemporaryArtifacts(for: previousSnapshotData)
-        }
-        self.pruneIfNeeded()
+        self.publishScreenshotEntry(entry, snapshotId: request.screenshot.snapshotId)
     }
 
     public func storeAnnotatedScreenshot(snapshotId: String, annotatedScreenshotPath: String) async throws {
         self.pruneIfNeeded()
         var entry = try self.requireEntry(for: snapshotId)
         let storedPath = try self.storedArtifactPath(
+            entry: &entry,
             sourcePath: annotatedScreenshotPath,
             preferredName: "annotated")
 
         entry.lastAccessedAt = Date()
-        if self.options.copyArtifactsOnStore,
-           let existing = entry.snapshotData.annotatedPath,
-           existing != entry.snapshotData.screenshotPath
-        {
-            self.deleteManagedTemporaryArtifact(at: existing)
-        }
         entry.snapshotData.annotatedPath = storedPath
         entry.snapshotData.lastUpdateTime = Date()
-        self.entries[snapshotId] = entry
+        self.publishScreenshotEntry(entry, snapshotId: snapshotId)
+    }
+
+    private func publishScreenshotEntry(_ entry: Entry, snapshotId: String) {
+        var updated = entry
+        if self.options.copyArtifactsOnStore {
+            let superseded = entry.managedArtifactPaths.subtracting(entry.artifactPaths)
+            updated.managedArtifactPaths.subtract(superseded)
+            for path in superseded {
+                Self.deleteArtifact(at: path, managed: true)
+            }
+        } else if let previous = self.entries[snapshotId] {
+            updated.managedArtifactPaths.formUnion(previous.implicitArtifactPaths(snapshotId: snapshotId))
+        }
+        self.entries[snapshotId] = updated
         self.pruneIfNeeded()
     }
 
@@ -138,27 +141,41 @@ extension InMemorySnapshotManager {
         return entry.snapshotData
     }
 
-    private func storedArtifactPath(sourcePath: String, preferredName: String) throws -> String {
+    private func storedArtifactPath(entry: inout Entry, sourcePath: String, preferredName: String) throws -> String {
         let sourceURL = URL(fileURLWithPath: sourcePath).standardizedFileURL
         guard self.options.copyArtifactsOnStore else { return sourceURL.path }
         let attributes = try FileManager.default.attributesOfItem(atPath: sourceURL.path)
         guard attributes[.type] as? FileAttributeType == .typeRegular else {
             throw CaptureError.fileIOError("Snapshot artifact is not a regular file: \(sourceURL.path)")
         }
-        let directory = FileManager.default.temporaryDirectory
-            .appendingPathComponent("peekaboo-see", isDirectory: true)
-            .appendingPathComponent("host-snapshot-\(UUID().uuidString)", isDirectory: true)
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let directory = try Self.createArtifactDirectory(in: Self.temporaryArtifactRoot)
         let pathExtension = sourceURL.pathExtension.isEmpty ? "png" : sourceURL.pathExtension
         let destinationURL = directory
             .appendingPathComponent(preferredName, isDirectory: false)
             .appendingPathExtension(pathExtension)
         do {
             try FileManager.default.copyItem(at: sourceURL, to: destinationURL)
+            entry.managedArtifactPaths.insert(destinationURL.path)
             return destinationURL.path
         } catch {
-            try? FileManager.default.removeItem(at: directory)
+            if (error as? CocoaError)?.code != .fileWriteFileExists {
+                Self.deleteArtifact(at: destinationURL.path, managed: true)
+            }
             throw CaptureError.fileIOError("Failed to copy snapshot artifact: \(error.localizedDescription)")
         }
+    }
+
+    static func createArtifactDirectory(in root: URL) throws -> URL {
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        let rootFD = open(root.path, self.artifactDirectoryFlags)
+        guard rootFD >= 0 else {
+            throw CaptureError.fileIOError("Cannot open snapshot artifact root: \(root.path)")
+        }
+        defer { close(rootFD) }
+        let name = "host-snapshot-\(UUID().uuidString)"
+        guard mkdirat(rootFD, name, mode_t(S_IRWXU)) == 0 else {
+            throw CaptureError.fileIOError("Cannot create snapshot artifact directory: \(name)")
+        }
+        return root.appendingPathComponent(name, isDirectory: true)
     }
 }
