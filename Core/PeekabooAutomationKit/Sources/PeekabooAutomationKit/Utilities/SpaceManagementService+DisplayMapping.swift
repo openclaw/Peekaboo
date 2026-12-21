@@ -1,67 +1,103 @@
 import AppKit
 import Foundation
+import PeekabooFoundation
 
-extension SpaceManagementService {
-    func buildSpacesByDisplay(
+struct SpaceDisplayMapping {
+    struct Route: Equatable {
+        let displayID: CGDirectDisplayID
+        let identifier: String
+    }
+
+    let activeSpace: CGSSpaceID
+    private var order: [CGSSpaceID] = []
+    private var destinations: [CGSSpaceID: (route: Route?, info: SpaceInfo)] = [:]
+
+    var spacesByDisplay: [CGDirectDisplayID: [SpaceInfo]] {
+        var groups: [CGDirectDisplayID: [SpaceInfo]] = [:]
+        for id in self.order {
+            guard let info = self.destinations[id]?.info, let displayID = info.displayID else { continue }
+            groups[displayID, default: []].append(info)
+        }
+        return groups
+    }
+
+    init(
         managedSpaces: NSArray,
-        activeSpace: CGSSpaceID) -> [CGDirectDisplayID: [SpaceInfo]]
+        activeSpace: CGSSpaceID,
+        mainDisplay: CGDirectDisplayID,
+        displays: [(id: CGDirectDisplayID, uuid: String?)])
     {
-        var spacesByDisplay: [CGDirectDisplayID: [SpaceInfo]] = [:]
-
-        for case let displayDict as [String: Any] in managedSpaces {
-            let displayID = self.resolveDisplayID(from: displayDict)
-            guard displayID != 0,
-                  let spaces = displayDict["Spaces"] as? [[String: Any]]
-            else { continue }
-
-            let displaySpaces = spaces.compactMap { spaceDict in
-                self.makeSpaceInfo(
-                    from: spaceDict,
-                    displayID: displayID,
-                    activeSpace: activeSpace)
+        self.activeSpace = activeSpace
+        var displayIDs: [String: Set<CGDirectDisplayID>] = [:]
+        for display in displays where display.id != 0 {
+            if let uuid = display.uuid {
+                displayIDs[uuid.uppercased(), default: []].insert(display.id)
             }
-
-            if !displaySpaces.isEmpty {
-                spacesByDisplay[displayID] = displaySpaces
+            if display.id == mainDisplay {
+                displayIDs[kCGSPackagesMainDisplayIdentifier as String] = [display.id]
             }
         }
 
-        return spacesByDisplay
-    }
-
-    private func resolveDisplayID(from displayDict: [String: Any]) -> CGDirectDisplayID {
-        guard displayDict["Display Identifier"] is String else { return 0 }
-
-        let displays = NSScreen.screens.compactMap { screen -> CGDirectDisplayID? in
-            if let screenNumber = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber {
-                return screenNumber.uint32Value
+        var seen: Set<CGSSpaceID> = []
+        for case let display as [String: Any] in managedSpaces {
+            guard let spaces = display["Spaces"] as? [Any] else { continue }
+            let identifier = display["Display Identifier"] as? String
+            let route = identifier.flatMap { identifier -> Route? in
+                let matches = displayIDs[identifier] ?? displayIDs[identifier.uppercased()]
+                guard let matches, matches.count == 1, let id = matches.first else { return nil }
+                return Route(displayID: id, identifier: identifier)
             }
-            return nil
+            let current = display["Current Space"].flatMap(SpaceManagementService.spaceID(from:)) ?? activeSpace
+            for case let fields as [String: Any] in spaces {
+                guard let id = SpaceManagementService.spaceID(from: fields), id != 0 else { continue }
+                guard seen.insert(id).inserted else {
+                    self.destinations[id] = nil
+                    continue
+                }
+                self.order.append(id)
+                self.destinations[id] = (route, SpaceInfo(
+                    id: id,
+                    type: Self.spaceType(fields["type"] as? Int ?? kCGSSpaceUser),
+                    isActive: id == current,
+                    displayID: route?.displayID,
+                    name: fields["name"] as? String ?? fields["Name"] as? String,
+                    ownerPIDs: fields["ownerPIDs"] as? [Int] ?? fields["Owners"] as? [Int] ?? []))
+            }
         }
-        return displays.first ?? 0
     }
 
-    private func makeSpaceInfo(
-        from spaceDict: [String: Any],
-        displayID: CGDirectDisplayID,
-        activeSpace: CGSSpaceID) -> SpaceInfo?
+    func route(for id: CGSSpaceID, receipt: DesktopActionTargetReceipt? = nil) throws -> Route {
+        guard let route = self.destinations[id]?.route else {
+            throw DesktopActionFailure.preDispatchRefusal(
+                reason: .targetUnavailable,
+                message: "Could not identify a unique active display for the destination Space.",
+                hint: "Refresh the Space inventory before retrying.")
+                .attributed(to: receipt)
+        }
+        return route
+    }
+
+    func isActive(_ id: CGSSpaceID) -> Bool {
+        self.destinations[id]?.info.isActive ?? (id == self.activeSpace)
+    }
+
+    func spaces(
+        for ids: [CGSSpaceID],
+        metadata: (CGSSpaceID) -> (type: Int, name: String?, ownerPIDs: [Int])) -> [SpaceInfo]
     {
-        guard let spaceIDValue = spaceDict["ManagedSpaceID"] as? Int64 else { return nil }
-        let spaceID = CGSSpaceID(spaceIDValue)
-        let typeValue = spaceDict["type"] as? Int ?? 0
-        let spaceName = spaceDict["name"] as? String ?? spaceDict["Name"] as? String
-        let ownerPIDs = spaceDict["ownerPIDs"] as? [Int] ?? spaceDict["Owners"] as? [Int] ?? []
-
-        return SpaceInfo(
-            id: spaceID,
-            type: self.mapSpaceType(typeValue),
-            isActive: spaceID == activeSpace,
-            displayID: displayID,
-            name: spaceName,
-            ownerPIDs: ownerPIDs)
+        ids.map { id in
+            let details = metadata(id)
+            return SpaceInfo(
+                id: id,
+                type: Self.spaceType(details.type),
+                isActive: self.isActive(id),
+                displayID: self.destinations[id]?.info.displayID,
+                name: details.name,
+                ownerPIDs: details.ownerPIDs)
+        }
     }
 
-    private func mapSpaceType(_ rawValue: Int) -> SpaceInfo.SpaceType {
+    private static func spaceType(_ rawValue: Int) -> SpaceInfo.SpaceType {
         switch rawValue {
         case kCGSSpaceUser: .user
         case kCGSSpaceFullscreen: .fullscreen
@@ -69,5 +105,25 @@ extension SpaceManagementService {
         case kCGSSpaceTiled: .tiled
         default: .unknown
         }
+    }
+}
+
+extension SpaceManagementService {
+    func displayMapping(connection: CGSConnectionID) -> SpaceDisplayMapping {
+        let activeSpace = connection == 0 ? 0 : CGSGetActiveSpace(connection)
+        guard connection != 0, let records = CGSCopyManagedDisplaySpaces(connection) else {
+            return SpaceDisplayMapping(managedSpaces: [], activeSpace: activeSpace, mainDisplay: 0, displays: [])
+        }
+        let displays = NSScreen.screens.map(\.displayID).filter { $0 != 0 }.map { id in
+            let uuid = CGDisplayCreateUUIDFromDisplayID(id).map {
+                CFUUIDCreateString(nil, $0.takeRetainedValue()) as String
+            }
+            return (id: id, uuid: uuid)
+        }
+        return SpaceDisplayMapping(
+            managedSpaces: records as NSArray,
+            activeSpace: activeSpace,
+            mainDisplay: CGMainDisplayID(),
+            displays: displays)
     }
 }

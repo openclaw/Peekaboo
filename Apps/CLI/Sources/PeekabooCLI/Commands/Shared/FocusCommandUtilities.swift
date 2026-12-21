@@ -442,9 +442,10 @@ func ensureConfirmedForegroundFocus(
     target: InteractionTargetOptions,
     options: any FocusOptionsProtocol,
     services: any PeekabooServiceProviding,
-    operation: String
+    operation: String,
+    expectedWindow: UIAutomationTarget.ExactWindow? = nil
 ) async throws -> UIAutomationActionResult<Void>? {
-    let requiresTargetedFocus = target.hasAnyTarget || snapshotId != nil
+    let requiresTargetedFocus = target.hasAnyTarget || snapshotId != nil || expectedWindow != nil
     guard requiresTargetedFocus else { return nil }
     guard options.autoFocus else {
         throw DesktopActionFailure.preDispatchRefusal(
@@ -454,12 +455,35 @@ func ensureConfirmedForegroundFocus(
         )
     }
 
-    let result = try await ensureFocused(
-        snapshotId: snapshotId,
-        target: target,
-        options: options,
-        services: services
-    )
+    let result: UIAutomationActionResult<Void>
+    if let expectedWindow {
+        let focusTarget: WindowTarget = if let title = target.windowTitle {
+            try .applicationAndTitle(app: target.resolveApplicationIdentifier(), title: title)
+        } else {
+            .windowId(expectedWindow.identity.windowID)
+        }
+        let selection = try await prepareFocusSelection(
+            target: focusTarget,
+            windows: services.windows,
+            requireUniqueWindowTitle: target.windowTitle != nil
+        )
+        guard selection.identity.hasSameStableReceipt(as: expectedWindow.identity) else {
+            throw PeekabooError.snapshotStale("The captured window changed before foreground focus.")
+        }
+        result = try await ensureFocused(
+            windowID: CGWindowID(exactly: selection.identity.windowID),
+            options: options,
+            services: services,
+            preparedSelection: selection
+        )
+    } else {
+        result = try await ensureFocused(
+            snapshotId: snapshotId,
+            target: target,
+            options: options,
+            services: services
+        )
+    }
     return try validatedConfirmedForegroundFocusResult(result, operation: operation)
 }
 

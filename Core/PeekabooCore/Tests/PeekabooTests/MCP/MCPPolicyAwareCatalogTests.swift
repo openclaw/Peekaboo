@@ -4,6 +4,44 @@ import Testing
 @testable import PeekabooAgentRuntime
 
 struct MCPPolicyAwareCatalogTests {
+    @Test(arguments: [MCPToolExecutionPolicy.backgroundOnly, .foregroundAllowed, .unrestricted])
+    @MainActor
+    func `Nested agent requires background authority even when explicitly allowed`(
+        policy: MCPToolExecutionPolicy) async
+    {
+        let context = await MCPToolTestHelpers.makeContext(executionPolicy: policy)
+        let allowed = MCPToolCatalog.tools(
+            context: context,
+            inputPolicy: .currentBehavior,
+            filters: ToolFiltering.filters(config: nil, environment: ["PEEKABOO_ALLOW_TOOLS": "agent"]))
+        #expect(allowed.map(\.name) == (policy == .backgroundOnly ? ["agent"] : []))
+
+        let denied = MCPToolCatalog.tools(
+            context: context,
+            inputPolicy: .currentBehavior,
+            filters: ToolFiltering.filters(config: nil, environment: ["PEEKABOO_DISABLE_TOOLS": "agent"]))
+        #expect(!denied.contains { $0.name == "agent" })
+    }
+
+    @Test
+    func `app bulk quit requires foreground authority in both catalog and execution policy`() async throws {
+        let background = await MCPToolTestHelpers.makeContext(executionPolicy: .backgroundOnly)
+        let foreground = await MCPToolTestHelpers.makeContext(executionPolicy: .foregroundAllowed)
+        let limited = try #require(AppTool(context: background).inputSchema.objectValue?["properties"]?.objectValue)
+        let full = try #require(AppTool(context: foreground).inputSchema.objectValue?["properties"]?.objectValue)
+
+        #expect(limited["action"]?.objectValue?["enum"]?.arrayValue?.contains(.string("quit")) == true)
+        #expect(limited["all"] == nil)
+        #expect(limited["except"] == nil)
+        #expect(full["all"]?.objectValue?["type"] == .string("boolean"))
+        #expect(full["except"]?.objectValue?["type"] == .string("string"))
+
+        let arguments = ToolArguments(raw: ["action": "quit", "all": true])
+        let refusal = try #require(background.executionPolicy.rejection(toolName: "app", arguments: arguments))
+        try MCPToolTestHelpers.expectCanonicalRefusalMetadata(reason: .foregroundConsentRequired, in: refusal)
+        #expect(foreground.executionPolicy.rejection(toolName: "app", arguments: arguments) == nil)
+    }
+
     @Test
     func `Paste tool advertises only direct targeted text under background authority`() async throws {
         let backgroundContext = await MCPToolTestHelpers.makeContext(executionPolicy: .backgroundOnly)

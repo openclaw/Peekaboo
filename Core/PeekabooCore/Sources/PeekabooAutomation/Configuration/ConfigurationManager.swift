@@ -1,4 +1,5 @@
 import Foundation
+import os
 import PeekabooFoundation
 import Tachikoma
 
@@ -17,6 +18,23 @@ import Tachikoma
 /// in a credentials file with restricted permissions.
 public final class ConfigurationManager: @unchecked Sendable {
     public static let shared = ConfigurationManager()
+
+    @TaskLocal private static var emittedDiagnostics: OSAllocatedUnfairLock<Set<String>>?
+
+    @_spi(CLI)
+    @MainActor
+    public static func withDeduplicatedDiagnostics(_ operation: @MainActor () async throws -> Void) async rethrows {
+        try await self.$emittedDiagnostics.withValue(OSAllocatedUnfairLock(initialState: [])) {
+            try await operation()
+        }
+    }
+
+    func emitDiagnostic(_ message: String) {
+        if let emitted = Self.emittedDiagnostics, !emitted.withLock({ $0.insert(message).inserted }) {
+            return
+        }
+        try? FileHandle.standardError.write(contentsOf: Data("\(message)\n".utf8))
+    }
 
     /// Base directory for all Peekaboo configuration
     ///
@@ -134,7 +152,7 @@ public final class ConfigurationManager: @unchecked Sendable {
             let migrationMessage =
                 "\(AgentDisplayTokens.Status.success) Migrated configuration from \(Self.legacyConfigPath) " +
                 "to \(Self.configPath)"
-            print(migrationMessage)
+            self.emitDiagnostic(migrationMessage)
         }
     }
 

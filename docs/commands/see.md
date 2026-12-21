@@ -21,6 +21,10 @@ than assuming fresh AX is missing or the binary is outdated. Explicit `--no-remo
 observation. There is no cached fallback.
 Pixel-only modes (`--no-elements`, raw image stdout, `area`, and `multi`) and menu-bar capture reject `--fresh`.
 
+Ordinary observations can reuse up to 16 accessibility trees per detection service for 1.5 seconds after
+collection. If an automation action invalidates the cache during a read, the next observation collects a new
+tree. A mutation reported later also rules out reuse if it happened at or after the start of the read.
+
 JSON `used_cache` is `true` for a known AX cache hit and `false` for a known uncached AX traversal. An absent field
 means the evidence is unknown or not applicable. Freshness does not mean completeness: truncated or partial trees
 retain their existing warnings and targeting restrictions. Text-selection range readback remains limited to the
@@ -204,16 +208,19 @@ Returned `ui_elements[].bounds` are clipped and translated into ROI-local logica
 Modern browsers sometimes keep keyboard focus in the omnibox, which means embedded forms never expose their `AXTextField` nodes to accessibility clients. Peekaboo does not alter focus during ordinary observation. If a browser-native AX inspection is required and DOM-based browser automation is unavailable, pass `--web-focus` (or MCP `web_focus: true`) to enable this retry:
 
 1. `peekaboo see` performs a normal accessibility traversal.
-2. If **zero** text fields are detected and web focus was explicitly enabled, the command locates the dominant `AXWebArea` (or equivalent) inside the target window and performs `AXPress`.
-3. The traversal runs **one more time**. If the web view exposes its inputs after gaining focus, they now appear in the JSON output.
+2. If the tree contains at most 20 elements and **zero** text fields, Peekaboo searches only the selected window for an `AXWebArea` or equivalent. Before sending a single `AXPress`, it checks that the web area belongs to that window and process and that the process generation and window bounds still match.
+3. After a successful press, the traversal runs **one more time**. If the web view exposes its inputs after gaining focus, they now appear in the JSON output.
 
-This fallback only runs inside the resolved window (it won’t hop between windows) and logs a debug entry when it fires. Prefer the `browser` tool for Chrome page content because its DOM/accessibility inspection does not need to focus the macOS window.
+Peekaboo skips the press if ownership is uncertain, the request is cancelled, or the detection deadline has passed. Prefer the `browser` tool for Chrome page content because its DOM/accessibility inspection does not need to focus the macOS window.
 
 ## JSON output primer
 
 Screen captures keep a display-scoped raster and separate application-scoped Accessibility evidence. The AX map
 carries its own process generation; it does not make the screenshot an exact-window capture. Use an explicit
 `--window-id` observation when a follow-up coordinate action needs a window-bound capture receipt.
+
+For full-screen captures, `logical_bounds` uses the same top-left origin as `screen list`. A display directly
+above the primary has a negative Y origin. The bounds stay in logical points even with `--retina`.
 
 When `--json` is supplied, the CLI prints:
 
@@ -290,9 +297,9 @@ Before publication, saved images are read through one retained descriptor with a
 their verified content. Changed or oversized artifacts fail closed. Independently encoded annotations use the
 256 MiB capture-image limit; their size is not restricted to that of the raw screenshot.
 - The `SmartLabelPlacer` generates external label candidates (above/below/sides/corners) for each element, filters out overlaps/out-of-bounds positions, then scores remaining spots via `AcceleratedTextDetector.scoreRegionForLabelPlacement` to prefer calm regions. Internal placements are a last-resort fallback.
-- Edge-aware scoring samples a padded rectangle (6 px halo, clamped to the image) so the chosen region stays clean once text is drawn; above/below placements get slight bonuses to reduce sideways clutter.
+- The detector maps each candidate and its 6-point padding from the top-left of the image to the corresponding bitmap pixels, including on Retina screenshots. It clips the sample to the image edges. Above and below placements get slight bonuses to reduce sideways clutter.
 - Preferred orientations nudge horizontally tight elements toward vertical labels when scores tie.
-- Tests: `Apps/CLI/Tests/CoreCLITests/SmartLabelPlacerTests.swift` (run with `swift test --package-path Apps/CLI --filter SmartLabelPlacerTests`).
+- Run the scoring and rendering tests with `python3 scripts/setup-swift-workspace.py run -- swift test --package-path Core/PeekabooAutomationKit --no-parallel --filter 'ObservationTextDetectorTests|SmartLabelPlacerTests|ObservationAnnotationRendererTests'`.
 - Manual validation: `peekaboo see --app Playground --annotate --path /tmp/see.png --json` then inspect the annotated PNG; if labels cover dense UI, capture the repro and adjust padding/scoring before committing.
 
 Chrome window observations accept the application-name suffix and the localized ` - Chrome - <profile>` decoration when comparing Accessibility and WindowServer titles. For en-GB Google Chrome, `see` accepts a trailing ` – <profile>` only if the observed process’s Profiles menu lists multiple profiles and the name matches a menu entry exactly. The document title must still match; process, window ID, geometry, and capture-receipt checks remain required.

@@ -5,26 +5,55 @@ import PeekabooFoundation
 
 @MainActor
 extension DockService {
-    func listDockItemsImpl(includeAll: Bool = false) async throws -> [DockItem] {
-        guard let dock = findDockApplication() else {
+    func listDockItemsImpl(
+        includeAll: Bool,
+        runningApplications: () -> [NSRunningApplication] = { NSWorkspace.shared.runningApplications },
+        dockElements: @MainActor (NSRunningApplication) throws -> [Element] = DockService.dockElements,
+        copyAttributes: @MainActor (Element, [String]) -> [Any]? = DockService.copyDockAttributes) throws -> [DockItem]
+    {
+        let applications = runningApplications()
+        guard let dock = applications.first(where: { $0.bundleIdentifier == "com.apple.dock" }) else {
             throw PeekabooError.operationError(message: "Dock application not found or not running.")
         }
+        let elements = try dockElements(dock)
+        lazy var index = DockApplicationIndex(applications)
+        func bundleIdentifier(for item: DockItemAttributes) -> String? {
+            if let url = item.url {
+                return Self.applicationBundleIdentifier(at: url)
+            }
+            return index.bundleIdentifier(for: item.title, running: item.running)
+        }
 
-        guard let dockList = dock.children()?.first(where: { $0.role() == "AXList" }) else {
+        return elements.indexed().compactMap { offset, element in
+            let attributes = DockItemAttributes(element: element, copyAttributes: copyAttributes)
+            let type = Self.dockItemType(subrole: attributes.subrole)
+            guard includeAll || type != .separator else { return nil }
+            let isApplication = type == .application
+            return DockItem(
+                index: offset,
+                title: attributes.title,
+                itemType: type,
+                isRunning: isApplication ? attributes.running : nil,
+                bundleIdentifier: isApplication ? bundleIdentifier(for: attributes) : nil,
+                position: attributes.position,
+                size: attributes.size)
+        }
+    }
+
+    private static func dockElements(in application: NSRunningApplication) throws -> [Element] {
+        let dock = AXApp(application).element
+        guard let list = dock.children()?.first(where: { $0.role() == "AXList" }) else {
             throw PeekabooError.operationError(message: "Dock item list not found.")
         }
+        return list.children() ?? []
+    }
 
-        let dockElements = dockList.children() ?? []
-        var items: [DockItem] = []
-
-        for (index, element) in dockElements.indexed() {
-            guard let item = self.makeDockItem(from: element, index: index, includeAll: includeAll) else {
-                continue
-            }
-            items.append(item)
-        }
-
-        return items
+    private static func copyDockAttributes(from element: Element, names: [String]) -> [Any]? {
+        var values: CFArray?
+        guard AXUIElementCopyMultipleAttributeValues(
+            element.underlyingElement, names as CFArray, [], &values) == .success
+        else { return nil }
+        return values as? [Any]
     }
 
     func findDockItemImpl(name: String) async throws -> DockItem {
@@ -57,39 +86,6 @@ extension DockService {
         }
     }
 
-    private func makeDockItem(from element: Element, index: Int, includeAll: Bool) -> DockItem? {
-        let title = element.title() ?? ""
-        let subrole = element.subrole() ?? ""
-
-        let itemType = Self.dockItemType(subrole: subrole)
-        if itemType == .separator, !includeAll {
-            return nil
-        }
-
-        let position = element.position()
-        let size = element.size()
-
-        var isRunning: Bool?
-        if itemType == .application {
-            isRunning = element.attribute(Attribute<Bool>("AXIsApplicationRunning"))
-        }
-
-        let bundleIdentifier: String? = if itemType == .application, !title.isEmpty {
-            self.findBundleIdentifier(for: title)
-        } else {
-            nil
-        }
-
-        return DockItem(
-            index: index,
-            title: title,
-            itemType: itemType,
-            isRunning: isRunning,
-            bundleIdentifier: bundleIdentifier,
-            position: position,
-            size: size)
-    }
-
     nonisolated static func dockItemType(subrole: String) -> DockItemType {
         switch subrole {
         case "AXApplicationDockItem":
@@ -111,35 +107,88 @@ extension DockService {
         }
     }
 
-    private func findBundleIdentifier(for appName: String) -> String? {
-        let workspace = NSWorkspace.shared
-
-        if let runningApp = workspace.runningApplications.first(where: {
-            $0.localizedName == appName || $0.localizedName?.contains(appName) == true
-        }) {
-            return runningApp.bundleIdentifier
+    nonisolated static func applicationBundleIdentifier(at url: URL) -> String? {
+        guard url.isFileURL, let identifier = Bundle(url: url)?.bundleIdentifier, !identifier.isEmpty else {
+            return nil
         }
+        return identifier
+    }
+}
 
-        let searchPaths = [
-            "/Applications",
-            "/System/Applications",
-            "/Applications/Utilities",
-            "~/Applications",
-        ].map { NSString(string: $0).expandingTildeInPath }
+private struct DockItemAttributes {
+    let title: String
+    let subrole: String
+    let position: CGPoint?
+    let size: CGSize?
+    let running: Bool?
+    let url: URL?
 
-        let fileManager = FileManager.default
+    private static let names = [
+        kAXTitleAttribute, kAXSubroleAttribute, kAXPositionAttribute, kAXSizeAttribute,
+        "AXIsApplicationRunning", kAXURLAttribute,
+    ]
 
-        for path in searchPaths {
-            let searchName = appName.hasSuffix(".app") ? appName : "\(appName).app"
-            let fullPath = (path as NSString).appendingPathComponent(searchName)
+    @MainActor
+    init(element: Element, copyAttributes: @MainActor (Element, [String]) -> [Any]?) {
+        guard let values = copyAttributes(element, Self.names), values.count == Self.names.count else {
+            self.title = element.title() ?? ""
+            self.subrole = element.subrole() ?? ""
+            self.position = element.position()
+            self.size = element.size()
+            self.running = element.attribute(Attribute<Bool>("AXIsApplicationRunning"))
+            self.url = element.url()
+            return
+        }
+        self.title = values[0] as? String ?? ""
+        self.subrole = values[1] as? String ?? ""
+        self.position = AXDescriptorReader.cgPointValue(values[2])
+        self.size = AXDescriptorReader.cgSizeValue(values[3])
+        self.running = values[4] as? Bool
+        self.url = values[5] as? URL
+    }
+}
 
-            if fileManager.fileExists(atPath: fullPath),
-               let bundle = Bundle(path: fullPath)
-            {
-                return bundle.bundleIdentifier
+struct DockApplicationIndex {
+    private let byName: [String: [NSRunningApplication]]
+
+    init(_ applications: [NSRunningApplication]) {
+        var byName: [String: [NSRunningApplication]] = [:]
+        for app in applications where !app.isTerminated && app.activationPolicy == .regular {
+            guard let name = app.localizedName else { continue }
+            byName[name, default: []].append(app)
+        }
+        self.byName = byName
+    }
+
+    func bundleIdentifier(
+        for title: String,
+        running: Bool?,
+        installedIdentifiers: (String) -> [String] = DockApplicationIndex.installedIdentifiers) -> String?
+    {
+        guard !title.isEmpty else { return nil }
+        if running != false, let matches = self.byName[title] {
+            guard matches.count == 1, let identifier = matches.first?.bundleIdentifier, !identifier.isEmpty else {
+                return nil
             }
+            if running == nil, installedIdentifiers(title).contains(where: { $0 != identifier }) {
+                return nil
+            }
+            return identifier
         }
+        guard running != true else { return nil }
+        let identifiers = installedIdentifiers(title)
+        return identifiers.count == 1 ? identifiers.first : nil
+    }
 
-        return nil
+    private static func installedIdentifiers(for title: String) -> [String] {
+        guard !title.contains("/") else { return [] }
+        let name = title.hasSuffix(".app") ? title : "\(title).app"
+        let directories = ["/Applications", "/System/Applications", "/Applications/Utilities", "~/Applications"]
+        return directories.compactMap { directory -> String? in
+            let path = (directory as NSString).expandingTildeInPath
+            let url = URL(fileURLWithPath: path, isDirectory: true).appendingPathComponent(name, isDirectory: true)
+            guard FileManager.default.fileExists(atPath: url.path) else { return nil }
+            return DockService.applicationBundleIdentifier(at: url)
+        }
     }
 }
