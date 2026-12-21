@@ -73,17 +73,18 @@ public struct MCPAgentTool: MCPTool {
                     description: "Enable verbose output with full JSON debug information",
                     default: false),
                 "dry_run": SchemaBuilder.boolean(
-                    description: "Validate and echo the task without calling a model or tools",
+                    description: "Validate and echo the task without calling a model or tools. " +
+                        "Cannot be combined with resume or resumeSession.",
                     default: false),
                 "max_steps": SchemaBuilder.integer(
                     description: "Maximum model/tool-loop turns before failing " +
                         "(\(AgentStepBudget.supportedRange.lowerBound)-" +
                         "\(AgentStepBudget.supportedRange.upperBound), default 20)"),
                 "resume": SchemaBuilder.boolean(
-                    description: "Resume the most recent session",
+                    description: "Resume the most recent session. Cannot be combined with dry_run or resumeSession.",
                     default: false),
                 "resumeSession": SchemaBuilder.string(
-                    description: "Resume a specific session by ID"),
+                    description: "Resume a specific session by ID. Cannot be combined with dry_run or resume."),
                 "listSessions": SchemaBuilder.boolean(
                     description: "List available sessions",
                     default: false),
@@ -106,15 +107,7 @@ public struct MCPAgentTool: MCPTool {
             "AgentTool executing with task: \(input.task ?? "none"), listSessions: \(input.listSessions)")
 
         do {
-            try Self.validateSessionOptions(
-                noCache: input.noCache,
-                resume: input.resume,
-                resumeSession: input.resumeSession,
-                listSessions: input.listSessions)
-            _ = try Self.validatedMaxSteps(input.maxSteps)
-            guard input.listSessions || input.task != nil else {
-                throw AgentToolError("Missing required parameter: task")
-            }
+            try Self.validate(input)
         } catch let error as AgentToolError {
             return ToolResponse.error(error.message)
         }
@@ -233,14 +226,20 @@ public struct MCPAgentTool: MCPTool {
             toolExecutionPolicy: .backgroundOnly)
     }
 
-    static func validateSessionOptions(
-        noCache: Bool,
-        resume: Bool,
-        resumeSession: String?,
-        listSessions: Bool) throws
-    {
-        guard !noCache || !resume && resumeSession == nil && !listSessions else {
+    private static func validate(_ input: AgentInput) throws {
+        let resumesSession = input.resume || input.resumeSession != nil
+        if input.noCache, resumesSession || input.listSessions {
             throw AgentToolError("noCache cannot be combined with resume, resumeSession, or listSessions")
+        }
+        if input.dryRun, resumesSession {
+            throw AgentToolError("dry_run cannot be combined with resume or resumeSession")
+        }
+        if input.resume, input.resumeSession != nil {
+            throw AgentToolError("resume and resumeSession cannot be combined")
+        }
+        _ = try Self.validatedMaxSteps(input.maxSteps)
+        guard input.listSessions || input.task != nil else {
+            throw AgentToolError("Missing required parameter: task")
         }
     }
 
@@ -403,16 +402,7 @@ struct AgentInput: Codable {
 
 extension MCPAgentTool: MCPToolArgumentSemanticValidating {
     func validateArgumentSemantics(_ arguments: ToolArguments) throws {
-        let input = try arguments.decode(AgentInput.self)
-        try Self.validateSessionOptions(
-            noCache: input.noCache,
-            resume: input.resume,
-            resumeSession: input.resumeSession,
-            listSessions: input.listSessions)
-        _ = try Self.validatedMaxSteps(input.maxSteps)
-        guard input.listSessions || input.task != nil else {
-            throw AgentToolError("Missing required parameter: task")
-        }
+        try Self.validate(arguments.decode(AgentInput.self))
     }
 }
 

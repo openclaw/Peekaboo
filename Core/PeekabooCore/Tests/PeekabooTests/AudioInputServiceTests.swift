@@ -270,10 +270,9 @@ extension AudioInputServiceTests {
         recorder: any AudioRecorderProtocol = MockAudioRecorder(),
         hasAPIKey: Bool = true) -> AudioInputService
     {
-        let aiService = PeekabooAIService()
         let provider = MockCredentialProvider(key: hasAPIKey ? "test-key" : nil)
         return AudioInputService(
-            aiService: aiService,
+            makeAIService: { PeekabooAIService() },
             credentialProvider: provider,
             recorder: recorder)
     }

@@ -10,6 +10,87 @@ import Testing
 @testable import PeekabooVisualizer
 
 extension PeekabooMCPServerTests {
+    @Test
+    @MainActor
+    func `window inventory wire`() async throws {
+        let capabilities: [WindowObservationCapability?] = [
+            .combinedEligible, .pixelsOnly(reason: .noMatchingAccessibilityWindow),
+            .unknown(reason: .accessibilityEnumerationIncomplete), nil,
+        ]
+        let windows = capabilities.enumerated().map { index, capability in
+            ServiceWindowInfo(
+                windowID: index + 1, title: "Fixture \(index)", bounds: .zero, observationCapability: capability)
+        }
+        let applications = MockApplicationService(windowsByIdentifier: ["Fixture": windows])
+        let context = await MCPToolTestHelpers.makeContext(applications: applications)
+        let session = try await MCPWireSession.connect(context: context)
+        let result: CallTool.Result
+        do {
+            result = try await session.callRaw(params: .object([
+                "name": .string("window"),
+                "arguments": .object(["action": .string("list"), "app": .string("Fixture")]),
+            ]))
+        } catch {
+            await session.stop()
+            throw error
+        }
+        await session.stop()
+
+        #expect(result.isError == false)
+        #expect(applications.listWindowsRequests.count == 1)
+        guard case let .text(text, _, _) = result.content.first else {
+            Issue.record("Expected window list text")
+            return
+        }
+        #expect(text.components(separatedBy: "Observation:").count - 1 == windows.count)
+        let fields = try #require(result._meta?.fields)
+        #expect(fields["inventory_status"] == .string("success"))
+        #expect(fields["warnings"] == .array([]))
+        #expect(fields["app"] == nil)
+        #expect(fields["window_count"] == nil)
+        let rows = try #require(fields["windows"]?.arrayValue)
+        #expect(rows.count == windows.count)
+        for (row, window) in zip(rows, windows) {
+            #expect(row == .object([
+                "window_id": .int(window.windowID),
+                "observation_capability": window.observationCapability.map { .string($0.mode.rawValue) } ?? .null,
+                "observation_capability_reason": window.observationCapability?.reason.map {
+                    .string($0.rawValue)
+                } ?? .null,
+            ]))
+        }
+    }
+
+    @Test
+    func `window inventory projection rejects unrelated and malformed metadata`() {
+        let row: [String: Value] = [
+            "window_id": .int(42),
+            "observation_capability": .string("combined_eligible"),
+            "observation_capability_reason": .null,
+        ]
+        func projected(_ name: String, row: [String: Value], warnings: Value = .array([])) -> Metadata? {
+            let response = ToolResponse.text("Fixture", meta: .object([
+                "windows": .array([.object(row)]),
+                "inventory_status": .string("success"),
+                "warnings": warnings,
+                "private": .bool(true),
+            ]))
+            return PeekabooMCPServer.callToolResult(from: response, toolName: name)._meta
+        }
+        #expect(projected("click", row: row) == nil)
+        #expect(projected("window", row: row)?["private"] == nil)
+        var malformed = row
+        malformed["window_id"] = .string("42")
+        #expect(projected("window", row: malformed)?["windows"] == nil)
+        malformed = row
+        malformed["observation_capability_reason"] = .string("unexpected")
+        #expect(projected("window", row: malformed)?["windows"] == nil)
+        malformed = row
+        malformed["private"] = .bool(true)
+        #expect(projected("window", row: malformed)?["windows"]?.arrayValue?.first?.objectValue?["private"] == nil)
+        #expect(projected("window", row: row, warnings: .array([.object(row)]))?["warnings"] == nil)
+    }
+
     @Test(arguments: ["see", "inspect_ui"], ["AXorcist", "AXorcist (cached)", "unknown"])
     @MainActor
     func `observation cache evidence survives the real MCP wire`(toolName: String, method: String) async throws {

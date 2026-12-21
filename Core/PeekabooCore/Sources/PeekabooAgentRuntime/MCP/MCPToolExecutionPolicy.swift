@@ -370,6 +370,8 @@ private enum BackgroundOnlyToolPolicy {
             return nil
         case "focus", "switch":
             return .activation("the application action activates or switches the foreground application")
+        case "quit" where arguments.getBool("all") == true:
+            return .sharedDesktop("bulk quit can terminate applications outside the selected target")
         case "launch", "open", "quit", "relaunch", "hide", "unhide", "list":
             return nil
         default:
