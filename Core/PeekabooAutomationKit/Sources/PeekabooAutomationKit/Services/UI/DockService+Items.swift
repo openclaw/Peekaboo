@@ -175,6 +175,7 @@ struct DockApplicationIndex {
             }
             return identifier
         }
+        guard running != true else { return nil }
         let identifiers = installedIdentifiers(title)
         return identifiers.count == 1 ? identifiers.first : nil
     }

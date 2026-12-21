@@ -37,6 +37,13 @@ struct DockItemIdentityTests {
     }
 
     @Test
+    func `a running tile needs a running match even when an installed file has its name`() {
+        let index = DockApplicationIndex([])
+        let installed = { (_: String) in ["com.example.stopped"] }
+        #expect(index.bundleIdentifier(for: "Editor", running: true, installedIdentifiers: installed) == nil)
+    }
+
+    @Test
     func `the bundle at a renamed inactive tile wins even when another app has its title`() throws {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).app")
         let contents = url.appendingPathComponent("Contents")
