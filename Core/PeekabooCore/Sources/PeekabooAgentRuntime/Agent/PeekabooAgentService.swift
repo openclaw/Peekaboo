@@ -288,7 +288,7 @@ public final class PeekabooAgentService: AgentServiceProtocol {
         audioContent: AudioContent,
         maxSteps: Int = 20,
         dryRun: Bool = false,
-        queueMode: QueueMode = .oneAtATime,
+        queueMode _: QueueMode = .oneAtATime,
         eventDelegate: (any AgentEventDelegate)? = nil) async throws -> AgentExecutionResult
     {
         let maxSteps = try AgentStepBudget.validate(maxSteps)
@@ -305,7 +305,6 @@ public final class PeekabooAgentService: AgentServiceProtocol {
             return try await self.executeAudioStreamingTask(
                 input: input,
                 maxSteps: maxSteps,
-                queueMode: queueMode,
                 eventDelegate: eventDelegate)
         }
 
@@ -314,9 +313,10 @@ public final class PeekabooAgentService: AgentServiceProtocol {
             model: self.defaultLanguageModel,
             label: "audio",
             logBehavior: .verboseOnly)
-        return try await self.executeWithoutStreaming(
+        return try await self.executeSession(
             context: sessionContext,
             model: self.defaultLanguageModel,
+            streaming: false,
             maxSteps: maxSteps)
     }
 
@@ -381,7 +381,7 @@ public final class PeekabooAgentService: AgentServiceProtocol {
         sessionId: String? = nil,
         model: LanguageModel? = nil,
         dryRun: Bool = false,
-        queueMode: QueueMode = .oneAtATime,
+        queueMode _: QueueMode = .oneAtATime,
         eventDelegate: (any AgentEventDelegate)? = nil,
         verbose: Bool = false,
         enhancementOptions: AgentEnhancementOptions? = .default,
@@ -423,22 +423,13 @@ public final class PeekabooAgentService: AgentServiceProtocol {
                     persistSession: persistSession,
                     toolExecutionAuthority: toolExecutionAuthority)
 
-                return if selectedModel.supportsStreaming {
-                    try await self.executeWithStreaming(
-                        context: sessionContext,
-                        model: selectedModel,
-                        maxSteps: maxSteps,
-                        queueMode: queueMode,
-                        eventHandler: eventHandler,
-                        enhancementOptions: enhancementOptions)
-                } else {
-                    try await self.executeWithoutStreaming(
-                        context: sessionContext,
-                        model: selectedModel,
-                        maxSteps: maxSteps,
-                        eventHandler: eventHandler,
-                        enhancementOptions: enhancementOptions)
-                }
+                return try await self.executeSession(
+                    context: sessionContext,
+                    model: selectedModel,
+                    streaming: selectedModel.supportsStreaming,
+                    maxSteps: maxSteps,
+                    eventHandler: eventHandler,
+                    enhancementOptions: enhancementOptions)
             }
         } else {
             let sessionContext = try await self.prepareSession(
@@ -448,9 +439,10 @@ public final class PeekabooAgentService: AgentServiceProtocol {
                 logBehavior: .verboseOnly,
                 persistSession: persistSession,
                 toolExecutionAuthority: toolExecutionAuthority)
-            return try await self.executeWithoutStreaming(
+            return try await self.executeSession(
                 context: sessionContext,
                 model: selectedModel,
+                streaming: false,
                 maxSteps: maxSteps,
                 enhancementOptions: enhancementOptions)
         }
@@ -487,9 +479,10 @@ public final class PeekabooAgentService: AgentServiceProtocol {
                 label: "(non-streaming)",
                 logBehavior: .verboseOnly,
                 toolExecutionAuthority: toolExecutionAuthority)
-            let result = try await self.executeWithoutStreaming(
+            let result = try await self.executeSession(
                 context: sessionContext,
                 model: selectedModel,
+                streaming: false,
                 maxSteps: 20)
             await streamHandler(result.content)
             return result
@@ -501,12 +494,10 @@ public final class PeekabooAgentService: AgentServiceProtocol {
             label: "streaming-api",
             logBehavior: .always,
             toolExecutionAuthority: toolExecutionAuthority)
-        return try await self.executeWithStreaming(
+        return try await self.executeSession(
             context: sessionContext,
             model: selectedModel,
-            maxSteps: 20,
-            queueMode: .oneAtATime,
-            eventHandler: nil,
+            streaming: true,
             textHandler: streamHandler)
     }
 
