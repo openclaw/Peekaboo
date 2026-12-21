@@ -26,6 +26,7 @@
 - Skip AI provider setup for audio transcription when running commands such as `peekaboo tools`. #1271.
 - Stop `menubar click --verify` from accepting the status item itself, hidden windows, failed focus reads or another instance of the same app. #1279.
 - Prevent `menu click` from acting on the wrong document by requiring `--foreground` with automatic focus for window selectors. #1274.
+- Speed up CLI startup, help, and shell completions by loading command details only when needed and reusing them for `learn` and completions. #1270.
 
 ## 4.9.12 - 2026-12-13
 
