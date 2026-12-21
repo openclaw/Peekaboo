@@ -3,58 +3,81 @@
 ## Unreleased
 
 - Stop `peekaboo move --at 1e20,0` from trapping after requesting foreground focus. Fractional pairs such as `100.5,200` stay valid.
-- Development: use the small AWS Crabbox class and automatic root disk sizing for routine checks.
+
+## 4.10.0 - 2026-12-21
+
+**Highlights:** MCP callers can now request a receipt for a click whose effect Peekaboo couldn’t verify. Foreground clicks stay in the selected window, `see` keeps annotations aligned as windows move, and security fixes protect unrelated files during cleanup and prevent unintended app quits.
+
+### Clicks and keyboard input
+
 - MCP `click` now accepts `accept_dispatched: true` to return an unverified click receipt without an error. The effect stays unknown and the caller must observe the target again before retrying. Default and built-in Agent clicks stay strict. Thanks @ibreakshit! #1210.
-- Update Chrome DevTools MCP to 1.17.0 and Puppeteer to 26.3.0. Browser connections honor the remaining handshake deadline. The same 31 raw tools remain available and screencasts stay limited to the target page.
+- Stop `click --foreground` from clicking an element in another instance of the same app or a different window when focus changes. #1296.
+- Prevent foreground element clicks on buttons and other non-editable controls from sending up to four extra clicks while trying to focus a text field. #1256.
+- Keep `scroll --on` bound to the selected app and window, require an exact element ID, and prevent OCR text from receiving scroll input. #1268.
+- Prevent `menu click` from acting on the wrong document by requiring `--foreground` with automatic focus for window selectors. #1274.
+- Keep `see --web-focus` and MCP `web_focus` inside the selected window, limit focus to one press, and skip it after cancellation or timeout. #1298.
+- Reject empty coordinate components such as `1,,2` in `peekaboo move --at` and in MCP `click`, `move` and `drag` instead of moving the pointer to a different point. MCP `move` now reports the coordinate format error. Thanks @SebTardif! #1244.
+- Stop cancelled CLI typing, held chords, scrolls, drags, and moves at the next input boundary, even when typing with zero delay. #1278.
+- Fix background typing at UTF-16 selections inside accented text and emoji. Invalid ranges now stop the edit instead of appending text or moving the caret to the wrong place. #1284.
+- Honor long `--wait-for` values in foreground clicks over Bridge so a match or an element-not-found result can arrive after 10 seconds. #1289.
+- Let long `peekaboo press --hold` requests finish over the Bridge without releasing the key early at the default 10-second timeout. #1293.
+- Stop `menubar click --verify` from accepting the status item itself, hidden windows, failed focus reads or another instance of the same app. #1279.
+- Give `menubar click --verify` its full popover polling time when macOS is slow to list displays. #1303.
+
+### Screenshots and video
+
+- Keep `see` element coordinates and annotations aligned after a window moves or resizes, and stop showing the previous app’s menu bar after switching apps. #1254.
+- Make `see --annotate` check the pixels under each proposed label so it can avoid covering text, including on Retina screenshots. #1275.
+- Fix distorted colors in MP4 files saved with `--video-out` or the MCP `capture` tool. #1253.
+- Fix classic full-screen captures reporting the wrong vertical position for displays above, below, or offset from the primary display. #1276.
+- Capture the top of the primary display with `see --app menubar` and search below the clicked menu bar for popover text, including on stacked displays. #1299.
+- Show names such as “Allow” in `see --tree` and MCP `inspect_ui` when a button exposes its text only through a child element. #1295.
+- Skip Accessibility elements with missing or malformed bounds and keep mixed checkboxes, radio buttons and switches from passing selection checks. #1280.
+- Prevent `see` from reusing stale element values when an action interrupts an accessibility read, and limit memory use when inspecting many windows. #1297.
+- Reject invalid capture resolution caps before focus or recording, and apply the default 1440-pixel limit while decoding video. #1290.
 - Reduce CPU work and temporary memory when watch mode locates motion in changed frames.
 - Skip motion mask allocation and similarity scoring when consecutive watch frames have identical luma samples.
-- Reject empty coordinate components such as `1,,2` in `peekaboo move --at` and in MCP `click`, `move` and `drag` instead of moving the pointer to a different point. MCP `move` now reports the coordinate format error. Thanks @SebTardif! #1244.
-- Keep `see` element coordinates and annotations aligned after a window moves or resizes, and stop showing the previous app’s menu bar after switching apps. #1254.
-- Fix distorted colors in MP4 files saved with `--video-out` or the MCP `capture` tool. #1253.
-- Prevent foreground element clicks on buttons and other non-editable controls from sending up to four extra clicks while trying to focus a text field. #1256.
+
+### Security and data protection
+
 - Limit capture autoclean to expired, inactive sessions so it preserves unrelated files and directories chosen with `--path`. #1255.
-- Prevent MCP `agent` dry runs from resuming saved sessions and reject requests that specify both `resume` and `resumeSession`. #1260.
-- Prevent MCP `app` requests from quitting unrelated apps by requiring foreground authority for bulk quit and rejecting conflicting targets or malformed exclusions. #1257.
 - Keep unrelated screenshots and other files intact when an in-memory snapshot is replaced, evicted, or cleaned up. #1261.
-- Show the signing guidance from a trusted Bridge host when it rejects the CLI before the handshake write completes, instead of reporting “Broken pipe”. #1258.
-- MCP window lists now report incomplete results and hidden windows accurately, include observation capabilities, and recommend `image` for pixel-only capture. #1265.
-- Resolve the app once for local `window list` and prevent a relaunched app's windows from appearing under the previous process ID. #1263.
-- Keep `scroll --on` bound to the selected app and window, require an exact element ID, and prevent OCR text from receiving scroll input. #1268.
-- Keep CLI and MCP settings intact when changing visualizer feedback in the Mac app, and preserve the element box preference when switching providers. #1266.
-- Fix the Overlay switch so each Inspector window can show and hide its own highlights in Peekaboo.app and the standalone Inspector. #1272.
-- Limit MCP `see` text summaries to 32 KiB, prioritize actionable IDs, and keep full values available with `include_elements: true`. #1277.
-- Keep configuration warnings and migration notices out of `--json` output, and reject unclosed comments or comments that split values before they can change saved settings. #1267.
-- Stop cancelled CLI typing, held chords, scrolls, drags, and moves at the next input boundary, even when typing with zero delay. #1278.
-- Keep `agent resume` on the session selected at startup even if another conversation becomes more recent before the first prompt. #1269.
-- Skip AI provider setup for audio transcription when running commands such as `peekaboo tools`. #1271.
-- Stop `menubar click --verify` from accepting the status item itself, hidden windows, failed focus reads or another instance of the same app. #1279.
-- Prevent `menu click` from acting on the wrong document by requiring `--foreground` with automatic focus for window selectors. #1274.
-- Speed up CLI startup, help, and shell completions by loading command details only when needed and reusing them for `learn` and completions. #1270.
-- Read Dock items in fewer Accessibility calls and keep similarly named apps separate in Dock listings and `dock launch --verify`. #1273.
-- Hide the nested MCP `agent` tool outside background-only sessions and mark both `image_path` and `question` as required for `analyze`. #1286.
-- Reduce CPU work for large MCP stdio messages and avoid waiting at shutdown for cancelled requests in mixed batches. #1282.
+- Prevent MCP `app` requests from quitting unrelated apps by requiring foreground authority for bulk quit and rejecting conflicting targets or malformed exclusions. #1257.
+- Prevent MCP `agent` dry runs from resuming saved sessions and reject requests that specify both `resume` and `resumeSession`. #1260.
 - Honor an explicit file type in MCP `clipboard` set requests and reject conflicting payloads or invalid file types before writing. #1285.
 - Require a positive PID for conditional daemon stops and honor subsecond `daemon stop --wait` deadlines across shutdown checks. #1281.
-- Fix background typing at UTF-16 selections inside accented text and emoji. Invalid ranges now stop the edit instead of appending text or moving the caret to the wrong place. #1284.
-- Fix classic full-screen captures reporting the wrong vertical position for displays above, below, or offset from the primary display. #1276.
-- Make `see --annotate` check the pixels under each proposed label so it can avoid covering text, including on Retina screenshots. #1275.
-- Reject invalid capture resolution caps before focus or recording, and apply the default 1440-pixel limit while decoding video. #1290.
-- Keep streamed replies, tool results and errors in the Mac chat that started the task, and keep Retry in the right conversation after switching, duplicating or deleting chats. #1291.
-- Keep `see --web-focus` and MCP `web_focus` inside the selected window, limit focus to one press, and skip it after cancellation or timeout. #1298.
-- Prevent `see` from reusing stale element values when an action interrupts an accessibility read, and limit memory use when inspecting many windows. #1297.
-- Speed up CLI host selection by reusing the Bridge handshake and checking CLI signing once per resolution. Reject daemon status that conflicts with the selected host’s PID. #1300.
-- Keep `peekaboo config provider models --discover --save` from crashing on duplicate model IDs, reject blank IDs before saving, and report discovery errors consistently in `--json`. #1287.
-- Honor long `--wait-for` values in foreground clicks over Bridge so a match or an element-not-found result can arrive after 10 seconds. #1289.
-- Show the correct display and active Space for each monitor in CLI and MCP Space listings, and switch Spaces on the destination display. #1288.
-- Speed up application menu listings by reading each menu item’s properties and children in one Accessibility request. #1259.
-- Show names such as “Allow” in `see --tree` and MCP `inspect_ui` when a button exposes its text only through a child element. #1295.
-- Let long `peekaboo press --hold` requests finish over the Bridge without releasing the key early at the default 10-second timeout. #1293.
-- Stop `click --foreground` from clicking an element in another instance of the same app or a different window when focus changes. #1296.
-- Reduce disk reads after desktop actions and speed up window listing when many windows share the same bounds. #1302.
-- Give `menubar click --verify` its full popover polling time when macOS is slow to list displays. #1303.
-- Capture the top of the primary display with `see --app menubar` and search below the clicked menu bar for popover text, including on stacked displays. #1299.
+- Use the patched Node.js 26.15.1 runtime in macOS CI and release workflows. Thanks @joshavant! #1247.
+
+### CLI and MCP
+
+- Speed up CLI startup, help, and shell completions by loading command details only when needed and reusing them for `learn` and completions. #1270.
 - Keep `--json` output to one result when debugging the Agent terminal or editing configuration. `config edit --print-path --json` returns `data.path`, and `config edit --json` exits 1 if the edited file is invalid. #1294.
-- Skip Accessibility elements with missing or malformed bounds and keep mixed checkboxes, radio buttons and switches from passing selection checks. #1280.
+- Keep configuration warnings and migration notices out of `--json` output, and reject unclosed comments or comments that split values before they can change saved settings. #1267.
+- Keep `peekaboo config provider models --discover --save` from crashing on duplicate model IDs, reject blank IDs before saving, and report discovery errors consistently in `--json`. #1287.
+- MCP window lists now report incomplete results and hidden windows accurately, include observation capabilities, and recommend `image` for pixel-only capture. #1265.
+- Resolve the app once for local `window list` and prevent a relaunched app's windows from appearing under the previous process ID. #1263.
+- Show the correct display and active Space for each monitor in CLI and MCP Space listings, and switch Spaces on the destination display. #1288.
+- Limit MCP `see` text summaries to 32 KiB, prioritize actionable IDs, and keep full values available with `include_elements: true`. #1277.
+- Hide the nested MCP `agent` tool outside background-only sessions and mark both `image_path` and `question` as required for `analyze`. #1286.
+- Keep `agent resume` on the session selected at startup even if another conversation becomes more recent before the first prompt. #1269.
+- Skip AI provider setup for audio transcription when running commands such as `peekaboo tools`. #1271.
+- Show the signing guidance from a trusted Bridge host when it rejects the CLI before the handshake write completes, instead of reporting “Broken pipe”. #1258.
+- Speed up CLI host selection by reusing the Bridge handshake and checking CLI signing once per resolution. Reject daemon status that conflicts with the selected host’s PID. #1300.
+- Read Dock items in fewer Accessibility calls and keep similarly named apps separate in Dock listings and `dock launch --verify`. #1273.
+- Speed up application menu listings by reading each menu item’s properties and children in one Accessibility request. #1259.
+- Reduce disk reads after desktop actions and speed up window listing when many windows share the same bounds. #1302.
+- Reduce CPU work for large MCP stdio messages and avoid waiting at shutdown for cancelled requests in mixed batches. #1282.
+- Update Chrome DevTools MCP to 1.17.0 and Puppeteer to 26.3.0. Browser connections honor the remaining handshake deadline. The same 31 raw tools remain available and screencasts stay limited to the target page.
+
+### Mac app and Inspector
+
+- Keep streamed replies, tool results and errors in the Mac chat that started the task, and keep Retry in the right conversation after switching, duplicating or deleting chats. #1291.
+- Keep CLI and MCP settings intact when changing visualizer feedback in the Mac app, and preserve the element box preference when switching providers. #1266.
+- Fix the Overlay switch so each Inspector window can show and hide its own highlights in Peekaboo.app and the standalone Inspector. #1272.
+
+### Development
+
+- Development: use the small AWS Crabbox class and automatic root disk sizing for routine checks.
 
 ## 4.9.12 - 2026-12-13
 

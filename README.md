@@ -51,9 +51,11 @@ peekaboo see --app Finder --json
 
 That is the core loop: observe the current screen, choose an element from the result, and act on it.
 
-## What's new in 4.9.12
+## What's new in 4.10.0
 
-Peekaboo 4.9.12 is a fix and cleanup release. On macOS 27, `dialog list`, `dialog click` and `dialog dismiss` handle TextEdit's Open and Save panels again (by app or exact window ID), and `verify` no longer reports every check as `unknown` just because an unrelated system process hides its start time. A missing app now fails with `APP_NOT_FOUND`. You can pick GPT-6.3 Astra and GPT-6.2 Astra in the CLI and Mac app, browser automation moves to the audited Chrome DevTools MCP 1.16.0, out-of-range timing values no longer crash the daemon, capture or long drags, and stale lock files in `~/.peekaboo` are cleaned up. Under the hood, the local qualification tooling is retired and about 72,000 lines are gone. See the [changelog](CHANGELOG.md) for the full list.
+For clicks without modifier keys, MCP clients can pass `accept_dispatched: true` to `click` to receive a `dispatched_unverified` receipt. Peekaboo sent the click, but its effect is unknown. Check the target again before retrying. By default, these unverified clicks still return an error.
+
+Foreground clicks now stay in the selected window, `see` keeps annotations aligned when a window moves or resizes, and MP4 recordings preserve the original colors. The CLI starts faster, and `config edit --print-path --json` returns the path in `data.path`. See the [changelog](CHANGELOG.md) for the cleanup and app control security fixes and the full list of changes.
 
 ## Automate an app
 
