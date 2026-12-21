@@ -12,6 +12,7 @@
 - Limit capture autoclean to expired, inactive sessions so it preserves unrelated files and directories chosen with `--path`. #1255.
 - Prevent MCP `agent` dry runs from resuming saved sessions and reject requests that specify both `resume` and `resumeSession`. #1260.
 - Prevent MCP `app` requests from quitting unrelated apps by requiring foreground authority for bulk quit and rejecting conflicting targets or malformed exclusions. #1257.
+- Keep unrelated screenshots and other files intact when an in-memory snapshot is replaced, evicted, or cleaned up. #1261.
 
 ## 4.9.12 - 2026-12-13
 
