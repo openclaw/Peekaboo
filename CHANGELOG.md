@@ -7,6 +7,7 @@
 - Skip motion mask allocation and similarity scoring when consecutive watch frames have identical luma samples.
 - Reject empty coordinate components such as `1,,2` in `peekaboo move --at` and in MCP `click`, `move` and `drag` instead of moving the pointer to a different point. MCP `move` now reports the coordinate format error. Thanks @SebTardif! #1244.
 - Keep `see` element coordinates and annotations aligned after a window moves or resizes, and stop showing the previous app’s menu bar after switching apps. #1254.
+- Show names such as “Allow” in `see --tree` and MCP `inspect_ui` when a button exposes its text only through a child element.
 
 ## 4.9.12 - 2026-12-13
 
