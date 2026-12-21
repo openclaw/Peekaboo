@@ -75,6 +75,21 @@ struct VideoFrameRequestValidatorTests {
         #expect(error?.localizedDescription == testCase.expectedMessage)
     }
 
+    @Test(arguments: [-1, 0, 0.99, Double.nan, .infinity, -.infinity, 1e30, Double(Int32.max) + 1])
+    func `rejects invalid resolution caps`(_ cap: Double) {
+        let error = #expect(throws: PeekabooError.self) {
+            try VideoFrameRequestValidator.validate(
+                sampleFps: nil, everyMs: nil, startMs: nil, endMs: nil, resolutionCap: cap)
+        }
+        #expect(error?.localizedDescription.contains("resolution-cap") == true)
+    }
+
+    @Test(arguments: [1, 1.5, 1440, Double(Int32.max)])
+    func `accepts representable resolution caps`(_ cap: Double) throws {
+        try VideoFrameRequestValidator.validate(
+            sampleFps: nil, everyMs: nil, startMs: nil, endMs: nil, resolutionCap: cap)
+    }
+
     @Test
     func `valid video request values pass synchronously`() {
         #expect(throws: Never.self) {
