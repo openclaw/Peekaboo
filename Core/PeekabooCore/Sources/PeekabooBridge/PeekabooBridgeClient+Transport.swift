@@ -529,6 +529,9 @@ extension PeekabooBridgeClient {
         do {
             wireResponse = try self.decoder.decode(PeekabooBridgeResponse.self, from: responseData)
         } catch {
+            if let writeError = blockingResponse.handshakeWriteError {
+                throw writeError
+            }
             self.invalidateOperationSession(for: attestedContext)
             self.invalidateReceiptlessAuthenticatedHost(
                 reservation: preparedRequest.receiptlessHostReservation)
@@ -542,6 +545,16 @@ extension PeekabooBridgeClient {
                 operation: op,
                 causeDescription: "Bridge response decoding failed: \(error)",
                 requestID: attestedContext?.requestID)
+        }
+        if let writeError = blockingResponse.handshakeWriteError {
+            // Only these refusals precede request decoding. In particular, never trigger protocol fallback or renewal.
+            guard case let .handshake(offer) = preparedRequest.request,
+                  offer.replacingOperationSessionID == nil,
+                  case let .error(refusal) = wireResponse,
+                  refusal.code == .unauthorizedClient || refusal.code == .serverBusy,
+                  !refusal.operationMayHaveCompleted, refusal.actionOutcome == nil,
+                  (try? self.validateTrustedConnectedHost(blockingResponse.connectedHost, hostKind: nil)) != nil
+            else { throw writeError }
         }
         do {
             return try Self.verifyAttestedResponse(
@@ -977,7 +990,22 @@ extension PeekabooBridgeClient {
             // received only an incomplete JSON document and could not dispatch it. Only a fully written request may
             // enter the response-loss phase: closing this socket after that point can deliver the final EOF that lets
             // the host decode and begin work even when shutdown or response reading fails locally.
-            try PeekabooBridgeSocketIO.writeAll(fd: fd, data: request.requestData, deadline: deadline)
+            do {
+                try PeekabooBridgeSocketIO.writeAll(fd: fd, data: request.requestData, deadline: deadline)
+            } catch {
+                // A host can refuse the connection and close before our first write. Require an already queued EOF.
+                guard request.authenticatesInitialListener,
+                      let response = try? PeekabooBridgeSocketIO.readAll(
+                          fd: fd,
+                          maxBytes: min(request.maxResponseBytes, 16 * 1024),
+                          deadline: deadline,
+                          waitForData: false),
+                      !response.isEmpty
+                else { throw error }
+                try cancellation.check()
+                return PeekabooBridgeBlockingResponse(
+                    data: response, connectedHost: connectedHost, handshakeWriteError: error)
+            }
             do {
                 guard shutdown(fd, SHUT_WR) == 0 else {
                     throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
@@ -1334,6 +1362,7 @@ private enum PeekabooBridgeExpectedHost: Sendable {
 private struct PeekabooBridgeBlockingResponse: Sendable {
     let data: Data
     let connectedHost: PeekabooBridgeConnectedHostIdentity?
+    var handshakeWriteError: (any Error)?
 }
 
 private struct PeekabooBridgePostDispatchFailure: Error {

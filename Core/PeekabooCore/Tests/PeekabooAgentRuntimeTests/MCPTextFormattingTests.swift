@@ -38,6 +38,69 @@ struct MCPTextFormattingTests {
         #expect(line == expected)
     }
 
+    @Test(arguments: ["x", "🦞", "e\u{301}"])
+    func `see clips whole characters in display fields`(_ character: String) {
+        let prefix = String(repeating: character, count: 240)
+        let long = prefix + "hidden"
+        let element = UIElement(
+            id: "B1",
+            elementId: "B1",
+            role: "button",
+            title: long,
+            value: long,
+            description: long,
+            help: long,
+            identifier: long,
+            frame: .zero,
+            isActionable: true,
+            keyboardShortcut: long)
+
+        let line = SeeElementTextFormatter.describe(element)
+        #expect(line.components(separatedBy: prefix + "...").count == 7)
+        #expect(!line.contains("hidden"))
+
+        let valueOnly = UIElement(
+            id: "T1", elementId: "T1", role: "text", value: long, frame: .zero, isActionable: false)
+        #expect(SeeElementTextFormatter.describe(valueOnly).contains("\"value: \(prefix)...\""))
+        let label = UIElement(
+            id: "T2", elementId: "T2", role: "text", label: prefix, frame: .zero, isActionable: false)
+        #expect(SeeElementTextFormatter.describe(label).contains("\"\(prefix)\""))
+    }
+
+    @Test
+    func `see keeps whole rows and graphemes within the byte budget`() {
+        let giant = "e" + String(repeating: "\u{301}", count: 20000)
+        let label = String(repeating: "🦞", count: 239)
+        let oversized = UIElement(
+            id: String(repeating: "B", count: 40000), elementId: "first", role: "button",
+            frame: .zero, isActionable: true)
+        let control = UIElement(
+            id: "opaque-id", elementId: "second", role: "button", label: label + giant,
+            frame: .zero, isActionable: true)
+        let section = SeeElementTextFormatter.section([oversized, control]).joined(separator: "\n")
+
+        #expect(section.utf8.count <= 32 * 1024)
+        #expect(section.contains("button (1 found, 1 actionable):\n  opaque-id - \"\(label)...\""))
+        #expect(section.contains("1 additional element omitted from text output"))
+        #expect(!section.contains("BBB"))
+    }
+
+    @Test
+    func `see considers smaller controls before spending the remaining space on static text`() {
+        let field = UIElement(
+            id: "field", elementId: "field", role: "text", value: String(repeating: "x", count: 240),
+            frame: .zero, isActionable: true)
+        let text = UIElement(
+            id: "note", elementId: "note", role: "text", frame: .zero, isActionable: false)
+        let button = UIElement(
+            id: "save", elementId: "save", role: "button", frame: .zero, isActionable: true)
+        let section = SeeElementTextFormatter.section([field, text, button], byteBudget: 220).joined(separator: "\n")
+
+        #expect(section.utf8.count <= 220)
+        #expect(section.contains("  save - "))
+        #expect(section.contains("2 additional elements omitted from text output"))
+    }
+
     @Test
     func `Detected element conversion preserves accessibility metadata`() throws {
         let detected = DetectedElement(

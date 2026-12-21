@@ -41,13 +41,13 @@ public struct AnalyzeTool: MCPTool {
         SchemaBuilder.object(
             properties: [
                 "image_path": SchemaBuilder.string(
-                    description: "Required. Absolute path to image file (.png, .jpg, .webp) to be analyzed."),
+                    description: "Required. Absolute path to an existing .png, .jpg, .jpeg, or .webp file."),
                 "question": SchemaBuilder.string(
                     description: "Required. Question for the AI about the image."),
                 "provider_config": SchemaBuilder.object(
                     properties: [
                         "type": SchemaBuilder.string(
-                            description: "AI provider, default: auto. 'auto' uses server's",
+                            description: "Use 'auto' for the server default or to infer the provider from the model.",
                             enum: ["auto", "ollama", "openai", "anthropic", "grok"],
                             default: "auto"),
                         "model": SchemaBuilder.string(
@@ -55,7 +55,7 @@ public struct AnalyzeTool: MCPTool {
                     ],
                     description: "Optional provider/model. Validated against server defaults."),
             ],
-            required: ["question"])
+            required: ["image_path", "question"])
     }
 
     public init() {}

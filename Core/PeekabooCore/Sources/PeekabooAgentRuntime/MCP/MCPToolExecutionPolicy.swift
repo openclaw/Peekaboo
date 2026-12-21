@@ -18,8 +18,15 @@ public enum MCPToolExecutionPolicy: String, Codable, Sendable {
     private static let nonUnrestrictedCatalogExclusions: Set<String> = ["shell"]
     private static let backgroundOnlyCatalogExclusions: Set<String> = ["move"]
 
+    private var allowsNestedAgent: Bool {
+        self == .backgroundOnly
+    }
+
     func exposesToolInCatalog(named toolName: String) -> Bool {
-        switch self {
+        if toolName == "agent" {
+            return self.allowsNestedAgent
+        }
+        return switch self {
         case .unrestricted:
             true
         case .foregroundAllowed:
@@ -96,7 +103,7 @@ public enum MCPToolExecutionPolicy: String, Codable, Sendable {
     }
 
     func nestedAgentAuthorityRejection() -> ToolResponse? {
-        guard self != .backgroundOnly else { return nil }
+        guard !self.allowsNestedAgent else { return nil }
         return self.refusal(
             toolName: "agent",
             message: "nested Agent execution must retain immutable background-only authority without Shell access " +
@@ -363,6 +370,8 @@ private enum BackgroundOnlyToolPolicy {
             return nil
         case "focus", "switch":
             return .activation("the application action activates or switches the foreground application")
+        case "quit" where arguments.getBool("all") == true:
+            return .sharedDesktop("bulk quit can terminate applications outside the selected target")
         case "launch", "open", "quit", "relaunch", "hide", "unhide", "list":
             return nil
         default:

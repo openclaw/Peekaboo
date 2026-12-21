@@ -9,7 +9,7 @@ extension TypeService {
         keyboardDelivery: DesktopActionOutcome.Delivery) throws -> TypeActionDispatchSummary
     {
         let keyCode = TypeServiceSpecialKeyMapping.keyCode(for: key)
-        try TypeServiceSpecialKeyMapping.postKey(keyCode)
+        try TypeServiceSpecialKeyMapping.postKey(keyCode, eventPoster: self.foregroundKeyEventPoster)
         return .dispatched(delivery: keyboardDelivery, keyPressCount: 1)
     }
 }
@@ -85,7 +85,7 @@ enum TypeServiceSpecialKeyMapping {
     static func postKey(
         _ keyCode: CGKeyCode,
         makeEvent: ForegroundKeyboardEventPair.EventFactory = ForegroundKeyboardEventPair.makeCGEvent,
-        eventPoster: (CGEvent) -> Void = { $0.post(tap: .cghidEventTap) },
+        eventPoster: (CGEvent) -> Void,
         interEventDelay: () -> Void = { Thread.sleep(forTimeInterval: 0.001) }) throws
     {
         guard let events = ForegroundKeyboardEventPair(

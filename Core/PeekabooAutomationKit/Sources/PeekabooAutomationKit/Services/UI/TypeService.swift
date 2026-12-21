@@ -100,6 +100,7 @@ public final class TypeService {
     private let focusedElementSecurityProbe: @MainActor (pid_t?) -> Bool
     private let focusedUIElementReader: @MainActor () throws -> AXUIElement
     private let legacyTextInputRouteResolver: @MainActor (AXUIElement) -> TextInputRoute
+    let foregroundKeyEventPoster: @MainActor (CGEvent) -> Void
     private let targetedCharacterTyper: (@MainActor (
         Character,
         pid_t,
@@ -179,6 +180,7 @@ public final class TypeService {
         legacyTextInputRouteResolver: @escaping @MainActor (AXUIElement) -> TextInputRoute = {
             TextInputRoute.resolve(focusedElement: $0)
         },
+        foregroundKeyEventPoster: @escaping @MainActor (CGEvent) -> Void = { $0.post(tap: .cghidEventTap) },
         targetedCharacterTyper: (@MainActor (
             Character,
             pid_t,
@@ -228,6 +230,7 @@ public final class TypeService {
         self.focusedElementSecurityProbe = focusedElementSecurityProbe
         self.focusedUIElementReader = focusedUIElementReader
         self.legacyTextInputRouteResolver = legacyTextInputRouteResolver
+        self.foregroundKeyEventPoster = foregroundKeyEventPoster
         self.targetedCharacterTyper = targetedCharacterTyper
         self.targetedSpecialKeyTyper = targetedSpecialKeyTyper
         var targetedInputDriver = targetedInputDriver
@@ -442,11 +445,11 @@ public final class TypeService {
             }
         }
 
-        if clearExisting {
-            _ = try await self.clearCurrentField()
-        }
-
-        try await self.typeTextWithDelay(text, delay: TimeInterval(typingDelay) / 1000.0)
+        let clear = clearExisting ? try await self.clearCurrentField() : TypeActionDispatchSummary.noChange
+        try await self.typeTextWithDelay(
+            text,
+            delay: TimeInterval(typingDelay) / 1000.0,
+            priorEmittedUnitCount: clear.dispatchedUnitCount)
 
         self.logger.debug("Successfully typed \(text.count) characters")
         return .dispatchedUnverified(
@@ -664,7 +667,7 @@ public final class TypeService {
                                 character,
                                 targetProcessIdentifier: targetProcessIdentifier,
                                 exactWindow: automationTarget.exactWindow,
-                                phase: emittedUnitCount > 0 ? .continuation : .initial,
+                                priorEmittedUnitCount: emittedUnitCount,
                                 validatedReceiver: validatedReceiverProvider(),
                                 targetedStrategy: targetedStrategy,
                                 keyboardDelivery: keyboardDelivery)
@@ -698,7 +701,7 @@ public final class TypeService {
                         let dispatch = try await self.dispatchSpecialKey(
                             key,
                             automationTarget: automationTarget,
-                            phase: emittedUnitCount > 0 ? .continuation : .initial,
+                            priorEmittedUnitCount: emittedUnitCount,
                             validatedReceiver: validatedReceiverProvider(),
                             targetedStrategy: targetedStrategy)
                         deliverySummary.record(dispatch)
@@ -874,7 +877,7 @@ extension TypeService {
     private func dispatchSpecialKey(
         _ key: PeekabooFoundation.SpecialKey,
         automationTarget: UIAutomationTarget,
-        phase: KeyboardFocusValidationPhase,
+        priorEmittedUnitCount: Int,
         validatedReceiver: Element?,
         targetedStrategy: UIInputStrategy) async throws -> TypeActionDispatchSummary
     {
@@ -887,11 +890,12 @@ extension TypeService {
                 key,
                 processIdentifier: targetProcessIdentifier,
                 exactWindow: automationTarget.exactWindow,
-                phase: phase,
+                phase: priorEmittedUnitCount > 0 ? .continuation : .initial,
                 validatedReceiver: validatedReceiver,
                 strategy: targetedStrategy,
                 keyboardDelivery: keyboardDelivery)
         } else {
+            try await Self.prepareForegroundStroke(after: priorEmittedUnitCount)
             return try self.typeSpecialKey(key, keyboardDelivery: keyboardDelivery)
         }
     }
@@ -957,6 +961,7 @@ extension TypeService {
                     emittedUnitCount: priorEmittedUnitCount > 0 ? priorEmittedUnitCount : nil)
             }
         } else {
+            try Task.checkCancellation()
             do {
                 try self.syntheticInputDriver.hotkey(keys: ["cmd", "a"], holdDuration: 0.1)
             } catch {
@@ -999,6 +1004,7 @@ extension TypeService {
             }
         } else {
             do {
+                try Task.checkCancellation()
                 try self.syntheticInputDriver.tapKey(.delete, modifiers: [])
             } catch {
                 throw Self.indeterminateDeliveryError(
@@ -1046,10 +1052,23 @@ extension TypeService {
 }
 
 extension TypeService {
-    private func typeTextWithDelay(_ text: String, delay: TimeInterval) async throws {
-        for char in text {
+    private static func prepareForegroundStroke(after emittedUnitCount: Int) async throws {
+        if emittedUnitCount > 0, emittedUnitCount.isMultiple(of: 32) {
+            await Task.yield()
+        }
+        guard Task.isCancelled else { return }
+        guard emittedUnitCount > 0 else { throw CancellationError() }
+        throw self.indeterminateDeliveryError(
+            from: CancellationError(),
+            emittedUnitCount: emittedUnitCount,
+            delivery: .init(mechanism: .globalEvents, mode: .foreground))
+    }
+
+    private func typeTextWithDelay(_ text: String, delay: TimeInterval, priorEmittedUnitCount: Int) async throws {
+        for (index, char) in text.enumerated() {
             _ = try await self.typeCharacter(
                 char,
+                priorEmittedUnitCount: priorEmittedUnitCount + index,
                 keyboardDelivery: .init(mechanism: .globalEvents, mode: .foreground))
 
             if delay > 0 {
@@ -1062,7 +1081,7 @@ extension TypeService {
         _ char: Character,
         targetProcessIdentifier: pid_t? = nil,
         exactWindow: UIAutomationTarget.ExactWindow? = nil,
-        phase: KeyboardFocusValidationPhase = .initial,
+        priorEmittedUnitCount: Int,
         validatedReceiver: Element? = nil,
         targetedStrategy: UIInputStrategy = .synthOnly,
         keyboardDelivery: DesktopActionOutcome.Delivery) async throws -> TypeActionDispatchSummary
@@ -1075,11 +1094,12 @@ extension TypeService {
                 char,
                 processIdentifier: targetProcessIdentifier,
                 exactWindow: exactWindow,
-                phase: phase,
+                phase: priorEmittedUnitCount > 0 ? .continuation : .initial,
                 validatedReceiver: validatedReceiver,
                 strategy: targetedStrategy,
                 keyboardDelivery: keyboardDelivery)
         } else {
+            try await Self.prepareForegroundStroke(after: priorEmittedUnitCount)
             try self.syntheticInputDriver.type(String(char), delayPerCharacter: 0)
             return .dispatched(delivery: keyboardDelivery, keyPressCount: 1)
         }

@@ -581,20 +581,29 @@ struct CLIActionResultConsumerTests {
         #expect(dock.launchCalls == ["Fixture"])
     }
 
-    @Test
-    func `Dock launch verification failure preserves dispatched outcome and exact target`() async throws {
+    @Test(arguments: [false, true])
+    func `Dock launch verification failure preserves dispatched outcome and exact target`(
+        otherCopyRunning: Bool
+    ) async throws {
+        let app = ServiceApplicationInfo(
+            processIdentifier: 73,
+            bundleIdentifier: "com.example.fixture",
+            name: "Fixture"
+        )
         let dock = OutcomeStubDockService(items: [
             DockItem(
                 index: 0,
                 title: "Fixture",
                 itemType: .application,
-                bundleIdentifier: "com.example.fixture"
+                isRunning: otherCopyRunning ? false : nil,
+                bundleIdentifier: app.bundleIdentifier
             ),
         ])
         dock.actionOutcome = Self.dockLaunchOutcome
         dock.actionTargetIdentity = try Self.processTarget()
+        try dock.selectLaunchTile(selector: "Fixture", bundleIdentifier: app.bundleIdentifier)
         let services = TestServicesFactory.makePeekabooServices(
-            applications: StubApplicationService(applications: []),
+            applications: StubApplicationService(applications: otherCopyRunning ? [app] : []),
             dock: dock
         )
 

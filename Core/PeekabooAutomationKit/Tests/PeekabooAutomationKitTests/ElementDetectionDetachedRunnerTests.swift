@@ -22,7 +22,6 @@ final class ElementDetectionDetachedRunnerTests: XCTestCase {
         for (pid, expected) in [(getpid(), "main"), (Int32(910_007), "detached")] {
             let result = try await service.cachedOrRunDetachedAXObservation(
                 cacheKey: nil,
-                invalidatedThrough: nil,
                 cachedContext: CachedDetachedAXObservationContext(
                     processStartIdentity: 7,
                     windowID: nil,

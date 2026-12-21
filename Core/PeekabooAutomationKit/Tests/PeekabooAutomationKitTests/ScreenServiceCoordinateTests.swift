@@ -4,6 +4,25 @@ import Testing
 
 @MainActor
 struct ScreenServiceCoordinateTests {
+    @Test(arguments: [
+        (CGRect(x: 0, y: 0, width: 1440, height: 900), CGPoint.zero),
+        (CGRect(x: 0, y: 900, width: 1440, height: 900), CGPoint(x: 0, y: -900)),
+        (CGRect(x: 0, y: -768, width: 1024, height: 768), CGPoint(x: 0, y: 900)),
+        (CGRect(x: -1440, y: 0, width: 1440, height: 900), CGPoint(x: -1440, y: 0)),
+        (CGRect(x: 1440, y: 120, width: 1280, height: 720), CGPoint(x: 1440, y: 60)),
+    ])
+    func `Classic screen metadata uses global logical bounds`(frame: CGRect, expectedOrigin: CGPoint) {
+        let display = LegacyScreenCaptureOperator.screenDisplayInfo(
+            index: 1,
+            appKitFrame: frame,
+            primaryScreenFrame: CGRect(x: 0, y: 0, width: 1440, height: 900),
+            scaleFactor: 2)
+
+        #expect(display.bounds == CGRect(origin: expectedOrigin, size: frame.size))
+        #expect(display.index == 1)
+        #expect(display.scaleFactor == 2)
+    }
+
     @Test
     func `Screen lookup converts global display bounds before vertical matching`() {
         let primary = CGRect(x: 0, y: 0, width: 1440, height: 900)
