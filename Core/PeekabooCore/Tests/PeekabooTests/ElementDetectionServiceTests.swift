@@ -6,7 +6,7 @@ import PeekabooFoundation
 import Testing
 @testable import PeekabooAgentRuntime
 @testable import PeekabooAutomation
-@_spi(Testing) import PeekabooAutomationKit
+@testable @_spi(Testing) import PeekabooAutomationKit
 @testable import PeekabooCore
 @testable import PeekabooVisualizer
 
@@ -633,6 +633,45 @@ struct ElementTypeAdjusterTests {
 
 @Suite(.tags(.fast))
 struct AXDescriptorReaderTests {
+    @Test
+    func `Only binary values establish selection for toggle controls`() throws {
+        let cases: [(Any, Bool?, String)] = [
+            (false, false, "false"), (true, true, "true"), (0, false, "0"), (1, true, "1"),
+            (2, nil, "2"), (-1, nil, "-1"), (0.5, nil, "0.5"), ("1", nil, "1"),
+        ]
+        for (value, expected, display) in cases {
+            let descriptor = try Self.checkbox(value: value)
+            #expect(descriptor.isSelected == expected)
+            #expect(descriptor.value == display)
+        }
+        #expect(try Self.checkbox(value: -1, selected: true).isSelected == true)
+        #expect(try Self.checkbox(value: 1, selected: 0).isSelected == false)
+        #expect(try Self.checkbox(value: 0, selected: 2).isSelected == nil)
+        #expect(try Self.checkbox(value: 1, role: "AXSlider").isSelected == nil)
+    }
+
+    static func checkbox(value: Any, selected: Any? = nil, role: String = "AXCheckBox") throws
+        -> AXDescriptorReader.Descriptor
+    {
+        var point = CGPoint(x: 60, y: 80)
+        var size = CGSize(width: 20, height: 20)
+        var values: [String: Any] = try [
+            kAXRoleAttribute: role,
+            kAXPositionAttribute: #require(AXValueCreate(.cgPoint, &point)),
+            kAXSizeAttribute: #require(AXValueCreate(.cgSize, &size)),
+            kAXValueAttribute: value,
+        ]
+        values[kAXSelectedAttribute] = selected
+        let result = AXDescriptorReader.describeWithSingleAttributeReads { name in
+            guard let value = values[name] else { return .init(error: .noValue, value: nil) }
+            return .init(error: .success, value: value)
+        }
+        guard case let .descriptor(descriptor) = result else {
+            throw CocoaError(.coderInvalidValue)
+        }
+        return descriptor
+    }
+
     @Test
     func `Scalar coercion accepts expected AX attribute value shapes`() {
         #expect(AXDescriptorReader.stringValue("Save") == "Save")

@@ -104,25 +104,8 @@ import CoreGraphics
         let value: Any?
     }
 
-    private struct AttributeValues {
-        let position: CGPoint?
-        let size: CGSize?
-        let role: String?
-        let title: String?
-        let label: String?
-        let value: String?
-        let description: String?
-        let help: String?
-        let roleDescription: String?
-        let identifier: String?
-        let isEnabled: Bool?
-        let isSelected: Bool?
-        let isFocused: Bool?
-        let placeholder: String?
-    }
-
     private enum AttributeReadResult {
-        case values(AttributeValues)
+        case values([String: Any])
         case fallbackRequired
         case failed
     }
@@ -156,17 +139,14 @@ import CoreGraphics
 
     @MainActor
     static func read(_ element: Element) -> ReadResult {
-        let attributes: AttributeValues
         switch self.copyAttributes(for: element) {
         case let .values(values):
-            attributes = values
+            self.decodeDescriptor(values)
         case .fallbackRequired:
-            return self.describeWithSingleAttributeReads(element)
+            self.describeWithSingleAttributeReads(element)
         case .failed:
-            return .incomplete
+            .incomplete
         }
-
-        return self.readResult(from: attributes)
     }
 
     @MainActor
@@ -201,7 +181,7 @@ import CoreGraphics
                 return .incomplete
             }
         }
-        return self.readResult(from: self.attributeValues(from: valueByName))
+        return self.decodeDescriptor(valueByName)
     }
 
     @MainActor
@@ -223,19 +203,19 @@ import CoreGraphics
         }
         guard let values else { return .failed }
 
-        let valueByName = Dictionary(uniqueKeysWithValues: zip(self.descriptorAttributeNames, values))
-        // Expected sparse attributes arrive as AXError-valued AXValues. Hard AX errors were rejected by
-        // batchReadDisposition; the typed readers below treat only the remaining sparse entries as nil.
-        return .values(self.attributeValues(from: valueByName))
+        return .values(Dictionary(uniqueKeysWithValues: zip(self.descriptorAttributeNames, values)))
     }
 
-    private static func attributeValues(from valueByName: [String: Any]) -> AttributeValues {
-        let role = self.stringValue(valueByName[AttributeName.role])
-        let selected = self.boolValue(valueByName[AttributeName.selected])
-            ?? self.booleanSelectionValue(role: role, rawValue: valueByName[AttributeName.value])
-        return AttributeValues(
-            position: self.cgPointValue(valueByName[AttributeName.position]),
-            size: self.cgSizeValue(valueByName[AttributeName.size]),
+    static func decodeDescriptor(_ valueByName: [String: Any]) -> ReadResult {
+        let position = self.availableValue(valueByName[AttributeName.position])
+        let size = self.availableValue(valueByName[AttributeName.size])
+        guard position != nil || size != nil else { return .absent }
+        guard let frame = self.frame(position: position, size: size) else { return .incomplete }
+        guard frame.size.width > 5, frame.size.height > 5 else { return .absent }
+
+        let role = self.stringValue(valueByName[AttributeName.role]) ?? "Unknown"
+        return .descriptor(Descriptor(
+            frame: frame,
             role: role,
             title: self.stringValue(valueByName[AttributeName.title]),
             label: self.stringValue(valueByName["AXLabel"]),
@@ -245,43 +225,47 @@ import CoreGraphics
             roleDescription: self.stringValue(valueByName[AttributeName.roleDescription]),
             identifier: self.stringValue(valueByName[AttributeName.identifier]),
             isEnabled: self.boolValue(valueByName[AttributeName.enabled]),
-            isSelected: selected,
+            isSelected: self.selection(role: role, attributes: valueByName),
             isFocused: self.boolValue(valueByName[AttributeName.focused]),
-            placeholder: self.stringValue(valueByName[AttributeName.placeholderValue]))
+            placeholder: self.stringValue(valueByName[AttributeName.placeholderValue])))
     }
 
-    private static func readResult(from attributes: AttributeValues) -> ReadResult {
-        let frame = CGRect(origin: attributes.position ?? .zero, size: attributes.size ?? .zero)
-        guard self.isUsefulFrame(frame) else { return .absent }
-
-        return .descriptor(Descriptor(
-            frame: frame,
-            role: attributes.role ?? "Unknown",
-            title: attributes.title,
-            label: attributes.label,
-            value: attributes.value,
-            description: attributes.description,
-            help: attributes.help,
-            roleDescription: attributes.roleDescription,
-            identifier: attributes.identifier,
-            isEnabled: attributes.isEnabled,
-            isSelected: attributes.isSelected,
-            isFocused: attributes.isFocused,
-            placeholder: attributes.placeholder))
+    private static func availableValue(_ value: Any?) -> Any? {
+        guard let value, !(value is NSNull),
+              AXAttributeReadCompletenessPolicy.embeddedError(in: value) == nil else { return nil }
+        return value
     }
 
-    private static func booleanSelectionValue(role: String?, rawValue: Any?) -> Bool? {
-        guard self.isBooleanSelectionRole(role) else { return nil }
-        return self.boolValue(rawValue)
+    private static func frame(position: Any?, size: Any?) -> CGRect? {
+        guard let origin = self.cgPointValue(position), let size = self.cgSizeValue(size),
+              origin.x.isFinite, origin.y.isFinite, size.width.isFinite, size.height.isFinite,
+              size.width >= 0, size.height >= 0,
+              (origin.x + size.width).isFinite, (origin.y + size.height).isFinite
+        else { return nil }
+        return CGRect(origin: origin, size: size)
     }
 
-    private static func isBooleanSelectionRole(_ role: String?) -> Bool {
-        switch role?.lowercased() {
-        case "axcheckbox", "axradiobutton", "axswitch":
-            true
-        default:
-            false
+    private static func selection(role: String, attributes: [String: Any]) -> Bool? {
+        if let selected = self.availableValue(attributes[AttributeName.selected]) {
+            return self.binaryValue(selected)
         }
+        switch role.lowercased() {
+        case "axcheckbox", "axradiobutton", "axswitch":
+            return self.binaryValue(attributes[AttributeName.value])
+        default:
+            return nil
+        }
+    }
+
+    private static func binaryValue(_ value: Any?) -> Bool? {
+        guard let number = value as? NSNumber else { return nil }
+        if number == 0 {
+            return false
+        }
+        if number == 1 {
+            return true
+        }
+        return nil
     }
 
     @_spi(Testing) public static func shouldFallbackToSingleAttributeReads(
@@ -391,10 +375,6 @@ import CoreGraphics
         let cfValue = value as CFTypeRef
         guard CFGetTypeID(cfValue) == AXValueGetTypeID() else { return nil }
         return unsafeDowncast(cfValue, to: AXValue.self)
-    }
-
-    private static func isUsefulFrame(_ frame: CGRect) -> Bool {
-        frame.width > 5 && frame.height > 5
     }
 }
 

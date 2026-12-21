@@ -11,6 +11,8 @@ read_when:
 
 An unrelated Accessibility read failure does not invalidate independently observed positive evidence: one element matching an exact, nonempty AXIdentifier and the full selector can prove existence or an expected value. Missing or ambiguous matches and selectors without an AXIdentifier remain unknown in an incomplete traversal. Such evidence cannot prove absence, a mismatched value, enabled state, or selected state. Cached, structurally truncated, deadline-limited, or identity-mismatched observations remain ineligible; fresh stability samples are still required.
 
+For checkboxes, radio buttons and switches with no `AXSelected`, mixed values such as `2` or `-1` yield `unknown` for `--selected` and for either expectation of the MCP `element_selected` predicate. Use `--value-equals` to check the reported value directly.
+
 Without `--screenshot`, verification does not probe or claim ScreenCaptureKit ownership, and ambient capture-engine settings do not change its selected host. Requested screenshots retain the normal capture-safety checks.
 
 Bridge verification does not require the CLI itself to read window titles. Unavailable empty caller-local titles are omitted from Accessibility requests while exact process/window identity, bounds, and fresh-observation checks remain enforced.

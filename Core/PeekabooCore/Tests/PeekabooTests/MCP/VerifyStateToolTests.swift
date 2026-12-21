@@ -11,6 +11,42 @@ import Testing
 @MainActor
 struct VerifyStateToolTests {
     @Test
+    func `Mixed controls satisfy neither selected nor unselected predicates`() throws {
+        let fixture = VerifyStateFixture()
+        let selector = VerifyStateElementSelector(identifier: "toggle", label: nil, role: nil)
+        let request = VerifyStateRequest(
+            target: .pid(fixture.application.processIdentifier),
+            windowID: CGWindowID(fixture.window.windowID),
+            predicates: [.elementSelected(selector, true), .elementSelected(selector, false)],
+            timeoutMilliseconds: 100,
+            stableSamples: 1,
+            finalScreenshot: false)
+        let cases: [(Any, Bool?, [VerifyStateStatus])] = [
+            (false, nil, [.unsatisfied, .satisfied]), (true, nil, [.satisfied, .unsatisfied]),
+            (0, nil, [.unsatisfied, .satisfied]), (1, nil, [.satisfied, .unsatisfied]),
+            (2, nil, [.unknown, .unknown]), (-1, nil, [.unknown, .unknown]),
+            (2, false, [.unsatisfied, .satisfied]),
+        ]
+        for (value, selected, expected) in cases {
+            let descriptor = try AXDescriptorReaderTests.checkbox(value: value, selected: selected)
+            let element = DetectedElement(
+                id: "elem_0",
+                type: .checkbox,
+                value: descriptor.value,
+                bounds: descriptor.frame,
+                isEnabled: true,
+                isSelected: descriptor.isSelected,
+                attributes: ["identifier": "toggle", "role": descriptor.role])
+            let sample = VerifyStateTool.evaluate(
+                request: request,
+                application: fixture.application,
+                window: fixture.window,
+                accessibilityEvidence: .complete([element]))
+            #expect(sample.predicates.map(\.status) == expected)
+        }
+    }
+
+    @Test
     func `Public schema documents structured predicate object variants`() async {
         let fixture = VerifyStateFixture()
         let context = await fixture.context(results: [])
