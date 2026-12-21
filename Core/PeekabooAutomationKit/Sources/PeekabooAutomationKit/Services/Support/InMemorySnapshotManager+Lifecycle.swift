@@ -250,16 +250,9 @@ extension InMemorySnapshotManager {
 
     public func cleanAllSnapshots() async throws -> Int {
         let count = self.entries.count
-        if self.options.deleteArtifactsOnCleanup {
-            for entry in self.entries.values {
-                self.deleteArtifacts(for: entry.snapshotData)
-            }
-        } else {
-            for entry in self.entries.values {
-                self.deleteManagedTemporaryArtifacts(for: entry.snapshotData)
-            }
+        for snapshotId in self.entries.keys {
+            self.removeEntry(forSnapshotId: snapshotId)
         }
-        self.entries.removeAll()
         self.mutationLeases.removeAll()
         self.implicitLatestInvalidatedAt = nil
         self.implicitLatestPreservation = nil

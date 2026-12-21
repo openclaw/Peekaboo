@@ -16,6 +16,12 @@ read_when:
 | `switch` | Jump to a Space by number. | `--to <n>` (1-based) plus required `--foreground` consent. The command validates against the current count. |
 | `move-window` | Move an app window to another Space or the current one. | `--window-id` selects an exact window without an app; otherwise use `--app` or `--pid` with at most one of `--window-title` or `--window-index`. Add `--to <n>` or `--to-current`; `--follow --foreground` explicitly switches to the destination Space after moving. |
 
+## Multiple displays
+
+Space numbers follow the order in `space list` across all displays. When displays have separate Spaces, each display can have its own active Space. The arrow and JSON `is_active` flag reflect that display’s current Space when macOS provides it. The optional `display_id` is the Core Graphics display ID.
+
+If Peekaboo can’t match a Space to one active display, it keeps the Space in the list without a display ID. Switching to it is refused before the switch is dispatched. Refresh the list after connecting or disconnecting a display.
+
 ## Implementation notes
 - `list --detailed` enumerates every running app, lists its windows via `applications.listWindows`, and maps them back to Spaces using CoreGraphics window IDs. That means it may take a second on multi-display setups but yields accurate assignments.
 - `switch` and `move-window` both call `SpaceCommandEnvironment.service`, which can be overridden in tests; production runs use the live actor that talks to SpaceManagementService.

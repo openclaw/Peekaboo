@@ -54,8 +54,8 @@ or delivery changes; current structured tool summaries take precedence over comp
 
 1. Add the formatter-facing name to `ToolType`.
 2. Add or extend the appropriate formatter under `ToolFormatting/Formatters/`.
-3. Register the type in `ToolFormatterRegistry.registerAllFormatters()`. Unregistered types receive a category-based default formatter, but explicit routing documents the intended family.
-4. Add focused registry/formatter tests under `Core/PeekabooCore/Tests`.
+3. Add the case to the exhaustive switch in `ToolFormatterRegistry.makeFormatter(for:)`. The registry creates one formatter per `ToolType`. Tools in the same category can use different formatters, as `dock` and `dock_launch` do.
+4. Add the raw name to the expected family in `ToolFormatterRegistryTests` and test the formatter's output.
 5. Verify both agent output and the Mac facade if the new result shape is user-visible there.
 
 Example lookup:

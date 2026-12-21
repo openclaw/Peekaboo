@@ -45,15 +45,30 @@ import PeekabooFoundation
         }
     }
 
+    struct Observation {
+        let key: Key
+        fileprivate let invalidatedThrough: Date?
+        fileprivate let startedAt: Date
+        fileprivate let generation: UInt64
+    }
+
     private struct Entry {
+        let startedAt: Date
         let cachedAt: Date
         let windowBounds: CGRect
         let result: CachedElements
     }
 
+    private static let capacity = 16
+    private var generation: UInt64 = 0
+    private var nextSweep = Date.distantPast
     private let ttl: TimeInterval
     private let now: () -> Date
     private var entries: [Key: Entry] = [:]
+
+    public var retainedEntryCount: Int {
+        self.entries.count
+    }
 
     public init(ttl: TimeInterval = 1.5, now: @escaping () -> Date = Date.init) {
         self.ttl = ttl
@@ -78,6 +93,21 @@ import PeekabooFoundation
                 requested: includeMenuBarElements, appIsActive: appIsActive))
     }
 
+    func beginObservation(for key: Key, invalidatedThrough: Date?) -> Observation {
+        Observation(
+            key: key,
+            invalidatedThrough: invalidatedThrough,
+            startedAt: self.now(),
+            generation: self.generation)
+    }
+
+    func result(for observation: Observation, windowBounds: CGRect?) -> CachedElements? {
+        self.result(
+            for: observation.key,
+            windowBounds: windowBounds,
+            invalidatedThrough: observation.invalidatedThrough)
+    }
+
     public func elements(for key: Key, windowBounds: CGRect?, invalidatedThrough: Date? = nil) -> [DetectedElement]? {
         self.result(for: key, windowBounds: windowBounds, invalidatedThrough: invalidatedThrough)?.elements
     }
@@ -90,7 +120,7 @@ import PeekabooFoundation
             return nil
         }
 
-        if let invalidatedThrough, entry.cachedAt <= invalidatedThrough {
+        if let invalidatedThrough, entry.startedAt <= invalidatedThrough {
             self.entries.removeValue(forKey: key)
             return nil
         }
@@ -110,6 +140,26 @@ import PeekabooFoundation
         for key: Key,
         windowBounds: CGRect?)
     {
+        self.store(
+            CachedElements(elements: elements, truncationInfo: truncationInfo, isDialog: isDialog),
+            for: self.beginObservation(for: key, invalidatedThrough: nil),
+            windowBounds: windowBounds,
+            invalidatedThrough: nil)
+    }
+
+    func store(
+        _ result: CachedElements,
+        for observation: Observation,
+        windowBounds: CGRect?,
+        invalidatedThrough: Date?)
+    {
+        guard observation.generation == self.generation,
+              observation.invalidatedThrough == invalidatedThrough,
+              invalidatedThrough.map({ $0 < observation.startedAt }) ?? true
+        else { return }
+
+        let key = observation.key
+        let truncationInfo = result.truncationInfo
         if truncationInfo?.deadlineReached == true || truncationInfo?.incompleteAccessibilityRead == true {
             // A retry may use a longer timeout or the target may recover from a transient AX refusal.
             // Remove any older entry too: replaying stale completeness is less honest than recollecting.
@@ -120,13 +170,21 @@ import PeekabooFoundation
             self.entries.removeValue(forKey: key)
             return
         }
+        let now = self.now()
+        if now > self.nextSweep {
+            self.entries = self.entries.filter { now.timeIntervalSince($0.value.cachedAt) <= self.ttl }
+            self.nextSweep = now.addingTimeInterval(self.ttl)
+        }
+        if self.entries.count >= Self.capacity, self.entries[key] == nil,
+           let oldest = self.entries.min(by: { $0.value.cachedAt < $1.value.cachedAt })
+        {
+            self.entries.removeValue(forKey: oldest.key)
+        }
         self.entries[key] = Entry(
-            cachedAt: self.now(),
+            startedAt: observation.startedAt,
+            cachedAt: now,
             windowBounds: windowBounds,
-            result: CachedElements(
-                elements: elements,
-                truncationInfo: truncationInfo,
-                isDialog: isDialog))
+            result: result)
     }
 
     private static func isUsable(_ bounds: CGRect) -> Bool {
@@ -136,6 +194,7 @@ import PeekabooFoundation
     }
 
     public func removeAll() {
+        self.generation &+= 1
         self.entries.removeAll()
     }
 }

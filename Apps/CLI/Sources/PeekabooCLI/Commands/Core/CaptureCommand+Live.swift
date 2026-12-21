@@ -51,8 +51,8 @@ InjectedRuntimeBackedCommand {
             // The capture service performs the authoritative permission check inside
             // the serialized capture transaction; an extra CLI-side SCK probe can race
             // with concurrent screenshot commands and report transient TCC denial.
-            let scope = try await resolveScope()
             let options = try buildOptions()
+            let scope = try await resolveScope()
             let enginePreference = try CaptureCommandOptionParser.enginePreference(
                 cliValue: self.captureEngine,
                 configuredValue: self.resolvedRuntime.configuration.captureEnginePreference,

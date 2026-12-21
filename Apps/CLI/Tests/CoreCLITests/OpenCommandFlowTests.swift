@@ -760,6 +760,7 @@ struct AppCommandLaunchFlowTests {
 }
 
 @MainActor
+@Suite(.serialized)
 struct MenuCommandTargetConsentTests {
     @Test(arguments: ["path", "item"])
     func `Targetless background click refuses before lookup or dispatch`(_ selectionKind: String) async {
@@ -780,6 +781,40 @@ struct MenuCommandTargetConsentTests {
         #expect(fixture.applications.frontmostCallCount == 0)
         #expect(fixture.menu.operationCallCount == 0)
         #expect(!tracker.hasPendingDurableMutation)
+    }
+
+    @Test(arguments: [
+        ["--window-id", "999999"],
+        ["--window-index", "42"],
+        ["--window-title", "Other Document"],
+    ], [false, true])
+    func `Window selectors refuse before dispatch when focus is skipped`(
+        selector: [String],
+        foreground: Bool
+    ) async throws {
+        let fixture = self.makeFixture()
+        let tracker = InteractionMutationTracker()
+        let selection = foreground
+            ? ["--foreground", "--no-auto-focus", "--item", "Close"]
+            : ["--path", "File > Close"]
+        var command = try MenuCommand.ClickSubcommand.parse(["--app", "Finder"] + selector + selection)
+        let output = try await captureStandardOutputBytes {
+            let runtime = self.makeRuntime(fixture: fixture, tracker: tracker, jsonOutput: true)
+            defer { runtime.logger.setJsonOutputMode(false) }
+            let exitCode = await #expect(throws: ExitCode.self) {
+                try await command.run(using: runtime)
+            }
+            #expect(exitCode == ExitCode(1))
+        }
+
+        #expect(fixture.applications.activateCalls.isEmpty)
+        #expect(fixture.menu.operationCallCount == 0)
+        #expect(tracker.mutationSequence == 0)
+        #expect(!tracker.hasPendingDurableMutation)
+        let response = try JSONDecoder().decode(JSONResponse.self, from: output)
+        #expect(response.outcome?.state == .refused)
+        #expect(response.error?.mutation_dispatched == false)
+        #expect(response.error?.retry_safe == true)
     }
 
     @Test
@@ -834,10 +869,11 @@ struct MenuCommandTargetConsentTests {
 
     private func makeRuntime(
         fixture: MenuConsentFixture,
-        tracker: InteractionMutationTracker = InteractionMutationTracker()
+        tracker: InteractionMutationTracker = InteractionMutationTracker(),
+        jsonOutput: Bool = false
     ) -> CommandRuntime {
         CommandRuntime(
-            configuration: .init(verbose: false, jsonOutput: false, logLevel: nil),
+            configuration: .init(verbose: false, jsonOutput: jsonOutput, logLevel: nil),
             services: ServicesWithApplicationStub(
                 applications: fixture.applications,
                 menu: fixture.menu

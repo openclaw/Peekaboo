@@ -312,6 +312,61 @@ struct MCPAppToolOutcomeTests {
         try MCPToolTestHelpers.expectCanonicalOutcomeMetadata(failure.outcome, in: response)
     }
 
+    @Test(arguments: [
+        ["all": Value.bool(true), "except": .array([.string("First Quit App")])],
+        ["all": .bool(true), "except": .bool(false)],
+        ["all": .bool(true), "except": .int(790)],
+        ["all": .bool(true), "except": .null],
+        ["all": .bool(true), "name": .null],
+        ["all": .bool(true), "to": .string("First Quit App")],
+        ["all": .string("true")],
+        ["except": .string("First Quit App"), "name": .string("First Quit App")],
+    ])
+    @MainActor
+    func `malformed quit modes and exclusions refuse before dispatch`(options: [String: Value]) async throws {
+        let service = ScriptedQuitAllApplicationService(attempts: [.success(nil), .success(nil)])
+        let context = await MCPToolTestHelpers.makeContext(applications: service, executionPolicy: .foregroundAllowed)
+        let tool = AppTool(context: context)
+        var arguments = options
+        arguments["action"] = .string("quit")
+        let request = ToolArguments(value: .object(arguments))
+
+        let response = try await context.execute(tool: tool, arguments: request)
+        #expect(service.attemptCount == 0)
+        #expect(response.isError)
+        try MCPToolTestHelpers.expectCanonicalRefusalMetadata(reason: .invalidRequest, in: response)
+
+        let direct = try await tool.execute(arguments: request)
+        #expect(service.attemptCount == 0)
+        try MCPToolTestHelpers.expectCanonicalRefusalMetadata(reason: .invalidRequest, in: direct)
+    }
+
+    @Test
+    @MainActor
+    func `foreground quit all honors comma separated exclusions and pins the remaining process`() async throws {
+        let confirmed = DesktopActionOutcome.confirmedChange(
+            delivery: .init(mechanism: .nativeFramework, mode: .background),
+            unitCount: .one)
+        let service = ScriptedQuitAllApplicationService(attempts: [
+            .operation { request in
+                #expect(request.identifier == "PID:791")
+                #expect(request.expectedIdentity == ApplicationProcessIdentity(
+                    processIdentifier: 791,
+                    processStartIdentity: 991))
+                return DesktopActionResult(payload: true, outcome: confirmed)
+            },
+        ])
+        let context = await MCPToolTestHelpers.makeContext(applications: service, executionPolicy: .foregroundAllowed)
+        let response = try await context.execute(
+            tool: AppTool(context: context),
+            arguments: ToolArguments(raw: ["action": "quit", "all": true, "except": "Other, first quit app"]))
+
+        #expect(!response.isError)
+        #expect(service.attemptCount == 1)
+        #expect(response.meta?.objectValue?["quit_count"] == .double(1))
+        try MCPToolTestHelpers.expectCanonicalOutcomeMetadata(confirmed, in: response)
+    }
+
     @Test
     @MainActor
     func `quit all includes a thrown canonical failure in its batch metadata`() async throws {
@@ -320,7 +375,7 @@ struct MCPAppToolOutcomeTests {
             unitCount: .one,
             message: "The application remained running")
         let service = QuitAllFailureApplicationService(failure: failure)
-        let context = await MCPToolTestHelpers.makeContext(applications: service)
+        let context = await MCPToolTestHelpers.makeContext(applications: service, executionPolicy: .foregroundAllowed)
 
         let response = try await AppTool(context: context).execute(arguments: ToolArguments(raw: [
             "action": "quit",
@@ -344,7 +399,7 @@ struct MCPAppToolOutcomeTests {
             .canonicalFailure(refusal),
             .canonicalFailure(refusal),
         ])
-        let context = await MCPToolTestHelpers.makeContext(applications: service)
+        let context = await MCPToolTestHelpers.makeContext(applications: service, executionPolicy: .foregroundAllowed)
 
         let response = try await AppTool(context: context).execute(arguments: ToolArguments(raw: [
             "action": "quit",
@@ -408,7 +463,7 @@ struct MCPAppToolOutcomeTests {
             .success(suspected),
             .success(confirmed),
         ])
-        let context = await MCPToolTestHelpers.makeContext(applications: service)
+        let context = await MCPToolTestHelpers.makeContext(applications: service, executionPolicy: .foregroundAllowed)
 
         let response = try await AppTool(context: context).execute(arguments: ToolArguments(raw: [
             "action": "quit",
@@ -430,7 +485,7 @@ struct MCPAppToolOutcomeTests {
             delivery: .init(mechanism: .nativeFramework, mode: .background),
             unitCount: .one)
         let service = FalsePayloadQuitAllApplicationService(outcome: confirmed)
-        let context = await MCPToolTestHelpers.makeContext(applications: service)
+        let context = await MCPToolTestHelpers.makeContext(applications: service, executionPolicy: .foregroundAllowed)
 
         let response = try await AppTool(context: context).execute(arguments: ToolArguments(raw: [
             "action": "quit",
@@ -457,7 +512,7 @@ struct MCPAppToolOutcomeTests {
     @MainActor
     func `legacy quit all false payload stays receiptless and never fabricates success`() async throws {
         let service = FalsePayloadQuitAllApplicationService(outcome: nil)
-        let context = await MCPToolTestHelpers.makeContext(applications: service)
+        let context = await MCPToolTestHelpers.makeContext(applications: service, executionPolicy: .foregroundAllowed)
 
         let response = try await AppTool(context: context).execute(arguments: ToolArguments(raw: [
             "action": "quit",
@@ -484,7 +539,7 @@ struct MCPAppToolOutcomeTests {
             .canonicalFailure(responseLost),
             .receiptlessFailure,
         ])
-        let context = await MCPToolTestHelpers.makeContext(applications: service)
+        let context = await MCPToolTestHelpers.makeContext(applications: service, executionPolicy: .foregroundAllowed)
 
         let response = try await AppTool(context: context).execute(arguments: ToolArguments(raw: [
             "action": "quit",
@@ -511,7 +566,7 @@ struct MCPAppToolOutcomeTests {
             .receiptlessFailure,
             .receiptlessFailure,
         ])
-        let context = await MCPToolTestHelpers.makeContext(applications: service)
+        let context = await MCPToolTestHelpers.makeContext(applications: service, executionPolicy: .foregroundAllowed)
 
         let response = try await AppTool(context: context).execute(arguments: ToolArguments(raw: [
             "action": "quit",
@@ -535,7 +590,7 @@ struct MCPAppToolOutcomeTests {
             .success(nil),
             .receiptlessFailure,
         ])
-        let context = await MCPToolTestHelpers.makeContext(applications: service)
+        let context = await MCPToolTestHelpers.makeContext(applications: service, executionPolicy: .foregroundAllowed)
 
         let response = try await AppTool(context: context).execute(arguments: ToolArguments(raw: [
             "action": "quit",
@@ -556,7 +611,7 @@ struct MCPAppToolOutcomeTests {
             .cancellation,
             .receiptlessFailure,
         ])
-        let context = await MCPToolTestHelpers.makeContext(applications: service)
+        let context = await MCPToolTestHelpers.makeContext(applications: service, executionPolicy: .foregroundAllowed)
 
         let response = try await AppTool(context: context).execute(arguments: ToolArguments(raw: [
             "action": "quit",
@@ -630,17 +685,20 @@ struct MCPAppToolOutcomeTests {
         let context = await MCPToolTestHelpers.makeContext(
             applications: service,
             executionPolicy: .backgroundOnly)
-        let response = try await context.execute(
-            tool: AppTool(context: context),
-            arguments: ToolArguments(raw: ["action": "quit", "all": true]))
+        let tool = AppTool(context: context)
+        let arguments = ToolArguments(raw: ["action": "quit", "all": true])
+        let response = try await context.execute(tool: tool, arguments: arguments)
+        let direct = try await tool.execute(arguments: arguments)
 
-        #expect(response.isError)
         #expect(service.attemptCount == 0)
-        try MCPToolTestHelpers.expectCanonicalOutcomeMetadata(.refused(reason: .targetUnavailable), in: response)
-        let meta = try #require(response.meta?.objectValue)
-        #expect(meta["mutation_dispatched"] == .bool(false))
-        #expect(meta["execution_policy"] == .string("background_only"))
-        #expect(meta["error_code"] == .string(MCPToolExecutionPolicy.refusalErrorCode))
+        for refusal in [response, direct] {
+            #expect(refusal.isError)
+            try MCPToolTestHelpers.expectCanonicalRefusalMetadata(reason: .invalidRequest, in: refusal)
+            let meta = try #require(refusal.meta?.objectValue)
+            #expect(meta["mutation_dispatched"] == .bool(false))
+            #expect(meta["retry_safe"] == .bool(true))
+            #expect(meta["error_code"] == .string("VALIDATION_ERROR"))
+        }
     }
 
     @Test
@@ -654,7 +712,7 @@ struct MCPAppToolOutcomeTests {
             .successAndCancel(outcome),
             .receiptlessFailure,
         ])
-        let context = await MCPToolTestHelpers.makeContext(applications: service)
+        let context = await MCPToolTestHelpers.makeContext(applications: service, executionPolicy: .foregroundAllowed)
 
         let execution = Task { @MainActor in
             try await AppTool(context: context).execute(arguments: ToolArguments(raw: [

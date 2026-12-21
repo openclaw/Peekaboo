@@ -10,26 +10,31 @@ struct CommanderResolvedCommand {
 @MainActor
 enum CommanderRuntimeRouter {
     /// Resolves full argv, including an executable name or path at index zero.
-    static func resolve(argv: [String]) throws -> CommanderResolvedCommand {
-        let descriptors = CommanderRegistryBuilder.buildDescriptors()
+    static func resolve(
+        argv: [String],
+        cache: CommanderRegistryBuilder.Cache = .shared
+    ) throws -> CommanderResolvedCommand {
         let trimmedArgs = Self.trimmedArguments(from: argv)
-        if trimmedArgs.isEmpty {
-            self.printRootHelp(descriptors: descriptors)
+        guard let rootName = trimmedArgs.first else {
+            self.printRootHelp()
             throw ExitCode.success
         }
-        if Self.handleRootEarlyExitRequest(arguments: trimmedArgs, descriptors: descriptors) {
+        if Self.handleRootEarlyExitRequest(arguments: trimmedArgs) {
             throw ExitCode.success
         }
         if let migrationError = CommanderMigrationAdvisor.commandError(for: trimmedArgs) {
             throw migrationError
         }
-        if try Self.handleBareInvocation(arguments: trimmedArgs, descriptors: descriptors) {
+        if try Self.handleHelpRequest(arguments: trimmedArgs, cache: cache) {
             throw ExitCode.success
         }
-        if try Self.handleHelpRequest(arguments: trimmedArgs, descriptors: descriptors) {
+        guard let root = cache.root(named: rootName) else {
+            throw CommanderProgramError.unknownCommand(rootName)
+        }
+        if try Self.handleBareInvocation(arguments: trimmedArgs, descriptor: root) {
             throw ExitCode.success
         }
-        let program = Program(descriptors: descriptors.map(\.metadata))
+        let program = Program(descriptors: [root.metadata])
         let invocation: CommandInvocation
         do {
             invocation = try program.resolve(arguments: self.normalizedDefaultSubcommandArguments(trimmedArgs))
@@ -48,29 +53,29 @@ enum CommanderRuntimeRouter {
             }
             throw error
         }
-        guard let descriptor = Self.findDescriptor(in: descriptors, matching: invocation.path) else {
+        let match = self.matchingPrefix(of: invocation.path, from: root)
+        guard match.path == invocation.path else {
             throw CommanderProgramError.unknownCommand(invocation.path.joined(separator: ":"))
         }
         return CommanderResolvedCommand(
-            metadata: descriptor.metadata,
-            type: descriptor.type,
+            metadata: match.descriptor.metadata,
+            type: match.descriptor.type,
             parsedValues: invocation.parsedValues
         )
     }
 
-    private static func findDescriptor(
-        in descriptors: [CommanderCommandDescriptor],
-        matching path: [String]
-    ) -> CommanderCommandDescriptor? {
-        guard let head = path.first else { return nil }
-        guard let match = descriptors.first(where: { $0.metadata.name == head }) else {
-            return nil
+    private static func matchingPrefix(
+        of path: [String],
+        from root: CommanderCommandDescriptor
+    ) -> (descriptor: CommanderCommandDescriptor, path: [String]) {
+        var descriptor = root
+        var matched = [root.metadata.name]
+        for token in path.dropFirst() {
+            guard let child = descriptor.subcommands.first(where: { $0.metadata.name == token }) else { break }
+            matched.append(token)
+            descriptor = child
         }
-        guard path.count > 1 else {
-            return match
-        }
-        let remainder = Array(path.dropFirst())
-        return self.findDescriptor(in: match.subcommands, matching: remainder)
+        return (descriptor, matched)
     }
 
     private static func trimmedArguments(from argv: [String]) -> [String] {
@@ -89,50 +94,31 @@ enum CommanderRuntimeRouter {
 
     private static func handleHelpRequest(
         arguments: [String],
-        descriptors: [CommanderCommandDescriptor]
+        cache: CommanderRegistryBuilder.Cache
     ) throws -> Bool {
-        guard !arguments.isEmpty else { return false }
+        let tokens: [String]
+        if arguments.first?.caseInsensitiveCompare("help") == .orderedSame {
+            tokens = Array(arguments.dropFirst())
+        } else {
+            let searchable = arguments.prefix { $0 != "--" }
+            guard let index = searchable.firstIndex(where: Self.isHelpToken) else { return false }
+            tokens = Array(searchable.prefix(upTo: index))
+        }
 
-        if arguments[0].caseInsensitiveCompare("help") == .orderedSame {
-            let tokens = Array(arguments.dropFirst())
-            let path = self.resolveHelpPath(from: tokens, descriptors: descriptors)
-            try self.printHelp(for: path, descriptors: descriptors)
+        let path = self.droppingLeadingRuntimeOptions(from: tokens)
+        guard let name = path.first else {
+            self.printRootHelp()
             return true
         }
-
-        let helpSearchArguments = Array(arguments.prefix { $0 != "--" })
-        if let index = helpSearchArguments.firstIndex(where: { self.isHelpToken($0) }) {
-            let tokens = Array(helpSearchArguments.prefix(index))
-            let path = self.resolveHelpPath(from: tokens, descriptors: descriptors)
-            try self.printHelp(for: path, descriptors: descriptors)
-            return true
+        guard let root = cache.root(named: name) else {
+            throw CommanderProgramError.unknownCommand(path.joined(separator: " "))
         }
-
-        return false
+        let match = self.matchingPrefix(of: path, from: root)
+        self.printCommandHelp(match.descriptor, path: match.path)
+        return true
     }
 
-    private static func resolveHelpPath(
-        from tokens: [String],
-        descriptors: [CommanderCommandDescriptor]
-    ) -> [String] {
-        let commandTokens = self.droppingLeadingRuntimeOptions(from: tokens)
-        guard !commandTokens.isEmpty else { return [] }
-
-        for length in stride(from: commandTokens.count, through: 1, by: -1) {
-            let candidate = Array(commandTokens.prefix(length))
-            if self.findDescriptor(in: descriptors, matching: candidate) != nil {
-                return candidate
-            }
-        }
-
-        // Preserve previous behavior for unknown paths after discarding only the leading option prefix.
-        return commandTokens
-    }
-
-    private static func handleRootEarlyExitRequest(
-        arguments: [String],
-        descriptors: [CommanderCommandDescriptor]
-    ) -> Bool {
+    private static func handleRootEarlyExitRequest(arguments: [String]) -> Bool {
         let searchable = Array(arguments.prefix { $0 != "--" })
         guard let index = searchable.firstIndex(where: { self.isHelpToken($0) || self.isVersionToken($0) }) else {
             return false
@@ -141,7 +127,7 @@ enum CommanderRuntimeRouter {
 
         let token = searchable[index]
         if self.isHelpToken(token) {
-            self.printRootHelp(descriptors: descriptors)
+            self.printRootHelp()
             return true
         }
 
@@ -225,17 +211,13 @@ enum CommanderRuntimeRouter {
 
     private static func handleBareInvocation(
         arguments: [String],
-        descriptors: [CommanderCommandDescriptor]
+        descriptor: CommanderCommandDescriptor
     ) throws -> Bool {
-        guard let token = arguments.first else { return false }
-        guard let descriptor = descriptors.first(where: { $0.metadata.name == token }) else {
-            return false
-        }
+        let token = descriptor.metadata.name
         let description = descriptor.type.commandDescription
         guard description.showHelpOnEmptyInvocation else { return false }
         let trailingArguments = Array(arguments.dropFirst())
         if let emptyInvocationError = CommanderEmptyInvocationPolicy.error(for: descriptor) {
-            guard !trailingArguments.contains(where: Self.isHelpToken) else { return false }
             guard self.containsOnlyRecognizedRuntimeOptions(trailingArguments) else { return false }
             if !trailingArguments.contains(where: Self.isJSONOutputToken) {
                 self.printCommandHelp(descriptor, path: [token])
@@ -262,33 +244,17 @@ enum CommanderRuntimeRouter {
         token == "--json" || token == "-j" || token == "--json-output" || token == "--jsonOutput"
     }
 
-    private static func printHelp(
-        for path: [String],
-        descriptors: [CommanderCommandDescriptor]
-    ) throws {
-        if path.isEmpty {
-            self.printRootHelp(descriptors: descriptors)
-            return
-        }
-        guard let descriptor = self.findDescriptor(in: descriptors, matching: path) else {
-            throw CommanderProgramError.unknownCommand(path.joined(separator: " "))
-        }
-        self.printCommandHelp(descriptor, path: path)
-    }
-
-    private static func printRootHelp(descriptors: [CommanderCommandDescriptor]) {
+    private static func printRootHelp() {
         let theme = self.makeHelpTheme()
         print(self.renderRootUsageCard(theme: theme))
         print("")
 
-        let groupedByCategory = Dictionary(grouping: descriptors) { descriptor in
-            Self.categoryLookup[ObjectIdentifier(descriptor.type)] ?? .core
-        }
+        let groupedByCategory = Dictionary(grouping: CommandRegistry.definitions(), by: \.category)
 
         for category in CommandRegistryEntry.Category.allCases {
             guard let commands = groupedByCategory[category], !commands.isEmpty else { continue }
             print(theme.heading(category.displayName))
-            let rows = self.renderCommandList(for: commands, theme: theme)
+            let rows = self.renderCommandList(for: commands.map { ($0.name, $0.abstract) }, theme: theme)
             rows.forEach { print($0) }
             print("")
         }
