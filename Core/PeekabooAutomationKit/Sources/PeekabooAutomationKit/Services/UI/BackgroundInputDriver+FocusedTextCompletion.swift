@@ -47,8 +47,7 @@ extension BackgroundInputDriver {
                       case let .string(value)? = sample.value,
                       self.exactTextMatches(value, text),
                       let selection = sample.selectedTextRange,
-                      selection.location <= value.utf16.count,
-                      selection.length <= value.utf16.count - selection.location
+                      FocusedTextSelection.scalarRange(selection.nativeRange, in: value) != nil
                 else { return false }
                 // AXValue may itself move the caret. Freeze its confirmed result, never a later rebase.
                 completionState = FocusedTextEditState(text: value, selection: selection.nativeRange)

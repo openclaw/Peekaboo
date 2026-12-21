@@ -221,10 +221,12 @@ struct MCPToolArgumentValidationTests {
                 "analyze",
                 AnalyzeTool().inputSchema,
                 [
+                    "image_path": .string("/tmp/chart.png"),
                     "question": .string("What is shown?"),
                     "provider_config": .object(["bogus": .bool(true)]),
                 ],
                 [
+                    "image_path": .string("/tmp/chart.png"),
                     "question": .string("What is shown?"),
                     "provider_config": .object(["type": .string("auto")]),
                 ]),

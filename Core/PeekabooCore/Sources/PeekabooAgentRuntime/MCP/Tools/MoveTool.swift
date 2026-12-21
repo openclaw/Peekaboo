@@ -107,6 +107,10 @@ public struct MoveTool: MCPTool {
                 for: failure,
                 uiSnapshots: self.context.uiSnapshots,
                 snapshotID: request.snapshotId)
+        } catch let coordinateError as CoordinateParseError {
+            return MCPToolResponseMetadataProjector.preDispatchRefusalResponse(
+                message: coordinateError.message,
+                reason: .invalidRequest)
         } catch {
             self.logger.error("Mouse movement execution failed: \(error)")
             return ToolResponse.error("Failed to move mouse: \(error.localizedDescription)")

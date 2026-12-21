@@ -114,18 +114,11 @@ enum InteractionTargetPointResolver {
 
     private static func parsedCoordinateResolution(_ coordinateString: String) throws
     -> InteractionTargetPointResolution {
-        let components = coordinateString.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }
-        guard components.count == 2,
-              let x = Double(components[0]),
-              let y = Double(components[1]), x.isFinite, y.isFinite
-        else {
+        guard let point = CoordinatePair.parse(coordinateString) else {
             throw Commander.ValidationError("Invalid coordinates format: '\(coordinateString)'. Expected 'x,y'")
         }
 
-        return self.coordinate(
-            CGPoint(x: x, y: y),
-            source: .coordinates
-        )
+        return self.coordinate(point, source: .coordinates)
     }
 
     private static func resolve(
