@@ -16,6 +16,8 @@ read_when:
 
 ## Implementation notes
 - `serve` instantiates `PeekabooMCPServer` and maps the transport string to `PeekabooCore.TransportType`. Stdio is the default for Claude Code integrations.
+- When stdin closes, `serve` waits up to 120 seconds for pending replies, including errors for requests with an ID.
+  A cancellation clears that ID even when other messages in the batch use different parameter shapes.
 - SIGTERM and SIGINT stop `serve` gracefully: the server stops accepting calls, cancels active tools, waits for their
   input cleanup, stops its embedded daemon and exits with status 0. A second SIGTERM or SIGINT during that drain ends
   the process immediately with the signal's default action, skipping any cleanup still pending.
