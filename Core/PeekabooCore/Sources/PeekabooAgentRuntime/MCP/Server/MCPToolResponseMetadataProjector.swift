@@ -132,6 +132,9 @@ enum MCPToolResponseMetadataProjector {
             allowed.insert("recordedOutcomeNotice")
         }
         var projected = fields.filter { allowed.contains($0.key) }
+        if toolName == "window" {
+            projected.merge(Self.windowInventoryFields(fields)) { current, _ in current }
+        }
         if toolName == "see" || toolName == "inspect_ui", case let .bool(usedCache)? = fields["used_cache"] {
             projected["used_cache"] = .bool(usedCache)
         }
@@ -139,6 +142,41 @@ enum MCPToolResponseMetadataProjector {
             projected[Self.clipboardCleanupStatusKey] = self.clipboardCleanupStatus(from: fields)
         }
         return projected
+    }
+
+    private static func windowInventoryFields(_ fields: [String: Value]) -> [String: Value] {
+        guard case let .array(rows)? = fields["windows"],
+              rows.allSatisfy(Self.isWindowRow),
+              case let .string(status)? = fields["inventory_status"],
+              UnifiedToolOutput<ServiceWindowListData>.Summary.Status(rawValue: status) != nil,
+              case let .array(warnings)? = fields["warnings"],
+              warnings.allSatisfy({ $0.stringValue != nil })
+        else { return [:] }
+
+        return [
+            "windows": .array(rows),
+            "inventory_status": .string(status),
+            "warnings": .array(warnings),
+        ]
+    }
+
+    private static func isWindowRow(_ row: Value) -> Bool {
+        guard case let .object(fields) = row, fields.count == 3,
+              case let .int(id)? = fields["window_id"], UInt32(exactly: id) != nil,
+              let capability = fields["observation_capability"],
+              let reason = fields["observation_capability_reason"]
+        else { return false }
+
+        switch (capability, reason) {
+        case (.null, .null), (.string("combined_eligible"), .null):
+            return true
+        case let (.string("pixels_only"), .string(value)):
+            return WindowObservationCapability.PixelsOnlyReason(rawValue: value) != nil
+        case let (.string("unknown"), .string(value)):
+            return WindowObservationCapability.UnknownReason(rawValue: value) != nil
+        default:
+            return false
+        }
     }
 
     static func agentFields(from value: Value?) -> [String: Value] {

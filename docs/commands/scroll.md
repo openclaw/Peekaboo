@@ -14,7 +14,7 @@ read_when:
 | --- | --- |
 | `--direction up|down|left|right` | Required. Case-insensitive and validated before execution. |
 | `--amount <ticks>` | Number of scroll units (default `3`); native distance depends on the selected route below. Smooth mode multiplies this internally. |
-| `--on <element-id>` | Scroll relative to a Peekaboo element from the current/most recent snapshot; mutually exclusive with `--at`. |
+| `--on <element-id>` | Scroll on an exact element ID from `see`. Labels, substring matches and OCR text cannot serve as targets. Mutually exclusive with `--at`. |
 | `--at x,y` | Background point in logical coordinates relative to the explicitly captured window. Requires a concrete pixel-backed `--snapshot`; mutually exclusive with `--on`. |
 | `--global` | Interpret `--at` as global display points. This changes coordinate basis only, not target ownership or delivery permission. |
 | `--snapshot <id>` | Override the element snapshot; required explicitly for coordinates. |
@@ -27,7 +27,8 @@ read_when:
 Amounts whose magnitude or smooth-mode tick count cannot be represented are rejected before focus or input.
 
 ## Implementation notes
-- If you pass `--on` without a snapshot, the command automatically looks up `services.snapshots.getMostRecentSnapshot()` so you rarely need to wire IDs manually.
+- With `--on` and an app, PID or window selector, an omitted or latest snapshot triggers one observation of that target even if the latest snapshot already contains the ID. A failed refresh stops the command. Without selectors, Peekaboo uses the latest snapshot and refreshes if the ID is missing.
+- With a concrete snapshot, selectors must agree with the captured process generation and exact window. Mismatches, missing IDs and OCR-only targets are refused before foreground focus or scroll input.
 - A concrete `--snapshot <id>` is authoritative and never triggers an observation refresh or a new capture. Omitted, blank, `latest`, `most-recent`, and `most_recent` references may refresh missing elements and therefore can require a capture-capable host.
 - Remote background element scroll requires Bridge protocol 1.35 and the service-derived `requestPinnedExactWindowScrollReceipt` capability. Older or capability-missing hosts refuse before scroll dispatch.
 - Coordinate scroll additionally requires protocol 1.43 and service-derived `backgroundCoordinateScroll` support. Its point must lie inside the capture-owned exact window. AX-only snapshots, nonfinite points, mismatched references, and coordinate-plus-foreground requests refuse before input; there is no global-input downgrade.
@@ -55,7 +56,7 @@ Amounts whose magnitude or smooth-mode tick count cannot be represented are reje
 # Scroll down five ticks wherever the pointer currently sits
 peekaboo scroll --direction down --amount 5 --foreground
 
-# Scroll the element labeled "table_orders" using the latest snapshot
+# Scroll the element with ID "table_orders" using the latest snapshot
 peekaboo scroll --direction up --amount 2 --on table_orders
 
 # Under capture-owner contention, create an exact classic receipt once and scroll without another capture

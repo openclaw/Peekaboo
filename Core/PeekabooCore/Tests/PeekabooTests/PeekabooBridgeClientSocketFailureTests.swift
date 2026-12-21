@@ -69,6 +69,74 @@ struct PeekabooBridgeClientSocketFailureTests {
 
     @Test
     func `client write after peer close returns EPIPE with socket scoped SIGPIPE protection`() async throws {
+        try await self.expectBrokenPipe(response: Data(), trusted: false)
+    }
+
+    @Test
+    func `trusted refusal queued before the handshake write retains signing guidance`() async throws {
+        let error = await #expect(throws: PeekabooBridgeErrorEnvelope.self) {
+            try await self.handshakeAfterPeerClose(response: Self.refusal)
+        }
+        let refusal = try #require(error)
+        #expect(refusal.code == .unauthorizedClient)
+        #expect(refusal.message == "Bridge client is not authorized " + PeekabooBridgeSigningDiagnostics
+            .unsignedBuildHint)
+        #expect(refusal.details == "Client signing team is not trusted")
+        #expect(!refusal.isLocalHostAuthenticationFailure)
+        #expect(!refusal.operationMayHaveCompleted)
+    }
+
+    @Test
+    func `pre-decode capacity refusal survives a failed handshake write`() async throws {
+        let response = PeekabooBridgeResponse.encodeError(.init(code: .serverBusy, message: "Busy"))
+        let error = await #expect(throws: PeekabooBridgeErrorEnvelope.self) {
+            try await self.handshakeAfterPeerClose(response: response)
+        }
+        #expect(error?.code == .serverBusy)
+        #expect(error?.message == "Busy")
+    }
+
+    @Test
+    func `untrusted refusal cannot replace a handshake write failure`() async throws {
+        try await self.expectBrokenPipe(response: Self.refusal, trusted: false)
+    }
+
+    @Test
+    func `only complete pre-decode refusals can replace a handshake write failure`() async throws {
+        try await self.expectBrokenPipe(response: Data())
+        try await self.expectBrokenPipe(response: Self.refusal.dropLast())
+        try await self.expectBrokenPipe(response: Self.refusal, maxResponseBytes: Self.refusal.count - 1)
+        try await self.expectBrokenPipe(response: JSONEncoder.peekabooBridgeEncoder().encode(PeekabooBridgeResponse.ok))
+        try await self.expectBrokenPipe(response: PeekabooBridgeResponse.encodeError(.init(
+            code: .versionMismatch, message: "Do not negotiate again")))
+        try await self.expectBrokenPipe(response: PeekabooBridgeResponse.encodeError(.init(
+            code: .unauthorizedClient, message: "Inconsistent", operationMayHaveCompleted: true)))
+    }
+
+    private static let refusal = PeekabooBridgeResponse.encodeError(.init(
+        code: .unauthorizedClient,
+        message: "Bridge client is not authorized",
+        details: "Client signing team is not trusted"))
+
+    private func expectBrokenPipe(
+        response: Data,
+        trusted: Bool = true,
+        maxResponseBytes: Int = 4096) async throws
+    {
+        do {
+            try await self.handshakeAfterPeerClose(
+                response: response, trusted: trusted, maxResponseBytes: maxResponseBytes)
+            Issue.record("Expected the request write to fail after its peer closed")
+        } catch let error as POSIXError {
+            #expect(error.code == .EPIPE)
+        }
+    }
+
+    private func handshakeAfterPeerClose(
+        response: Data,
+        trusted: Bool = true,
+        maxResponseBytes: Int = 4096) async throws
+    {
         let socketPath = "/tmp/pb-closed-peer-\(UUID().uuidString).sock"
         let listener = socket(AF_UNIX, SOCK_STREAM, 0)
         try #require(listener >= 0)
@@ -95,6 +163,7 @@ struct PeekabooBridgeClientSocketFailureTests {
 
         let client = PeekabooBridgeClient(
             socketPath: socketPath,
+            maxResponseBytes: maxResponseBytes,
             requestTimeoutSec: 2,
             trustedHostTeamIDs: [TrustedBridgeClientFixture.teamIdentifier],
             hostAuthentication: .init(
@@ -108,19 +177,25 @@ struct PeekabooBridgeClientSocketFailureTests {
                     // This hook runs after connect and before writeAll: no sleep or close/write race.
                     let peer = accept(listener, nil, nil)
                     try #require(peer >= 0)
-                    try #require(Darwin.close(peer) == 0)
+                    defer { Darwin.close(peer) }
+                    try PeekabooBridgeSocketIO.writeAll(
+                        fd: peer, data: response, deadline: Date().addingTimeInterval(1))
                     return identity
                 },
-                signingIdentity: { _ in nil }))
+                signingIdentity: { identity in
+                    guard trusted, let hash = PeekabooBridgeCodeSignatureIdentity.codeSignatureHash(
+                        auditIdentity: identity)
+                    else { return nil }
+                    return .init(
+                        bundleIdentifier: "dev.peekaboo.test-host",
+                        teamIdentifier: TrustedBridgeClientFixture.teamIdentifier,
+                        codeSignatureHash: hash)
+                },
+                currentProcessIsReleaseSigned: { false }))
 
-        do {
-            _ = try await client.handshake(client: .init(
-                bundleIdentifier: "dev.peekaboo.closed-peer-tests",
-                teamIdentifier: nil,
-                processIdentifier: getpid()))
-            Issue.record("Expected the request write to fail after its peer closed")
-        } catch let error as POSIXError {
-            #expect(error.code == .EPIPE)
-        }
+        try await client.handshake(client: .init(
+            bundleIdentifier: "dev.peekaboo.closed-peer-tests",
+            teamIdentifier: nil,
+            processIdentifier: getpid()))
     }
 }
