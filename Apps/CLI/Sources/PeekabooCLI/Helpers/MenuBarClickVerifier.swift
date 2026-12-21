@@ -6,6 +6,11 @@ import PeekabooFoundation
 @MainActor
 struct MenuBarClickVerifier {
     let services: any PeekabooServiceProviding
+    var now: @MainActor () -> ContinuousClock.Instant = { ContinuousClock.now }
+    var sleep: @MainActor (Duration) async throws -> Void = { try await Task.sleep(for: $0, clock: .suspending) }
+    var popoverSnapshot: @MainActor ([ScreenInfo], pid_t?) -> ObservationMenuBarPopoverSnapshot = {
+        ObservationMenuBarWindowCatalog.currentPopoverSnapshot(screens: $0, ownerPID: $1)
+    }
 
     func captureFocusSnapshot() async throws -> MenuBarFocusSnapshot {
         let frontmost = try await self.services.applications.getFrontmostApplication()
@@ -100,8 +105,8 @@ struct MenuBarClickVerifier {
         preFocus: MenuBarFocusSnapshot?,
         timeout: TimeInterval
     ) async throws -> MenuBarPopoverResolution? {
-        let deadline = Date().addingTimeInterval(timeout)
-        while Date() < deadline {
+        let deadline = self.now().advanced(by: .seconds(timeout))
+        while self.now() < deadline {
             try Task.checkCancellation()
             do {
                 let frontmost = try await self.services.applications.getFrontmostApplication()
@@ -131,7 +136,7 @@ struct MenuBarClickVerifier {
             } catch {
                 try Task.checkCancellation()
             }
-            try await Task.sleep(for: .milliseconds(120), clock: .suspending)
+            try await self.sleep(.milliseconds(120))
         }
 
         return nil
@@ -183,8 +188,8 @@ struct MenuBarClickVerifier {
         ownerPID: pid_t,
         timeout: TimeInterval
     ) async throws -> Bool {
-        let deadline = Date().addingTimeInterval(timeout)
-        while Date() < deadline {
+        let deadline = self.now().advanced(by: .seconds(timeout))
+        while self.now() < deadline {
             try Task.checkCancellation()
             do {
                 if try await MenuServiceBridge.isMenuExtraMenuOpen(
@@ -199,7 +204,7 @@ struct MenuBarClickVerifier {
             } catch {
                 // Verification is best-effort; retry transient accessibility failures.
             }
-            try await Task.sleep(for: .milliseconds(100), clock: .suspending)
+            try await self.sleep(.milliseconds(100))
         }
         return false
     }
@@ -209,8 +214,8 @@ struct MenuBarClickVerifier {
         timeout: TimeInterval
     ) async throws -> MenuBarPopoverResolution? {
         guard let ownerPID = target.ownerPID, ownerPID > 0 else { return nil }
-        let deadline = Date().addingTimeInterval(timeout)
-        while Date() < deadline {
+        let deadline = self.now().advanced(by: .seconds(timeout))
+        while self.now() < deadline {
             try Task.checkCancellation()
             let windows = SystemIdentityResolver.windowIdentities(ownerProcessIdentifier: ownerPID)
             if let window = windows.first(where: { target.matchesOwnerWindow($0) }) {
@@ -222,7 +227,7 @@ struct MenuBarClickVerifier {
                     captureResult: nil
                 )
             }
-            try await Task.sleep(for: .milliseconds(100), clock: .suspending)
+            try await self.sleep(.milliseconds(100))
         }
         return nil
     }
@@ -233,11 +238,11 @@ struct MenuBarClickVerifier {
         timeout: TimeInterval,
         allowOCR: Bool
     ) async throws -> MenuBarPopoverResolution? {
-        let deadline = Date().addingTimeInterval(timeout)
+        let initialScreens = self.services.screens.listScreens()
         let captureTimeout = min(timeout / 2.0, 0.6)
         let ocrSelector = ObservationMenuBarPopoverOCRSelector(
             screenCapture: self.services.screenCapture,
-            screens: self.services.screens.listScreens()
+            screens: initialScreens
         )
 
         let candidateOCR: MenuBarPopoverResolver.CandidateOCR? = if allowOCR {
@@ -287,16 +292,17 @@ struct MenuBarClickVerifier {
             nil
         }
 
-        while Date() < deadline {
+        var firstPoll = true
+        let deadline = self.now().advanced(by: .seconds(timeout))
+        while self.now() < deadline {
             try Task.checkCancellation()
-            let snapshot = ObservationMenuBarWindowCatalog.currentPopoverSnapshot(
-                screens: self.services.screens.listScreens(),
-                ownerPID: context.ownerPID
-            )
+            let screens = firstPoll ? initialScreens : self.services.screens.listScreens()
+            firstPoll = false
+            let snapshot = self.popoverSnapshot(screens, context.ownerPID)
 
             let candidates = snapshot.candidates.filter { target.matchesPopover($0) }
             if candidates.isEmpty {
-                try await Task.sleep(for: .milliseconds(100), clock: .suspending)
+                try await self.sleep(.milliseconds(100))
                 continue
             }
 
@@ -315,7 +321,7 @@ struct MenuBarClickVerifier {
                 return resolution
             }
 
-            try await Task.sleep(for: .milliseconds(100), clock: .suspending)
+            try await self.sleep(.milliseconds(100))
         }
 
         return nil
