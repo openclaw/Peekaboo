@@ -34,6 +34,7 @@
 - Honor an explicit file type in MCP `clipboard` set requests and reject conflicting payloads or invalid file types before writing. #1285.
 - Require a positive PID for conditional daemon stops and honor subsecond `daemon stop --wait` deadlines across shutdown checks. #1281.
 - Fix background typing at UTF-16 selections inside accented text and emoji. Invalid ranges now stop the edit instead of appending text or moving the caret to the wrong place. #1284.
+- Fix classic full-screen captures reporting the wrong vertical position for displays above, below, or offset from the primary display. #1276.
 
 ## 4.9.12 - 2026-12-13
 
