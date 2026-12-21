@@ -22,7 +22,7 @@ final class DesktopObservationMenubarTests: XCTestCase {
     }
 
     func testObservationCapturesResolvedMenuBarBoundsAsArea() async throws {
-        let menuBarBounds = CGRect(x: 0, y: 1080, width: 1728, height: 37)
+        let menuBarBounds = CGRect(x: 0, y: 0, width: 1728, height: 37)
         let capture = MenuBarRecordingScreenCaptureService()
         let service = DesktopObservationService(
             screenCapture: capture,
@@ -46,24 +46,29 @@ final class DesktopObservationMenubarTests: XCTestCase {
     }
 
     func testMenuBarObservationReportsSharedTargetDiagnostics() async throws {
-        let capture = MenuBarRecordingScreenCaptureService()
-        let screen = Self.primaryScreen()
-        let service = DesktopObservationService(
-            screenCapture: capture,
-            automation: MenuBarRecordingAutomationService(),
-            applications: UnusedApplicationService(),
-            screens: MenuBarRecordingScreenService(screens: [screen]))
+        for scaleFactor: CGFloat in [1, 2] {
+            let capture = MenuBarRecordingScreenCaptureService()
+            let screen = Self.primaryScreen(scaleFactor: scaleFactor)
+            let service = DesktopObservationService(
+                screenCapture: capture,
+                automation: MenuBarRecordingAutomationService(),
+                applications: UnusedApplicationService(),
+                screens: MenuBarRecordingScreenService(screens: [screen]))
 
-        let result = try await service.observe(DesktopObservationRequest(
-            target: .menubar,
-            detection: DesktopDetectionOptions(mode: .none)))
+            let result = try await service.observe(DesktopObservationRequest(
+                target: .menubar,
+                detection: DesktopDetectionOptions(mode: .none)))
 
-        let target = try XCTUnwrap(result.diagnostics.target)
-        XCTAssertEqual(target.requestedKind, "menubar")
-        XCTAssertEqual(target.resolvedKind, "menubar")
-        XCTAssertEqual(target.source, "primary-screen")
-        XCTAssertEqual(target.bounds, ObservationTargetResolver.menuBarBounds(for: screen))
-        XCTAssertEqual(target.captureScaleHint, screen.scaleFactor)
+            let target = try XCTUnwrap(result.diagnostics.target)
+            XCTAssertEqual(target.requestedKind, "menubar")
+            XCTAssertEqual(target.resolvedKind, "menubar")
+            XCTAssertEqual(target.source, "primary-screen")
+            let expected = CGRect(x: 0, y: 0, width: 1728, height: 37)
+            XCTAssertEqual(capture.capturedAreas, [expected])
+            XCTAssertEqual(result.target.bounds, expected)
+            XCTAssertEqual(target.bounds, expected)
+            XCTAssertEqual(target.captureScaleHint, screen.scaleFactor)
+        }
     }
 
     func testPopoverObservationRefusesUnreceiptedWindowBeforeCapture() async throws {
@@ -808,17 +813,31 @@ extension DesktopObservationMenubarTests {
 
         let match = try await selector.matchArea(preferredX: 1600, hints: ["bluetooth"])
 
-        let expected = try XCTUnwrap(ObservationMenuBarPopoverOCRSelector.popoverAreaRect(
-            preferredX: 1600,
-            screens: [screen]))
+        let expected = CGRect(x: 1308, y: 37, width: 420, height: 700)
         XCTAssertEqual(capture.capturedAreas, [expected])
         XCTAssertEqual(capture.visualizerModes, [.none])
         XCTAssertEqual(match?.bounds, expected)
     }
 
+    func testPopoverOCRSelectorClampsGlobalAXFrameToUpperDisplay() async throws {
+        let capture = MenuBarRecordingScreenCaptureService()
+        let selector = ObservationMenuBarPopoverOCRSelector(
+            screenCapture: capture,
+            screens: [Self.primaryScreen(), Self.upperScreen()],
+            ocrRecognizer: MenuBarRecordingOCRRecognizer(text: "Bluetooth"))
+
+        let match = try await selector.matchFrame(
+            CGRect(x: 800, y: -776, width: 320, height: 774),
+            hints: ["bluetooth"])
+
+        let expected = CGRect(x: 800, y: -784, width: 328, height: 784)
+        XCTAssertEqual(capture.capturedAreas, [expected])
+        XCTAssertEqual(match?.bounds, expected)
+    }
+
     func testPopoverObservationCanOpenMenuExtraAndCaptureClickAreaFallback() async throws {
         let capture = MenuBarRecordingScreenCaptureService()
-        let statusBounds = CGRect(x: 1590, y: 1080, width: 20, height: 20)
+        let statusBounds = CGRect(x: 1590, y: -800, width: 20, height: 20)
         let statusIdentity = WindowMutationIdentity(
             windowID: 700,
             ownerProcessIdentifier: 321,
@@ -828,19 +847,16 @@ extension DesktopObservationMenubarTests {
             identity: statusIdentity,
             bounds: statusBounds))
         let menu = GenerationPinnedMenuBarRecordingMenuService(
-            location: CGPoint(x: 1600, y: 1098),
+            location: CGPoint(x: 1600, y: -790),
             targetIdentity: mutationTarget)
-        let screen = Self.primaryScreen()
         let service = DesktopObservationService(
             screenCapture: capture,
             automation: MenuBarRecordingAutomationService(),
             applications: UnusedApplicationService(),
             menu: menu,
-            screens: MenuBarRecordingScreenService(screens: [screen]),
+            screens: MenuBarRecordingScreenService(screens: [Self.primaryScreen(), Self.upperScreen()]),
             ocrRecognizer: MenuBarRecordingOCRRecognizer(text: "Definitely Not Open Menu Extra For Test"))
-        let expected = try XCTUnwrap(ObservationMenuBarPopoverOCRSelector.popoverAreaRect(
-            preferredX: 1600,
-            screens: [screen]))
+        let expected = CGRect(x: 1380, y: -776, width: 420, height: 700)
 
         let actionResult = try await service.observeActionResult(DesktopObservationRequest(
             target: .menubarPopover(
@@ -992,14 +1008,25 @@ extension DesktopObservationMenubarTests {
                 windowContext: target.detectionContext))
     }
 
-    private static func primaryScreen() -> ScreenInfo {
+    private static func upperScreen() -> ScreenInfo {
+        ScreenInfo(
+            index: 1,
+            name: "Above",
+            frame: CGRect(x: 800, y: 1117, width: 1000, height: 800),
+            visibleFrame: CGRect(x: 800, y: 1117, width: 1000, height: 776),
+            isPrimary: false,
+            scaleFactor: 1,
+            displayID: 2)
+    }
+
+    private static func primaryScreen(scaleFactor: CGFloat = 2) -> ScreenInfo {
         ScreenInfo(
             index: 0,
             name: "Main",
             frame: CGRect(x: 0, y: 0, width: 1728, height: 1117),
             visibleFrame: CGRect(x: 0, y: 0, width: 1728, height: 1080),
             isPrimary: true,
-            scaleFactor: 2,
+            scaleFactor: scaleFactor,
             displayID: 1)
     }
 }
