@@ -659,6 +659,25 @@ struct BrowserToolTests {
     }
 
     @Test
+    func `Raw screencast stays scoped to the requested page`() throws {
+        #expect(BrowserMCPPageRoutingContract.capabilityContract(
+            for: "screencast_start", arguments: ["browserWindow": true]) == nil)
+        #expect(throws: (any Error).self) {
+            try BrowserMCPCallMapper.mapRawCall(arguments: ToolArguments(raw: [
+                "mcp_tool": "screencast_start",
+                "page_id": 12,
+                "mcp_args_json": #"{"browserWindow":true}"#,
+            ]))
+        }
+        let call = try BrowserMCPCallMapper.mapRawCall(arguments: ToolArguments(raw: [
+            "mcp_tool": "screencast_start",
+            "page_id": 12,
+        ]))
+        #expect(call.arguments["pageId"] as? Int == 12)
+        #expect(call.arguments["browserWindow"] == nil)
+    }
+
+    @Test
     func `Browser raw snapshot rejects selector and retains explicit page routing`() throws {
         #expect(BrowserMCPPageRoutingContract.capabilityContract(
             for: "take_snapshot", arguments: ["selector": "button"]) == nil)
@@ -761,17 +780,18 @@ struct BrowserToolTests {
 
     @Test
     func `Audited browser routing contract partitions pinned tool catalog`() {
-        #expect(BrowserMCPPageRoutingContract.dependencyVersion == "1.16.0")
+        #expect(BrowserMCPPageRoutingContract.dependencyVersion == "1.17.0")
         #expect(BrowserMCPUserActivationPolicy.registeredToolNames.count == 31)
         #expect(BrowserMCPPageRoutingContract.capabilityContract(for: "get_css_styles") == nil)
         #expect(!BrowserMCPUserActivationPolicy.registeredToolNames.contains("get_css_styles"))
-        #expect(BrowserMCPPageRoutingContract.pageScopedToolNames.count == 41)
+        #expect(BrowserMCPPageRoutingContract.capabilityContract(for: "performance_analyze_custom_track") == nil)
+        #expect(BrowserMCPPageRoutingContract.pageScopedToolNames.count == 42)
         #expect(BrowserMCPPageRoutingContract.explicitPageTargetToolNames.count == 3)
         #expect(BrowserMCPPageRoutingContract.globalToolNames.count == 23)
         #expect(BrowserMCPPageRoutingContract.blockedSelectedPageToolNames == [
             "evaluate", "navigate", "screenshot", "trigger_extension_action",
         ])
-        #expect(BrowserMCPPageRoutingContract.allToolNames.count == 71)
+        #expect(BrowserMCPPageRoutingContract.allToolNames.count == 72)
         #expect(BrowserMCPPageRoutingContract.pageTargetedToolNames.isDisjoint(
             with: BrowserMCPPageRoutingContract.globalToolNames))
         #expect(BrowserMCPPageRoutingContract.pageTargetedToolNames.isDisjoint(
@@ -779,7 +799,7 @@ struct BrowserToolTests {
         #expect(BrowserMCPPageRoutingContract.globalToolNames.isDisjoint(
             with: BrowserMCPPageRoutingContract.blockedSelectedPageToolNames))
         #expect(BrowserMCPPageRoutingContract.routing(for: "trigger_extension_action") == .blockedSelectedPage)
-        #expect(BrowserMCPPageRoutingContract.readOnlyToolNames.count == 33)
+        #expect(BrowserMCPPageRoutingContract.readOnlyToolNames.count == 34)
         #expect(BrowserMCPPageRoutingContract.mutatingToolNames.count == 36)
         #expect(BrowserMCPPageRoutingContract.argumentDependentToolNames == [
             "performance_start_trace",
