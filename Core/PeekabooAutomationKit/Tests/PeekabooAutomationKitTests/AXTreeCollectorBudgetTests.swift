@@ -27,7 +27,7 @@ final class AXTreeCollectorBudgetTests: XCTestCase {
         }
 
         let collector = AXTreeCollector()
-        let result = collector.collect(window: window, deadline: Date().addingTimeInterval(5.0))
+        let result = collector.collect(window: window, deadline: ContinuousClock.now.advanced(by: .seconds(5)))
 
         guard result.elements.count > 1 else {
             throw XCTSkip("Frontmost window does not expose child AX elements")
@@ -44,7 +44,7 @@ final class AXTreeCollectorBudgetTests: XCTestCase {
 
         let result = AXTreeCollector().collect(
             window: application,
-            deadline: Date(timeIntervalSince1970: 0))
+            deadline: ContinuousClock.now)
 
         XCTAssertTrue(result.elements.isEmpty)
         XCTAssertEqual(result.truncationInfo?.deadlineReached, true)
@@ -55,7 +55,7 @@ final class AXTreeCollectorBudgetTests: XCTestCase {
         let element = Element(AXUIElementCreateApplication(getpid()))
         let collector = AXTreeCollector(descriptorReader: { _ in .incomplete })
 
-        let result = collector.collect(window: element, deadline: Date().addingTimeInterval(1))
+        let result = collector.collect(window: element, deadline: ContinuousClock.now.advanced(by: .seconds(1)))
 
         XCTAssertTrue(result.elements.isEmpty)
         XCTAssertEqual(result.truncationInfo?.incompleteAccessibilityRead, true)
@@ -87,7 +87,7 @@ final class AXTreeCollectorBudgetTests: XCTestCase {
                 element == root ? [child] : []
             })
 
-        let result = collector.collect(window: root, deadline: Date().addingTimeInterval(1))
+        let result = collector.collect(window: root, deadline: ContinuousClock.now.advanced(by: .seconds(1)))
 
         XCTAssertEqual(result.elements.count, 1)
         XCTAssertEqual(result.elements.first?.label, "Recovered child")
@@ -194,7 +194,7 @@ final class AXTreeCollectorBudgetTests: XCTestCase {
         }
 
         let collector = AXTreeCollector()
-        let defaultResult = collector.collect(window: window, deadline: Date().addingTimeInterval(5.0))
+        let defaultResult = collector.collect(window: window, deadline: ContinuousClock.now.advanced(by: .seconds(5)))
         guard defaultResult.elements.count > 1 else {
             throw XCTSkip("Frontmost window does not expose child AX elements")
         }
@@ -202,7 +202,7 @@ final class AXTreeCollectorBudgetTests: XCTestCase {
         let budget = AXTraversalBudget(maxDepth: 1, maxElementCount: 400, maxChildrenPerNode: 50)
         let result = collector.collect(
             window: window,
-            deadline: Date().addingTimeInterval(5.0),
+            deadline: ContinuousClock.now.advanced(by: .seconds(5)),
             budget: budget)
 
         XCTAssertEqual(result.elements.count, 1, "Depth 1 should only collect the root window")
@@ -215,7 +215,7 @@ final class AXTreeCollectorBudgetTests: XCTestCase {
         }
 
         let collector = AXTreeCollector()
-        let defaultResult = collector.collect(window: window, deadline: Date().addingTimeInterval(5.0))
+        let defaultResult = collector.collect(window: window, deadline: ContinuousClock.now.advanced(by: .seconds(5)))
         guard defaultResult.elements.count > 2 else {
             throw XCTSkip("Frontmost window does not expose enough AX elements")
         }
@@ -223,7 +223,7 @@ final class AXTreeCollectorBudgetTests: XCTestCase {
         let budget = AXTraversalBudget(maxDepth: 12, maxElementCount: 2, maxChildrenPerNode: 50)
         let result = collector.collect(
             window: window,
-            deadline: Date().addingTimeInterval(5.0),
+            deadline: ContinuousClock.now.advanced(by: .seconds(5)),
             budget: budget)
 
         XCTAssertLessThanOrEqual(result.elements.count, 2, "Budget of 2 elements should collect at most 2")
@@ -236,7 +236,7 @@ final class AXTreeCollectorBudgetTests: XCTestCase {
         }
 
         let collector = AXTreeCollector()
-        let defaultResult = collector.collect(window: window, deadline: Date().addingTimeInterval(5.0))
+        let defaultResult = collector.collect(window: window, deadline: ContinuousClock.now.advanced(by: .seconds(5)))
         guard defaultResult.elements.count > 1 else {
             throw XCTSkip("Frontmost window does not expose child AX elements")
         }
@@ -245,7 +245,7 @@ final class AXTreeCollectorBudgetTests: XCTestCase {
         let budget = AXTraversalBudget(maxDepth: 12, maxElementCount: 400, maxChildrenPerNode: 0)
         let limitedResult = collector2.collect(
             window: window,
-            deadline: Date().addingTimeInterval(5.0),
+            deadline: ContinuousClock.now.advanced(by: .seconds(5)),
             budget: budget)
 
         XCTAssertEqual(limitedResult.elements.count, 1, "Children budget 0 should only collect the root")
@@ -263,7 +263,7 @@ final class AXTreeCollectorBudgetTests: XCTestCase {
         let budget = AXTraversalBudget(maxDepth: -1, maxElementCount: -1, maxChildrenPerNode: -1)
         let result = collector.collect(
             window: window,
-            deadline: Date().addingTimeInterval(5.0),
+            deadline: ContinuousClock.now.advanced(by: .seconds(5)),
             budget: budget)
 
         XCTAssertTrue(result.elements.isEmpty, "Negative depth/count budgets should clamp to zero")
