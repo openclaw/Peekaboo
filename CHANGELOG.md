@@ -44,6 +44,7 @@
 - Keep `peekaboo config provider models --discover --save` from crashing on duplicate model IDs, reject blank IDs before saving, and report discovery errors consistently in `--json`. #1287.
 - Honor long `--wait-for` values in foreground clicks over Bridge so a match or an element-not-found result can arrive after 10 seconds. #1289.
 - Show the correct display and active Space for each monitor in CLI and MCP Space listings, and switch Spaces on the destination display. #1288.
+- Speed up application menu listings by reading each menu item’s properties and children in one Accessibility request. #1259.
 
 ## 4.9.12 - 2026-12-13
 

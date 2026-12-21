@@ -42,65 +42,34 @@ extension MenuService {
         return menuBar
     }
 
-    private func collectMenus(
+    func collectMenus(
         from menuBar: Element,
         appInfo: ServiceApplicationInfo,
-        budget: inout MenuTraversalBudget) -> [Menu]
+        budget: inout MenuTraversalBudget,
+        reader: MenuNodeReader = .init()) -> [Menu]
     {
         var menus: [Menu] = []
-        for menuBarItem in menuBar.children() ?? [] {
-            guard budget.allowVisit(depth: 1, logger: logger, context: menuBarItem.title() ?? "<menu>") else {
-                break
-            }
+        for element in reader.read(menuBar, as: .container).children {
+            guard budget.allowVisit(depth: 1, logger: self.logger, context: "<menu>") else { break }
+            let menu = reader.read(element, as: .barItem)
+            guard let title = menu.title else { continue }
+            guard budget.allowVisit(depth: 1, logger: self.logger, context: title) else { break }
 
-            if let menu = self.extractMenu(
-                from: menuBarItem,
-                depth: 1,
-                parentPath: "",
+            let items = self.extractMenuItems(
+                from: reader.menuItems(in: menu.children),
+                depth: 2,
+                parentPath: title,
                 application: appInfo,
-                budget: &budget)
-            {
-                menus.append(menu)
-            }
+                budget: &budget,
+                reader: reader)
+            menus.append(Menu(
+                title: title,
+                bundleIdentifier: appInfo.bundleIdentifier,
+                ownerName: appInfo.name,
+                items: items,
+                isEnabled: menu.isEnabled))
         }
-
         return menus
-    }
-
-    private func extractMenu(
-        from menuBarItem: Element,
-        depth: Int,
-        parentPath: String,
-        application: ServiceApplicationInfo,
-        budget: inout MenuTraversalBudget) -> Menu?
-    {
-        guard let title = menuBarItem.title() else { return nil }
-        guard budget.allowVisit(depth: depth, logger: logger, context: title) else { return nil }
-
-        let isEnabled = menuBarItem.isEnabled() ?? true
-        var items: [MenuItem] = []
-
-        if let children = menuBarItem.children(),
-           let menuElement = children.first(where: { $0.role() == AXRoleNames.kAXMenuRole })
-        {
-            if let menuChildren = menuElement.children() {
-                let currentPath = parentPath.isEmpty ? title : "\(parentPath) > \(title)"
-                let nextDepth = depth + 1
-                items = self.extractMenuItems(
-                    from: menuChildren,
-                    depth: nextDepth,
-                    parentPath: currentPath,
-                    application: application,
-                    budget: &budget)
-            }
-        }
-
-        return Menu(
-            title: title,
-            bundleIdentifier: application.bundleIdentifier,
-            ownerName: application.name,
-            items: items,
-            isEnabled: isEnabled)
     }
 
     private func extractMenuItems(
@@ -108,86 +77,48 @@ extension MenuService {
         depth: Int,
         parentPath: String,
         application: ServiceApplicationInfo,
-        budget: inout MenuTraversalBudget) -> [MenuItem]
+        budget: inout MenuTraversalBudget,
+        reader: MenuNodeReader) -> [MenuItem]
     {
         var items: [MenuItem] = []
-
         for element in elements {
-            guard budget.allowVisit(depth: depth, logger: logger, context: parentPath) else {
-                break
+            guard budget.allowVisit(depth: depth, logger: self.logger, context: parentPath) else { break }
+            let node = reader.read(element, as: depth < budget.limits.maxDepth ? .item : .leaf)
+            if node.role == "AXSeparatorMenuItem" {
+                items.append(MenuItem(
+                    title: "---",
+                    bundleIdentifier: application.bundleIdentifier,
+                    ownerName: application.name,
+                    isSeparator: true,
+                    path: "\(parentPath) > ---"))
+                continue
             }
+            guard let title = node.title ?? node.valueLabel, !title.isEmpty else { continue }
 
-            if let item = self.extractMenuItem(
-                from: element,
-                depth: depth,
-                parentPath: parentPath,
-                application: application,
-                budget: &budget)
-            {
-                items.append(item)
-            }
-        }
-
-        return items
-    }
-
-    private func extractMenuItem(
-        from element: Element,
-        depth: Int,
-        parentPath: String,
-        application: ServiceApplicationInfo,
-        budget: inout MenuTraversalBudget) -> MenuItem?
-    {
-        if element.role() == "AXSeparatorMenuItem" {
-            return MenuItem(
-                title: "---",
-                bundleIdentifier: application.bundleIdentifier,
-                ownerName: application.name,
-                isSeparator: true,
-                path: "\(parentPath) > ---")
-        }
-
-        let title = element.title() ?? element.attribute(Attribute<String>(AXAttributeNames.kAXValueAttribute)) ?? ""
-        guard !title.isEmpty else { return nil }
-
-        let path = "\(parentPath) > \(title)"
-        let isEnabled = element.isEnabled() ?? true
-        let isChecked = element.value() as? Bool ?? false
-        let keyboardShortcut = self.extractKeyboardShortcut(from: element)
-
-        var submenuItems: [MenuItem] = []
-        if depth + 1 <= traversalLimits.maxDepth,
-           let children = element.children(),
-           let submenuElement = children.first(where: { $0.role() == AXRoleNames.kAXMenuRole }),
-           let submenuChildren = submenuElement.children()
-        {
-            submenuItems = self.extractMenuItems(
-                from: submenuChildren,
+            let path = "\(parentPath) > \(title)"
+            let submenu = self.extractMenuItems(
+                from: reader.menuItems(in: node.children),
                 depth: depth + 1,
                 parentPath: path,
                 application: application,
-                budget: &budget)
+                budget: &budget,
+                reader: reader)
+            items.append(MenuItem(
+                title: title,
+                bundleIdentifier: application.bundleIdentifier,
+                ownerName: application.name,
+                keyboardShortcut: self.extractKeyboardShortcut(from: node),
+                isEnabled: node.isEnabled,
+                isChecked: node.isChecked,
+                submenu: submenu,
+                path: path))
         }
-
-        return MenuItem(
-            title: title,
-            bundleIdentifier: application.bundleIdentifier,
-            ownerName: application.name,
-            keyboardShortcut: keyboardShortcut,
-            isEnabled: isEnabled,
-            isChecked: isChecked,
-            isSeparator: false,
-            submenu: submenuItems,
-            path: path)
+        return items
     }
 
-    private func extractKeyboardShortcut(from element: Element) -> KeyboardShortcut? {
-        if let cmdChar = element.attribute(Attribute<String>("AXMenuItemCmdChar")),
-           let modifiers = element.attribute(Attribute<Int>("AXMenuItemCmdModifiers"))
-        {
-            return self.formatKeyboardShortcut(cmdChar: cmdChar, modifiers: modifiers)
-        }
-        return nil
+    private func extractKeyboardShortcut(from node: MenuNodeReader.Node) -> KeyboardShortcut? {
+        guard let cmdChar = node.commandCharacter, let modifiers = node.commandModifiers else { return nil }
+        return self.formatKeyboardShortcut(cmdChar: cmdChar, modifiers: modifiers)
     }
 
     private func formatKeyboardShortcut(cmdChar: String, modifiers: Int) -> KeyboardShortcut {
