@@ -1,5 +1,7 @@
 # Changelog
 
+## Unreleased
+
 ## 4.10.0 - 2026-12-21
 
 **Highlights:** MCP callers can now request a receipt for a click whose effect Peekaboo couldn’t verify. Foreground clicks stay in the selected window, `see` keeps annotations aligned as windows move, and security fixes protect unrelated files during cleanup and prevent unintended app quits.
