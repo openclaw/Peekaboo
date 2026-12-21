@@ -343,6 +343,7 @@ enum InteractionObservationRefresher {
         _ observation: InteractionObservationContext,
         elementId: String,
         target: InteractionTargetOptions,
+        allowWebFocusFallback: Bool = true,
         dependencies: InteractionObservationRefreshDependencies,
         logger: Logger
     ) async throws -> InteractionObservationContext {
@@ -360,6 +361,7 @@ enum InteractionObservationRefresher {
             observation,
             reason: "missing element '\(elementId)'",
             target: target,
+            allowWebFocusFallback: allowWebFocusFallback,
             dependencies: dependencies,
             logger: logger
         )

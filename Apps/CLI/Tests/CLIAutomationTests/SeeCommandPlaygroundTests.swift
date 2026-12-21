@@ -254,7 +254,6 @@ struct SeeCommandPlaygroundTests {
                 let output = try SeeCommandPlaygroundHarness.run([
                     "see", "--pid", String(launch.pid),
                     "--window-id", String(window.window_id),
-                    // Witness overlays are root-adjacent; keep the subprocess JSON below pipe capacity.
                     "--max-elements", "20", "--timeout", "5s", "--no-remote", "--json",
                 ])
                 let data = try #require(output.data(using: .utf8))

@@ -50,25 +50,26 @@ extension AgentCommand {
         self.printChatHelpMenu()
     }
 
+    struct ChatLaunch {
+        let agentService: PeekabooAgentService
+        let session: ResolvedSession?
+        let requestedModel: LanguageModel?
+        let initialPrompt: String?
+        let capabilities: TerminalCapabilities
+        let queueMode: QueueMode
+    }
+
     @MainActor
     func runChatLoop(
-        _ agentService: PeekabooAgentService,
-        requestedModel: LanguageModel?,
-        initialPrompt: String?,
-        capabilities: TerminalCapabilities,
-        queueMode: QueueMode
+        _ launch: ChatLaunch,
+        runTauTUI: (ChatLaunch) async throws -> Void,
+        runLine: (ChatLaunch) async throws -> Void
     ) async throws {
         try self.validateChatModePreconditions()
 
-        if self.shouldUseTauTUIChat(capabilities: capabilities) {
+        if self.shouldUseTauTUIChat(capabilities: launch.capabilities) {
             do {
-                try await self.runTauTUIChatLoop(
-                    agentService,
-                    requestedModel: requestedModel,
-                    initialPrompt: initialPrompt,
-                    capabilities: capabilities,
-                    queueMode: queueMode
-                )
+                try await runTauTUI(launch)
                 return
             } catch is ExitCode {
                 throw ExitCode.failure
@@ -79,61 +80,41 @@ extension AgentCommand {
             }
         }
 
-        try await self.runLineChatLoop(
-            agentService,
-            requestedModel: requestedModel,
-            initialPrompt: initialPrompt,
-            capabilities: capabilities,
-            queueMode: queueMode
-        )
+        try await runLine(launch)
     }
 
     @MainActor
-    private func runLineChatLoop(
-        _ agentService: PeekabooAgentService,
-        requestedModel: LanguageModel?,
-        initialPrompt: String?,
-        capabilities: TerminalCapabilities,
-        queueMode: QueueMode
-    ) async throws {
-        let failTasklessResumeTurn = self.shouldFailTasklessResumeTurn(capabilities: capabilities)
+    func runLineChatLoop(_ launch: ChatLaunch) async throws {
+        let failTasklessResumeTurn = self.shouldFailTasklessResumeTurn(capabilities: launch.capabilities)
         var turnContext = ChatTurnContext(
-            sessionId: nil,
-            requestedModel: requestedModel,
-            queueMode: queueMode,
+            sessionId: launch.session?.id,
+            requestedModel: launch.requestedModel,
+            queueMode: launch.queueMode,
             queuedWhileRunning: []
         )
-        do {
-            turnContext.sessionId = try await self.initialChatSessionId(agentService)
-        } catch is ExitCode {
-            throw ExitCode.failure
-        } catch {
-            try self.failAgentCommand(message: error.localizedDescription, code: .AGENT_ERROR)
-        }
-
-        let modelDescription = await self.describeChatModel(
-            requestedModel,
-            sessionId: turnContext.sessionId,
-            agentService: agentService
+        let modelDescription = self.describeChatModel(
+            launch.requestedModel,
+            session: launch.session,
+            agentService: launch.agentService
         )
         self.printChatWelcome(
             sessionId: turnContext.sessionId,
             modelDescription: modelDescription,
-            queueMode: queueMode
+            queueMode: launch.queueMode
         )
         self.printChatHelpIntro()
 
-        if let seed = initialPrompt {
+        if let seed = launch.initialPrompt {
             do {
-                try await self.performChatTurn(seed, agentService: agentService, context: &turnContext)
+                try await self.performChatTurn(seed, agentService: launch.agentService, context: &turnContext)
             } catch is ReportedChatTurnError {
                 // The streaming delegate already rendered the provider failure.
             }
         }
 
         while true {
-            guard let line = self.readChatLine(prompt: "> ", capabilities: capabilities) else {
-                if capabilities.isInputInteractive {
+            guard let line = self.readChatLine(prompt: "> ", capabilities: launch.capabilities) else {
+                if launch.capabilities.isInputInteractive {
                     print()
                 }
                 break
@@ -154,7 +135,7 @@ extension AgentCommand {
             do {
                 try await self.performChatTurn(
                     batchedPrompt,
-                    agentService: agentService,
+                    agentService: launch.agentService,
                     context: &turnContext,
                     propagateTurnFailure: failTasklessResumeTurn
                 )
@@ -177,31 +158,17 @@ extension AgentCommand {
     }
 
     @MainActor
-    private func runTauTUIChatLoop(
-        _ agentService: PeekabooAgentService,
-        requestedModel: LanguageModel?,
-        initialPrompt: String?,
-        capabilities: TerminalCapabilities,
-        queueMode: QueueMode
-    ) async throws {
-        var activeSessionId: String?
-        do {
-            activeSessionId = try await self.initialChatSessionId(agentService)
-        } catch is ExitCode {
-            throw ExitCode.failure
-        } catch {
-            try self.failAgentCommand(message: error.localizedDescription, code: .AGENT_ERROR)
-        }
-
-        let modelDescription = await self.describeChatModel(
-            requestedModel,
-            sessionId: activeSessionId,
-            agentService: agentService
+    func runTauTUIChatLoop(_ launch: ChatLaunch) async throws {
+        var activeSessionId = launch.session?.id
+        let modelDescription = self.describeChatModel(
+            launch.requestedModel,
+            session: launch.session,
+            agentService: launch.agentService
         )
         let chatUI = AgentChatUI(
             modelDescription: modelDescription,
             sessionId: activeSessionId,
-            queueMode: queueMode,
+            queueMode: launch.queueMode,
             helpLines: self.chatHelpLines
         )
 
@@ -226,7 +193,7 @@ extension AgentCommand {
             }
         }
 
-        let promptStream = chatUI.promptStream(initialPrompt: initialPrompt)
+        let promptStream = chatUI.promptStream(initialPrompt: launch.initialPrompt)
         for await prompt in promptStream {
             let trimmed = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
             if trimmed.isEmpty {
@@ -239,7 +206,7 @@ extension AgentCommand {
 
             // For queueMode=all, batch any queued prompts into this turn
             let batchedPrompt: String
-            if queueMode == .all {
+            if launch.queueMode == .all {
                 let extras = chatUI.drainQueuedPrompts()
                 batchedPrompt = ([trimmed] + extras).joined(separator: "\n\n")
             } else {
@@ -252,14 +219,14 @@ extension AgentCommand {
             let sessionForRun = activeSessionId
             let tuiContext = AgentRunContext(
                 sessionId: sessionForRun,
-                requestedModel: requestedModel,
-                queueMode: queueMode,
+                requestedModel: launch.requestedModel,
+                queueMode: launch.queueMode,
                 delegate: tuiDelegate
             )
             currentRun = Task { @MainActor in
                 try await self.runAgentTurnForTUI(
                     batchedPrompt,
-                    agentService: agentService,
+                    agentService: launch.agentService,
                     context: tuiContext
                 )
             }
@@ -333,34 +300,6 @@ extension AgentCommand {
             persistSession: !self.noCache,
             toolExecutionAuthority: self.toolExecutionAuthority
         )
-    }
-
-    private func initialChatSessionId(
-        _ agentService: PeekabooAgentService
-    ) async throws -> String? {
-        if let sessionId = self.resumeSession {
-            guard try await agentService.getSessionInfo(sessionId: sessionId) != nil else {
-                try self.failAgentCommand(
-                    message: "Session not found or expired: \(sessionId)",
-                    code: .SESSION_NOT_FOUND
-                )
-            }
-            return sessionId
-        }
-
-        if self.resume {
-            let sessions = try await agentService.listSessions()
-            guard let mostRecent = sessions.first else {
-                try self.failAgentCommand(
-                    message: "No sessions found to resume",
-                    code: .SESSION_NOT_FOUND,
-                    hint: "Run 'peekaboo agent run \"<task>\"' to start a session."
-                )
-            }
-            return mostRecent.id
-        }
-
-        return nil
     }
 
     private func readChatLine(prompt: String, capabilities: TerminalCapabilities) -> String? {
@@ -518,19 +457,18 @@ extension AgentCommand {
 
     func describeChatModel(
         _ requestedModel: LanguageModel?,
-        sessionId: String?,
+        session: ResolvedSession?,
         agentService: PeekabooAgentService
-    ) async -> String {
+    ) -> String {
         if let requestedModel {
             return agentService.safeModelDisplayName(for: requestedModel)
         }
 
-        guard let sessionId else {
+        guard let session else {
             return agentService.defaultModelDisplayName
         }
 
-        guard let session = try? await agentService.getSessionInfo(sessionId: sessionId),
-              let selection = session.modelSelection,
+        guard let selection = session.modelSelection,
               let model = agentService.resolveConfiguredModel(selection)
         else {
             return "saved session model"

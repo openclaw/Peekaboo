@@ -109,6 +109,78 @@ struct MCPClipboardOutcomeTests {
         #expect(clipboard.restoreCallCount == 1)
     }
 
+    @Test(arguments: [true, false])
+    func `clipboard set preserves file bytes and companion text with an explicit or inferred UTI`(
+        forceType: Bool) async throws
+    {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).bin")
+        let bytes = Data(#"{\rtf1 Hello}"#.utf8)
+        try bytes.write(to: file)
+        defer { try? FileManager.default.removeItem(at: file) }
+
+        let clipboard = ResultClipboardService()
+        let context = await MCPToolTestHelpers.makeContext(clipboard: clipboard, executionPolicy: .foregroundAllowed)
+        var arguments = ["action": "set", "file_path": file.path, "alsoText": "Hello"]
+        if forceType {
+            arguments["uti"] = "public.rtf"
+        }
+        let expected = forceType ? UTType.rtf : (UTType(filenameExtension: "bin") ?? .data)
+        let response = try await context.execute(
+            tool: ClipboardTool(context: context),
+            arguments: ToolArguments(raw: arguments))
+
+        #expect(!response.isError)
+        try MCPToolTestHelpers.expectCanonicalOutcomeMetadata(clipboard.outcome, in: response)
+        #expect(response.meta?.objectValue?["uti"] == .string(expected.identifier))
+        #expect(clipboard.setCallCount == 1)
+        let request = try #require(clipboard.lastRequest)
+        #expect(request.representations.map(\.utiIdentifier) == [expected.identifier])
+        #expect(request.representations.first?.data == bytes)
+        #expect(request.alsoText == "Hello")
+        #expect(!request.allowLarge)
+    }
+
+    @Test
+    func `clipboard set keeps custom pasteboard identifiers for raw data`() async throws {
+        let clipboard = ResultClipboardService()
+        let context = await MCPToolTestHelpers.makeContext(clipboard: clipboard, executionPolicy: .foregroundAllowed)
+        let response = try await context.execute(
+            tool: ClipboardTool(context: context),
+            arguments: ToolArguments(raw: [
+                "action": "set", "data_base64": "AQ==", "uti": "com.example.payload",
+            ]))
+
+        #expect(!response.isError)
+        #expect(clipboard.setCallCount == 1)
+        #expect(clipboard.current?.utiIdentifier == "com.example.payload")
+        #expect(clipboard.current?.data == Data([0x01]))
+    }
+
+    @Test
+    func `clipboard set refuses conflicting payloads and invalid file types before writing`() async throws {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).png")
+        try Data([0x01]).write(to: file)
+        defer { try? FileManager.default.removeItem(at: file) }
+
+        let clipboard = ResultClipboardService()
+        let context = await MCPToolTestHelpers.makeContext(clipboard: clipboard, executionPolicy: .foregroundAllowed)
+        let tool = ClipboardTool(context: context)
+        let cases: [[String: String]] = [
+            ["text": "", "file_path": file.path],
+            ["text": "hello", "data_base64": "AQ==", "uti": "public.data"],
+            ["file_path": file.path, "data_base64": "AQ==", "uti": "public.data"],
+            ["file_path": file.path, "uti": "not a UTI"],
+            ["file_path": file.path, "uti": ""],
+        ]
+        for var arguments in cases {
+            arguments["action"] = "set"
+            let response = try await context.execute(tool: tool, arguments: ToolArguments(raw: arguments))
+            #expect(response.isError, "\(arguments)")
+            try MCPToolTestHelpers.expectCanonicalRefusalMetadata(reason: .invalidRequest, in: response)
+        }
+        #expect(clipboard.setCallCount == 0)
+    }
+
     @Test
     func `clipboard set validation refusal is canonical and does not dispatch`() async throws {
         let clipboard = ResultClipboardService()
@@ -215,6 +287,7 @@ private final class ResultClipboardService: ClipboardServiceActionResultProvidin
         delivery: ClipboardMutationResultSemantics.delivery,
         evidence: .deliveryAccepted)
     var postWriteError: (any Error)?
+    private(set) var lastRequest: ClipboardWriteRequest?
     private(set) var setCallCount = 0
     private(set) var clearCallCount = 0
     private(set) var saveCallCount = 0
@@ -225,6 +298,7 @@ private final class ResultClipboardService: ClipboardServiceActionResultProvidin
     }
 
     func set(_ request: ClipboardWriteRequest) throws -> ClipboardReadResult {
+        self.lastRequest = request
         let representation = try self.primaryRepresentation(in: request)
         let text = request.alsoText ?? String(data: representation.data, encoding: .utf8)
         let result = ClipboardReadResult(
