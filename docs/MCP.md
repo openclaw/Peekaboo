@@ -259,8 +259,15 @@ Pass `include_elements: true` to `see` or `inspect_ui` to also receive the eleme
 `see` bounds follow the same presentation rules as the CLI, so ROI results are ROI-local; application-partial
 observations make no actionable or value-settable claims. Clients that act on element IDs across calls can read this
 table instead of parsing the text summary. The option is off by default because a window can expose hundreds of
-elements. The table includes full collected field values rather than the prose summary's shortened display values;
-without the option, the response is unchanged.
+elements. The table includes all collected rows and their full field values, even when the text summary is shortened.
+
+The `see` text summary is limited to 32 KiB of UTF-8 before JSON escaping. This limit excludes the image and metadata.
+Display fields show up to 240 characters or 1,024 UTF-8 bytes, whichever comes first, with `...` after a shortened
+field. The screenshot path has only the byte limit. The summary reserves space for the snapshot ID, target,
+selection, AX warnings and interaction guidance. It gives actionable rows priority and always shows complete IDs.
+If rows are omitted, the summary reports how many. Role counts cover displayed rows and `Elements found` counts all
+collected rows. This display limit is independent of AX traversal limits. Use `include_elements: true` for the full
+collected table.
 
 Fresh, complete exact-window observations can include `selected_text_range: {location, length}` for the uniquely
 proven focused text field. Offsets and lengths use UTF-16 code units, not user-perceived characters; zero length
