@@ -301,40 +301,53 @@ final class AXTreeCollectorBudgetTests: XCTestCase {
         XCTAssertTrue(ElementDetectionService.shouldCollectMenuBarElements(requested: true, appIsActive: true))
     }
 
-    func testElementCacheSeparatesMenuBarPolicies() throws {
-        let cache = ElementDetectionCache()
-        let withoutMenuBar = try XCTUnwrap(cache.key(
-            windowID: 42,
-            processID: 123,
-            allowWebFocus: false,
-            includeMenuBarElements: false))
-        let withMenuBar = try XCTUnwrap(cache.key(
-            windowID: 42,
-            processID: 123,
-            allowWebFocus: false,
-            includeMenuBarElements: true))
+    private let cacheBounds = CGRect(x: 10, y: 20, width: 800, height: 600)
 
-        XCTAssertNotEqual(withoutMenuBar, withMenuBar)
+    func testElementCacheSeparatesActiveAndInactiveMenuCollection() throws {
+        let cache = ElementDetectionCache()
+        func key(requested: Bool, active: Bool) throws -> ElementDetectionCache.Key {
+            try XCTUnwrap(cache.key(
+                windowID: 42,
+                processID: 123,
+                allowWebFocus: false,
+                includeMenuBarElements: requested,
+                appIsActive: active))
+        }
+        let active = try key(requested: true, active: true)
+        let inactive = try key(requested: true, active: false)
+        cache.store([], for: active, windowBounds: self.cacheBounds)
+        XCTAssertNil(cache.result(for: inactive, windowBounds: self.cacheBounds))
+        XCTAssertNotNil(cache.result(for: active, windowBounds: self.cacheBounds))
+        XCTAssertEqual(inactive, try key(requested: false, active: true))
+        XCTAssertEqual(inactive, try key(requested: false, active: false))
     }
 
     func testElementCacheDoesNotStoreDeadlineResults() throws {
         let cache = ElementDetectionCache()
         let key = try XCTUnwrap(cache.key(windowID: 42, processID: 123, allowWebFocus: false))
-        cache.store([], for: key)
-        XCTAssertNotNil(cache.result(for: key))
+        cache.store([], for: key, windowBounds: self.cacheBounds)
+        XCTAssertNotNil(cache.result(for: key, windowBounds: self.cacheBounds))
 
-        cache.store([], truncationInfo: DetectionTruncationInfo(deadlineReached: true), for: key)
+        cache.store(
+            [],
+            truncationInfo: DetectionTruncationInfo(deadlineReached: true),
+            for: key,
+            windowBounds: self.cacheBounds)
 
-        XCTAssertNil(cache.result(for: key))
+        XCTAssertNil(cache.result(for: key, windowBounds: self.cacheBounds))
     }
 
     func testElementCacheDoesNotStoreIncompleteAccessibilityResults() throws {
         let cache = ElementDetectionCache()
         let key = try XCTUnwrap(cache.key(windowID: 42, processID: 123, allowWebFocus: false))
 
-        cache.store([], truncationInfo: DetectionTruncationInfo(incompleteAccessibilityRead: true), for: key)
+        cache.store(
+            [],
+            truncationInfo: DetectionTruncationInfo(incompleteAccessibilityRead: true),
+            for: key,
+            windowBounds: self.cacheBounds)
 
-        XCTAssertNil(cache.result(for: key))
+        XCTAssertNil(cache.result(for: key, windowBounds: self.cacheBounds))
     }
 
     func testElementCachePreservesStructuralLimitResults() throws {
@@ -342,9 +355,9 @@ final class AXTreeCollectorBudgetTests: XCTestCase {
         let key = try XCTUnwrap(cache.key(windowID: 42, processID: 123, allowWebFocus: false))
         let truncation = DetectionTruncationInfo(maxDepthReached: true)
 
-        cache.store([], truncationInfo: truncation, for: key)
+        cache.store([], truncationInfo: truncation, for: key, windowBounds: self.cacheBounds)
 
-        XCTAssertEqual(cache.result(for: key)?.truncationInfo, truncation)
+        XCTAssertEqual(cache.result(for: key, windowBounds: self.cacheBounds)?.truncationInfo, truncation)
     }
 
     func testExactWindowResolutionDoesNotActivateBackgroundApplication() async throws {

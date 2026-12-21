@@ -40,16 +40,30 @@ on errors. The count measures chord acceptance, so it cannot establish which eff
 it is safe to resume. Unverified dispatch remains retry-unsafe. Observe the target before deciding whether to continue
 or retry.
 
-Inventory is exposed on the nouns: use `app` with `action: "list"` for running applications and `window` with
-`action: "list"` plus `app` for window IDs, bounds, off-screen state, and combined-observation eligibility. Each
-window line and the response `_meta.windows` row reports `observation_capability`: `combined_eligible` means the exact
-combined raster plus AX route is eligible, not guaranteed to return usable AX elements. `pixels_only` includes the stable
-`no_matching_accessibility_window` reason and directs the caller to `see` with `no_elements: true`. `unknown` with
-`accessibility_enumeration_incomplete` means a timeout or partial AX result could not prove either mode and the caller
-must refresh the inventory; `raster_capture_unverified` keeps an AX-only row unknown when stable pixel metadata was not
-available. A null capability means the selected host predates this additive inventory evidence. The former generic `list` tool and its
-duplicate `server_status` view are not exposed. `menu` supports only application-menu `list` and `click` actions;
-status items use the dedicated menubar surface. MCP retains `sleep` because an MCP client may not have shell access.
+The `app` tool accepts `{"action":"quit","name":"Editor"}` for one application. Quitting multiple apps requires
+foreground authority (`peekaboo mcp --allow-foreground`). Use `{"action":"quit","all":true,"except":"Editor,Viewer"}`
+to keep the named apps running. The optional `except` field takes a comma-separated string of app names and requires
+`all: true`. Combining `all: true` with an application selector or passing a non-string exclusion stops the request
+before any app quits.
+
+Use `app` with `action: "list"` for running applications and `window` with `action: "list"` plus `app` for windows.
+The window list reports `_meta.inventory_status` (`success`, `partial`, or `failed`) and `_meta.warnings`.
+Only a successful empty inventory confirms there are no windows. Partial results retain the available rows, including
+when an older Bridge host cannot report completeness. The Bridge carries only complete or partial inventories.
+A failed local listing returns a tool error. A window is shown as on-screen only when the inventory marks it
+on-screen, it intersects a display, and it is not minimized.
+
+Each `_meta.windows` row contains `window_id`, `observation_capability`, and `observation_capability_reason`.
+The capability describes that window independently of inventory completeness. `combined_eligible` means the exact
+combined raster plus AX route is eligible, without guaranteeing usable AX elements. For `pixels_only` with reason
+`no_matching_accessibility_window`, call `image` with the exact `window_id` and include the owner PID when available,
+for example `{"window_id":42,"app_target":"PID:1234"}`. If the exact ID is unavailable, refresh the inventory first.
+For `unknown`, refresh the inventory before choosing a mode. The reason `accessibility_enumeration_incomplete`
+means the AX search was incomplete. The reason `raster_capture_unverified` means Peekaboo could not verify
+pixel capture for an AX-only row. A null capability means the host supplied no capability evidence.
+
+The former generic `list` tool and its duplicate `server_status` view are not exposed. `menu` supports only application-menu `list` and
+`click` actions. Status items use the dedicated menubar surface. MCP retains `sleep` because an MCP client may not have shell access.
 
 Call `see` first and pass actionable element IDs through these tools when possible. Element-targeted calls preserve action-first routing; coordinate calls always use the synthetic path. OCR-only text is semantic evidence, not an element-action target.
 The same action tools are available to CLI users as `peekaboo set-value`, `peekaboo select-text`, and `peekaboo action`.

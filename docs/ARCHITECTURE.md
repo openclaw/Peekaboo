@@ -31,6 +31,10 @@ Automation behavior belongs in AutomationKit; agent and MCP adapters belong in A
 and visual feedback in Visualizer. The public root `Package.swift` exports Foundation, Protocols, AutomationKit, and
 Bridge without the agent runtime or Tachikoma. Internal apps can link the umbrella or focused products as needed.
 
+Both Peekaboo.app and the standalone Inspector use `PeekabooUICore.InspectorView`. Each Inspector window owns its
+overlay manager and controller. The Overlay switch requires Accessibility access and `enableOverlay`. Closing the
+Inspector or losing access removes that window's overlays.
+
 The repository uses submodules for AXorcist, Commander, Swiftdansi, Tachikoma, and TauTUI. Change these in their owning
 repositories before updating Peekaboo's pointers. The [build guide](building.md#commander-dependency-resolution)
 describes checkout-local dependency setup and the distinction between internal and public package resolution.
