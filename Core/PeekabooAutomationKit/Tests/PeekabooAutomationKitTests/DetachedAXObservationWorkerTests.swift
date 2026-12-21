@@ -7,6 +7,74 @@ import Testing
 
 struct DetachedAXObservationWorkerTests {
     @Test
+    func `Detached geometry rejects malformed parents without pruning children`() throws {
+        for fixture in try AXDescriptorFixtures.frames() {
+            let read = DetachedAXObservationWorker.decodeDescriptor(fixture.attributes)
+            let disposition = DetachedAXObservationWorker.nodeTraversalDisposition(
+                descriptorAvailable: read.descriptor != nil,
+                readIncomplete: read.isIncomplete)
+            switch fixture.expected {
+            case .incomplete:
+                #expect(disposition == .traverseOnlyIncomplete, "\(fixture.name)")
+                #expect(read.descriptor == nil, "\(fixture.name)")
+            case .absent:
+                #expect(disposition == .traverseOnly, "\(fixture.name)")
+            case let .frame(frame):
+                #expect(disposition == .emitAndTraverse)
+                #expect(read.descriptor?.frame == frame)
+            }
+        }
+    }
+
+    @Test(arguments: ["AXCheckBox", "AXRadioButton", "AXSwitch"])
+    func `Detached selection requires binary evidence and retains display values`(role: String) throws {
+        var values = try AXDescriptorFixtures.control()
+        values[kAXRoleAttribute] = role
+        let cases: [(NSNumber, Bool?)] = [
+            (false, false),
+            (true, true),
+            (0, false),
+            (1, true),
+            (2, nil),
+            (-1, nil),
+            (0.5, nil),
+        ]
+        for (value, expected) in cases {
+            values[kAXValueAttribute] = value
+            let descriptor = try #require(DetachedAXObservationWorker.decodeDescriptor(values).descriptor)
+            #expect(descriptor.isSelected == expected)
+            #expect(descriptor.value == AXDescriptorReader.displayValue(value))
+        }
+        values[kAXValueAttribute] = 2
+        values[kAXSelectedAttribute] = false
+        #expect(DetachedAXObservationWorker.decodeDescriptor(values).descriptor?.isSelected == false)
+    }
+
+    @Test
+    func `Sparse batch attributes preserve toggle fallback and distinguish partial geometry`() throws {
+        var values = try AXDescriptorFixtures.control()
+        values[kAXSelectedAttribute] = try Self.errorValue(.attributeUnsupported)
+        values[kAXValueAttribute] = 1
+        values["AXEditable"] = true
+        values["AXKeyboardShortcut"] = "⌘K"
+        let read = DetachedAXObservationWorker.decodeDescriptor(values)
+        guard case let .value(descriptor, _, isEditable, shortcut) = read else {
+            Issue.record("Expected a readable toggle")
+            return
+        }
+        #expect(descriptor.isSelected == true)
+        #expect(isEditable)
+        #expect(shortcut == "⌘K")
+
+        values[kAXPositionAttribute] = try Self.errorValue(.noValue)
+        #expect(DetachedAXObservationWorker.decodeDescriptor(values).isIncomplete)
+        values[kAXSizeAttribute] = try Self.errorValue(.attributeUnsupported)
+        let absent = DetachedAXObservationWorker.decodeDescriptor(values)
+        #expect(!absent.isIncomplete)
+        #expect(absent.descriptor == nil)
+    }
+
+    @Test
     func `disabled native read diagnostics never construct attribute payloads`() {
         var payloadCount = 0
         func payload() -> (names: [String], values: [Any]?) {

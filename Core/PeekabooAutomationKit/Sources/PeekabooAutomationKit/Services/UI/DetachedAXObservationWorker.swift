@@ -567,16 +567,16 @@ enum DetachedAXObservationWorker {
         case .emitAndTraverse:
             break
         }
-        guard let descriptor = descriptorRead.descriptor else { return }
+        guard case let .value(descriptor, stringValue, isEditable, keyboardShortcut) = descriptorRead else { return }
         let normalizedRole = descriptor.role.lowercased()
-        let baseType = self.elementType(role: normalizedRole, isEditable: descriptor.isEditable)
+        let baseType = self.elementType(role: normalizedRole, isEditable: isEditable)
         let elementTypeInput = ElementTypeAdjustmentInput(
             role: descriptor.role,
             roleDescription: descriptor.roleDescription,
             title: descriptor.title,
             label: descriptor.label,
             placeholder: descriptor.placeholder,
-            isEditable: descriptor.isEditable)
+            isEditable: isEditable)
         let elementType = ElementTypeAdjuster.resolve(
             baseType: baseType,
             input: elementTypeInput,
@@ -612,7 +612,7 @@ enum DetachedAXObservationWorker {
         if let placeholder = descriptor.placeholder {
             attributes["placeholder"] = placeholder
         }
-        if let shortcut = descriptor.keyboardShortcut {
+        if let shortcut = keyboardShortcut {
             attributes["keyboardShortcut"] = shortcut
         }
         if isActionable {
@@ -650,7 +650,7 @@ enum DetachedAXObservationWorker {
             state.focusedReferences[elementID] = element
         }
 
-        state.recordText(descriptor, role: normalizedRole, depth: request.depth)
+        state.recordText(info, stringValue: stringValue, role: normalizedRole, depth: request.depth)
         guard ElementLabelResolver.needsChildTexts(info: info) else {
             self.processChildren(of: element, request: request, state: &state)
             return
@@ -749,30 +749,19 @@ extension DetachedAXObservationWorker {
         return self.decodeDescriptor(valuesByName)
     }
 
-    private static func decodeDescriptor(_ valuesByName: [String: Any]) -> DescriptorReadResult {
-        let frame = CGRect(
-            origin: self.pointValue(valuesByName[kAXPositionAttribute]) ?? .zero,
-            size: self.sizeValue(valuesByName[kAXSizeAttribute]) ?? .zero)
-        guard frame.width > 5, frame.height > 5 else { return .absent }
-        let role = self.stringValue(valuesByName[kAXRoleAttribute]) ?? "Unknown"
-        return .value(Descriptor(
-            frame: frame,
-            role: role,
-            title: self.stringValue(valuesByName[kAXTitleAttribute]),
-            label: self.stringValue(valuesByName["AXLabel"]),
-            value: AXDescriptorReader.displayValue(valuesByName[kAXValueAttribute]),
-            valueIsString: valuesByName[kAXValueAttribute] is String,
-            description: self.stringValue(valuesByName[kAXDescriptionAttribute]),
-            help: self.stringValue(valuesByName[kAXHelpAttribute]),
-            roleDescription: self.stringValue(valuesByName[kAXRoleDescriptionAttribute]),
-            identifier: self.stringValue(valuesByName[kAXIdentifierAttribute]),
-            isEnabled: self.boolValue(valuesByName[kAXEnabledAttribute]),
-            isSelected: self.boolValue(valuesByName[kAXSelectedAttribute]) ??
-                self.booleanSelectionValue(role: role, rawValue: valuesByName[kAXValueAttribute]),
-            isFocused: self.boolValue(valuesByName[kAXFocusedAttribute]),
-            placeholder: self.stringValue(valuesByName["AXPlaceholderValue"]),
-            isEditable: self.boolValue(valuesByName["AXEditable"]) ?? false,
-            keyboardShortcut: self.stringValue(valuesByName["AXKeyboardShortcut"])))
+    static func decodeDescriptor(_ valuesByName: [String: Any]) -> DescriptorReadResult {
+        switch AXDescriptorReader.decodeDescriptor(valuesByName) {
+        case let .descriptor(descriptor):
+            .value(
+                descriptor,
+                stringValue: AXDescriptorReader.stringValue(valuesByName[kAXValueAttribute]),
+                isEditable: AXDescriptorReader.boolValue(valuesByName["AXEditable"]) ?? false,
+                keyboardShortcut: AXDescriptorReader.stringValue(valuesByName["AXKeyboardShortcut"]))
+        case .absent:
+            .absent
+        case .incomplete:
+            .incomplete
+        }
     }
 
     private static func children(of element: AXUIElement, node: Int) -> ChildrenReadResult {
@@ -906,48 +895,14 @@ extension DetachedAXObservationWorker {
     }
 
     private static func frame(of element: AXUIElement) -> CGRect? {
-        guard let position = self.pointValue(self.rawAttribute(kAXPositionAttribute, of: element)),
-              let size = self.sizeValue(self.rawAttribute(kAXSizeAttribute, of: element))
-        else {
-            return nil
-        }
+        guard let position = AXDescriptorReader.cgPointValue(self.rawAttribute(kAXPositionAttribute, of: element)),
+              let size = AXDescriptorReader.cgSizeValue(self.rawAttribute(kAXSizeAttribute, of: element))
+        else { return nil }
         return CGRect(origin: position, size: size)
     }
 
-    private static func stringValue(_ value: Any?) -> String? {
-        value as? String
-    }
-
     static func booleanAttributeValue(_ value: Any?) -> Bool? {
-        self.boolValue(value)
-    }
-
-    private static func boolValue(_ value: Any?) -> Bool? {
         AXDescriptorReader.boolValue(value)
-    }
-
-    private static func pointValue(_ value: Any?) -> CGPoint? {
-        guard let axValue = self.axValue(value), AXValueGetType(axValue) == .cgPoint else { return nil }
-        var point = CGPoint.zero
-        return AXValueGetValue(axValue, .cgPoint, &point) ? point : nil
-    }
-
-    private static func sizeValue(_ value: Any?) -> CGSize? {
-        guard let axValue = self.axValue(value), AXValueGetType(axValue) == .cgSize else { return nil }
-        var size = CGSize.zero
-        return AXValueGetValue(axValue, .cgSize, &size) ? size : nil
-    }
-
-    private static func axValue(_ value: Any?) -> AXValue? {
-        guard let value else { return nil }
-        let cfValue = value as CFTypeRef
-        guard CFGetTypeID(cfValue) == AXValueGetTypeID() else { return nil }
-        return unsafeDowncast(cfValue, to: AXValue.self)
-    }
-
-    private static func booleanSelectionValue(role: String, rawValue: Any?) -> Bool? {
-        guard ["axcheckbox", "axradiobutton", "axswitch"].contains(role.lowercased()) else { return nil }
-        return self.boolValue(rawValue)
     }
 
     private static func elementType(role: String, isEditable: Bool) -> ElementType {
@@ -1091,44 +1046,13 @@ extension DetachedAXObservationWorker {
         let source: String?
     }
 
-    struct Descriptor {
-        let frame: CGRect
-        let role: String
-        let title: String?
-        let label: String?
-        let value: String?
-        let valueIsString: Bool
-        let description: String?
-        let help: String?
-        let roleDescription: String?
-        let identifier: String?
-        let isEnabled: Bool?
-        let isSelected: Bool?
-        let isFocused: Bool?
-        let placeholder: String?
-        let isEditable: Bool
-        let keyboardShortcut: String?
-
-        var labelInfo: ElementLabelInfo {
-            ElementLabelInfo(
-                role: self.role,
-                label: self.label,
-                title: self.title,
-                value: self.value,
-                roleDescription: self.roleDescription,
-                description: self.description,
-                identifier: self.identifier,
-                placeholder: self.placeholder)
-        }
-    }
-
     enum DescriptorReadResult {
-        case value(Descriptor)
+        case value(AXDescriptorReader.Descriptor, stringValue: String?, isEditable: Bool, keyboardShortcut: String?)
         case absent
         case incomplete
 
-        var descriptor: Descriptor? {
-            guard case let .value(descriptor) = self else { return nil }
+        var descriptor: AXDescriptorReader.Descriptor? {
+            guard case let .value(descriptor, _, _, _) = self else { return nil }
             return descriptor
         }
 
@@ -1166,7 +1090,7 @@ extension DetachedAXObservationWorker {
         var deadlineReached = false
         var incompleteAccessibilityRead = false
 
-        mutating func recordText(_ descriptor: Descriptor, role: String, depth: Int) {
+        mutating func recordText(_ info: ElementLabelInfo, stringValue: String?, role: String, depth: Int) {
             var text: String?
             for index in self.pendingButtons.indices.reversed() {
                 guard depth - self.pendingButtons[index].depth <= ElementLabelResolver.descendantDepth else { break }
@@ -1174,10 +1098,10 @@ extension DetachedAXObservationWorker {
                 if text == nil {
                     guard ElementLabelResolver.textualRoles.contains(role) else { return }
                     text = ElementLabelResolver.descendantText(
-                        title: descriptor.title,
-                        label: descriptor.label,
-                        stringValue: descriptor.valueIsString ? descriptor.value : nil,
-                        description: descriptor.description)
+                        title: info.title,
+                        label: info.label,
+                        stringValue: stringValue,
+                        description: info.description)
                     guard text != nil else { return }
                 }
                 self.pendingButtons[index].text = text
@@ -1197,5 +1121,19 @@ extension DetachedAXObservationWorker {
                 deadlineReached: self.deadlineReached,
                 incompleteAccessibilityRead: self.incompleteAccessibilityRead)
         }
+    }
+}
+
+extension AXDescriptorReader.Descriptor {
+    fileprivate var labelInfo: ElementLabelInfo {
+        ElementLabelInfo(
+            role: self.role,
+            label: self.label,
+            title: self.title,
+            value: self.value,
+            roleDescription: self.roleDescription,
+            description: self.description,
+            identifier: self.identifier,
+            placeholder: self.placeholder)
     }
 }

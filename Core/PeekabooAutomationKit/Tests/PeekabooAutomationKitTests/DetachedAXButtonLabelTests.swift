@@ -25,6 +25,25 @@ struct DetachedAXButtonLabelTests {
     }
 
     @Test
+    func `Only real text names a button across a malformed wrapper and mixed state stays unknown`() throws {
+        let result = self.walk([
+            Node("AXButton", identifier: "permission-button", children: [1, 2, 4]),
+            Node("AXStaticText", value: 2),
+            Node("AXStaticText", value: "Invalid", hasPosition: false, children: [3]),
+            Node("AXStaticText", value: "Allow"),
+            Node("AXCheckBox", value: -1),
+        ])
+
+        #expect(result.elements.map(\.id) == ["elem_0", "elem_1", "elem_2", "elem_3"])
+        #expect(result.elements.first?.label == "Allow")
+        #expect(result.elements.map(\.value) == [nil, "2", "Allow", "-1"])
+        let toggle = try #require(result.elements.last)
+        #expect(toggle.type == .checkbox)
+        #expect(toggle.isSelected == nil)
+        #expect(result.truncationInfo?.incompleteAccessibilityRead == true)
+    }
+
+    @Test
     func `own text wins and sibling buttons cannot borrow each other's labels`() {
         let result = self.walk([
             Node("AXWindow", children: [1, 3, 4]),
@@ -94,7 +113,7 @@ struct DetachedAXButtonLabelTests {
         state.readDescriptor = { element, _, _ in
             guard let index = references.firstIndex(where: { CFEqual($0, element) }) else { return .incomplete }
             descriptorReads.append(index)
-            return .value(nodes[index].descriptor)
+            return nodes[index].descriptor
         }
         state.readChildren = { element, _ in
             guard let index = references.firstIndex(where: { CFEqual($0, element) }) else {
@@ -116,24 +135,31 @@ struct DetachedAXButtonLabelTests {
     }
 
     private struct Node {
-        let descriptor: Worker.Descriptor
+        let descriptor: Worker.DescriptorReadResult
         let children: [Int]
 
         init(
             _ role: String,
             label: String? = nil,
             title: String? = nil,
-            value: String? = nil,
+            value: Any? = nil,
+            hasPosition: Bool = true,
             identifier: String? = nil,
             children: [Int] = [])
         {
             self.children = children
-            self.descriptor = Worker.Descriptor(
-                frame: CGRect(x: 10, y: 20, width: 100, height: 30),
-                role: role, title: title, label: label, value: value, valueIsString: value != nil, description: nil,
-                help: nil,
-                roleDescription: nil, identifier: identifier, isEnabled: true, isSelected: nil, isFocused: nil,
-                placeholder: nil, isEditable: false, keyboardShortcut: nil)
+            var point = CGPoint(x: 10, y: 20)
+            var size = CGSize(width: 100, height: 30)
+            var attributes: [String: Any] = [kAXRoleAttribute: role, kAXEnabledAttribute: true]
+            if hasPosition {
+                attributes[kAXPositionAttribute] = AXValueCreate(.cgPoint, &point)
+            }
+            attributes[kAXSizeAttribute] = AXValueCreate(.cgSize, &size)
+            attributes[kAXTitleAttribute] = title
+            attributes["AXLabel"] = label
+            attributes[kAXValueAttribute] = value
+            attributes[kAXIdentifierAttribute] = identifier
+            self.descriptor = Worker.decodeDescriptor(attributes)
         }
     }
 }
