@@ -43,7 +43,9 @@ public enum AudioInputError: LocalizedError, Equatable {
 @Observable
 public final class AudioInputService {
     @ObservationIgnored
-    private let aiService: PeekabooAIService
+    private let makeAIService: @MainActor () -> PeekabooAIService
+    @ObservationIgnored
+    private lazy var aiService = self.makeAIService()
     @ObservationIgnored
     private let credentialProvider: any AudioTranscriptionCredentialProviding
     @ObservationIgnored
@@ -64,19 +66,20 @@ public final class AudioInputService {
     @ObservationIgnored
     private let supportedExtensions = ["wav", "mp3", "m4a", "mp4", "mpeg", "mpga", "webm"]
 
+    package convenience init() {
+        self.init(makeAIService: { PeekabooAIService() })
+    }
+
     public convenience init(aiService: PeekabooAIService) {
-        self.init(
-            aiService: aiService,
-            credentialProvider: ConfigurationCredentialProvider(),
-            recorder: AudioRecorder())
+        self.init(makeAIService: { aiService })
     }
 
     init(
-        aiService: PeekabooAIService,
-        credentialProvider: any AudioTranscriptionCredentialProviding,
-        recorder: any AudioRecorderProtocol)
+        makeAIService: @escaping @MainActor () -> PeekabooAIService,
+        credentialProvider: any AudioTranscriptionCredentialProviding = ConfigurationCredentialProvider(),
+        recorder: any AudioRecorderProtocol = AudioRecorder())
     {
-        self.aiService = aiService
+        self.makeAIService = makeAIService
         self.credentialProvider = credentialProvider
         self.recorder = recorder
     }
@@ -143,8 +146,8 @@ public final class AudioInputService {
             self.stopStateObservation()
             self.logger.info("Stopped audio recording")
 
-            let credential = try self.transcriptionCredential()
-            return try await self.aiService.transcribeAudio(audioData, openAICredential: credential)
+            return try await self.aiService.transcribeAudio(
+                audioData, openAICredential: self.transcriptionCredential())
         } catch let error as AudioRecordingError {
             switch error {
             case .notRecording:
@@ -185,8 +188,8 @@ public final class AudioInputService {
             }
         }
 
-        let credential = try self.transcriptionCredential()
-        let transcription = try await self.aiService.transcribeAudio(at: url, openAICredential: credential)
+        let transcription = try await self.aiService.transcribeAudio(
+            at: url, openAICredential: self.transcriptionCredential())
         self.logger.info("Successfully transcribed audio file")
         return transcription
     }

@@ -13,6 +13,23 @@ import Testing
 @MainActor
 struct CaptureVideoLocalIngestTests {
     @Test
+    func `decoder applies resolved cap before provider resize`() async throws {
+        let fixture = try await Self.makeVideoFixture(width: 3840, height: 2160)
+        defer { try? FileManager.default.removeItem(at: fixture.root) }
+        let cases: [(Double?, Int, Int)] = [(nil, 1440, 810), (1440, 1440, 810), (640.9, 640, 360)]
+        for (cap, width, height) in cases {
+            var command = CaptureVideoCommand()
+            command.resolutionCap = cap
+            let options = try command.buildOptions()
+            let source = try await command.makeFrameSource(url: fixture.media, options: options)
+            let frame = try await source.nextFrame()
+            let image = try #require(frame?.cgImage)
+            #expect(image.width == width)
+            #expect(image.height == height)
+        }
+    }
+
+    @Test
     func `valid MP4 ingestion bypasses an old ScreenCaptureKit owner`() async throws {
         let fixture = try await Self.makeVideoFixture()
         defer { try? FileManager.default.removeItem(at: fixture.root) }
@@ -186,7 +203,10 @@ struct CaptureVideoLocalIngestTests {
         )
     }
 
-    private static func makeVideoFixture() async throws -> (root: URL, media: URL) {
+    private static func makeVideoFixture(
+        width: Int = 64,
+        height: Int = 64
+    ) async throws -> (root: URL, media: URL) {
         let root = FileManager.default.temporaryDirectory
             .appendingPathComponent("peekaboo-video-ingest-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
@@ -196,16 +216,16 @@ struct CaptureVideoLocalIngestTests {
             mediaType: .video,
             outputSettings: [
                 AVVideoCodecKey: AVVideoCodecType.h264,
-                AVVideoWidthKey: 64,
-                AVVideoHeightKey: 64,
+                AVVideoWidthKey: width,
+                AVVideoHeightKey: height,
             ]
         )
         let adaptor = AVAssetWriterInputPixelBufferAdaptor(
             assetWriterInput: input,
             sourcePixelBufferAttributes: [
                 kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA,
-                kCVPixelBufferWidthKey as String: 64,
-                kCVPixelBufferHeightKey as String: 64,
+                kCVPixelBufferWidthKey as String: width,
+                kCVPixelBufferHeightKey as String: height,
             ]
         )
         guard writer.canAdd(input) else {
@@ -218,7 +238,7 @@ struct CaptureVideoLocalIngestTests {
         writer.startSession(atSourceTime: .zero)
 
         for (index, time) in [CMTime.zero, CMTime(seconds: 0.5, preferredTimescale: 600)].enumerated() {
-            let buffer = try Self.makePixelBuffer(component: UInt8(48 + index * 96))
+            let buffer = try Self.makePixelBuffer(width: width, height: height, component: UInt8(48 + index * 96))
             guard adaptor.append(buffer, withPresentationTime: time) else {
                 throw writer.error ?? PeekabooError.captureFailed("Test video writer rejected a frame")
             }
@@ -249,12 +269,12 @@ struct CaptureVideoLocalIngestTests {
         return (root, url)
     }
 
-    private static func makePixelBuffer(component: UInt8) throws -> CVPixelBuffer {
+    private static func makePixelBuffer(width: Int, height: Int, component: UInt8) throws -> CVPixelBuffer {
         var buffer: CVPixelBuffer?
         let result = CVPixelBufferCreate(
             kCFAllocatorDefault,
-            64,
-            64,
+            width,
+            height,
             kCVPixelFormatType_32BGRA,
             [kCVPixelBufferIOSurfacePropertiesKey as String: [:]] as CFDictionary,
             &buffer

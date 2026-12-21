@@ -218,6 +218,9 @@ Screen captures keep a display-scoped raster and separate application-scoped Acc
 carries its own process generation; it does not make the screenshot an exact-window capture. Use an explicit
 `--window-id` observation when a follow-up coordinate action needs a window-bound capture receipt.
 
+For full-screen captures, `logical_bounds` uses the same top-left origin as `screen list`. A display directly
+above the primary has a negative Y origin. The bounds stay in logical points even with `--retina`.
+
 When `--json` is supplied, the CLI prints:
 
 - `snapshot_id` – producer-bound `ps1_` reference for subsequent `click --snapshot …` and `type --snapshot …`.
@@ -293,9 +296,9 @@ Before publication, saved images are read through one retained descriptor with a
 their verified content. Changed or oversized artifacts fail closed. Independently encoded annotations use the
 256 MiB capture-image limit; their size is not restricted to that of the raw screenshot.
 - The `SmartLabelPlacer` generates external label candidates (above/below/sides/corners) for each element, filters out overlaps/out-of-bounds positions, then scores remaining spots via `AcceleratedTextDetector.scoreRegionForLabelPlacement` to prefer calm regions. Internal placements are a last-resort fallback.
-- Edge-aware scoring samples a padded rectangle (6 px halo, clamped to the image) so the chosen region stays clean once text is drawn; above/below placements get slight bonuses to reduce sideways clutter.
+- The detector maps each candidate and its 6-point padding from the top-left of the image to the corresponding bitmap pixels, including on Retina screenshots. It clips the sample to the image edges. Above and below placements get slight bonuses to reduce sideways clutter.
 - Preferred orientations nudge horizontally tight elements toward vertical labels when scores tie.
-- Tests: `Apps/CLI/Tests/CoreCLITests/SmartLabelPlacerTests.swift` (run with `swift test --package-path Apps/CLI --filter SmartLabelPlacerTests`).
+- Run the scoring and rendering tests with `python3 scripts/setup-swift-workspace.py run -- swift test --package-path Core/PeekabooAutomationKit --no-parallel --filter 'ObservationTextDetectorTests|SmartLabelPlacerTests|ObservationAnnotationRendererTests'`.
 - Manual validation: `peekaboo see --app Playground --annotate --path /tmp/see.png --json` then inspect the annotated PNG; if labels cover dense UI, capture the repro and adjust padding/scoring before committing.
 
 Chrome window observations accept the application-name suffix and the localized ` - Chrome - <profile>` decoration when comparing Accessibility and WindowServer titles. For en-GB Google Chrome, `see` accepts a trailing ` – <profile>` only if the observed process’s Profiles menu lists multiple profiles and the name matches a menu entry exactly. The document title must still match; process, window ID, geometry, and capture-receipt checks remain required.
