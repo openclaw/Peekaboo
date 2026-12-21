@@ -49,7 +49,7 @@
 - Let long `peekaboo press --hold` requests finish over the Bridge without releasing the key early at the default 10-second timeout. #1293.
 - Stop `click --foreground` from clicking an element in another instance of the same app or a different window when focus changes. #1296.
 - Reduce disk reads after desktop actions and speed up window listing when many windows share the same bounds. #1302.
-- Give `menubar click --verify` its full popover polling time when macOS is slow to list displays.
+- Give `menubar click --verify` its full popover polling time when macOS is slow to list displays. #1303.
 
 ## 4.9.12 - 2026-12-13
 
