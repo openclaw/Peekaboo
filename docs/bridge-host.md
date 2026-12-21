@@ -640,6 +640,10 @@ snapshot directory so ownership survives restart. Screenshot artifacts remain pa
 response bytes. Protocol 1.5 desktop observation provides the raster metadata, while protocol 1.34 plus the negotiated
 `producerBoundSnapshotReferences` capability governs current creation and affinity checks.
 
+In-memory hosts discard superseded screenshot copies on replacement. When a snapshot expires or is removed,
+the manager cleans up its remaining copies and private `see` output. By default, caller-owned files and neighboring
+artifacts stay in place. The manager removes a snapshot directory only when it is empty.
+
 ## CLI behavior
 
 - By default, automation-oriented CLI commands use a healthy reusable daemon, then a capable Peekaboo.app GUI host,

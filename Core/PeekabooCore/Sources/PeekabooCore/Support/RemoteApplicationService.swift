@@ -111,16 +111,15 @@ public final class RemoteApplicationService: ApplicationServiceProtocol,
     public func listWindows(for appIdentifier: String, timeout: Float?) async throws
         -> UnifiedToolOutput<ServiceWindowListData>
     {
-        // Reuse window listing filtered by application via WindowTarget.application
-        let windows = try await self.client.listWindows(target: .application(appIdentifier))
-        let data = ServiceWindowListData(windows: windows, targetApplication: nil)
+        let inventory = try await self.client.listWindowMutationInventory(target: .application(appIdentifier))
+        let count = inventory.items.count
         return UnifiedToolOutput(
-            data: data,
+            data: ServiceWindowListData(windows: inventory.items),
             summary: .init(
-                brief: "Found \(windows.count) windows",
-                status: .success,
-                counts: ["windows": windows.count]),
-            metadata: .init(duration: 0))
+                brief: "Found \(count) windows",
+                status: inventory.isComplete ? .success : .partial,
+                counts: ["windows": count]),
+            metadata: .init(duration: 0, warnings: inventory.warnings))
     }
 
     public func getFrontmostApplication() async throws -> ServiceApplicationInfo {
