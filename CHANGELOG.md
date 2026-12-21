@@ -4,6 +4,7 @@
 
 - Reduce CPU work and temporary memory when watch mode locates motion in changed frames.
 - Skip motion mask allocation and similarity scoring when consecutive watch frames have identical luma samples.
+- Prevent MCP `agent` dry runs from resuming saved sessions and reject requests that specify both `resume` and `resumeSession`.
 
 ## 4.9.12 - 2026-12-13
 
