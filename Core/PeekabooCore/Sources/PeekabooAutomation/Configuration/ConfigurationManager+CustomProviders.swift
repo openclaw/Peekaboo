@@ -220,8 +220,12 @@ extension ConfigurationManager {
         }
 
         guard httpResponse.statusCode == 200 else {
-            let errorMessage = String(data: data, encoding: .utf8) ?? "HTTP \(httpResponse.statusCode)"
-            return ([], errorMessage)
+            guard let message = String(data: data, encoding: .utf8),
+                  !message.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            else {
+                return ([], "HTTP \(httpResponse.statusCode)")
+            }
+            return ([], message)
         }
 
         struct ModelsResponse: Codable {
@@ -232,7 +236,17 @@ extension ConfigurationManager {
 
         do {
             let response = try JSONDecoder().decode(ModelsResponse.self, from: data)
-            return (response.data.map(\.id), nil)
+            var seen = Set<String>()
+            var models: [String] = []
+            for model in response.data {
+                guard !model.id.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                    return ([], "Provider returned an empty model ID")
+                }
+                if seen.insert(model.id).inserted {
+                    models.append(model.id)
+                }
+            }
+            return (models, nil)
         } catch {
             return ([], "Failed to parse models response: \(error.localizedDescription)")
         }

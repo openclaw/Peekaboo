@@ -35,6 +35,10 @@ extension DaemonCommand {
             Int(self.wait.seconds.rounded(.up))
         }
 
+        private var shutdownWaitSeconds: TimeInterval {
+            TimeInterval(max(self.waitSeconds, DaemonControlClient.defaultShutdownWaitSeconds))
+        }
+
         @RuntimeStorage var runtime: CommandRuntime?
         var runtimeOptions = CommandRuntimeOptions()
 
@@ -84,6 +88,9 @@ extension DaemonCommand {
                 : nil
             if let legacyTarget {
                 guard DaemonControlClient.supportsSafeMigration(legacyTarget.status) else {
+                    if legacyTarget.status.supportsConditionalStop == true {
+                        throw DaemonControlClient.missingStopIdentity
+                    }
                     throw PeekabooError.operationError(
                         message: "Legacy daemon predates safe migration; run `peekaboo daemon stop`, then retry start"
                     )
@@ -98,7 +105,7 @@ extension DaemonCommand {
             switch try await DaemonLaunchPolicy.waitForDaemonSocketAvailability(
                 socketPath: socketPath,
                 client: client,
-                timeout: TimeInterval(max(self.waitSeconds, DaemonControlClient.defaultShutdownWaitSeconds))
+                timeout: self.shutdownWaitSeconds
             ) {
             case .available:
                 break
@@ -143,7 +150,7 @@ extension DaemonCommand {
             if let legacyTarget {
                 do {
                     let stopped = try await legacyTarget.client.stopAndWait(
-                        waitSeconds: max(self.waitSeconds, DaemonControlClient.defaultShutdownWaitSeconds),
+                        waitSeconds: self.shutdownWaitSeconds,
                         expectedPID: legacyTarget.status.pid,
                         requireIdentityMatch: true
                     )
@@ -208,7 +215,7 @@ extension DaemonCommand.Start {
             }
             do {
                 guard try await target.client.stopAndWait(
-                    waitSeconds: max(self.waitSeconds, DaemonControlClient.defaultShutdownWaitSeconds),
+                    waitSeconds: self.shutdownWaitSeconds,
                     expectedPID: pid,
                     requireIdentityMatch: true
                 )
@@ -230,6 +237,10 @@ extension DaemonCommand.Start {
                 message: "Daemon at \(socketPath) has active requests; retry start after they finish"
             )
         case let .rejectUnsafe(socketPath):
+            if let target = targets.first(where: { $0.client.socketPath == socketPath }),
+               target.status.supportsConditionalStop == true {
+                throw DaemonControlClient.missingStopIdentity
+            }
             throw PeekabooError.operationError(
                 message: "Daemon at \(socketPath) cannot be safely promoted; " +
                     "stop it explicitly with `peekaboo daemon stop --bridge-socket \(socketPath)`, then retry"

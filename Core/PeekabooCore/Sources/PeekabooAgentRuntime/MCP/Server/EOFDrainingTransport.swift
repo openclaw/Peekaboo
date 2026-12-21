@@ -54,14 +54,9 @@ actor EOFDrainingTransport: Transport {
     }
 
     func send(_ data: Data) async throws {
-        let responseIDs = Self.responseIDs(in: data)
-        do {
-            try await self.upstream.send(data)
-        } catch {
-            self.recordResponsesFinished(responseIDs)
-            throw error
-        }
-        self.recordResponsesFinished(responseIDs)
+        let responseIDs = Self.decodeEnvelopes(from: data).compactMap(\.responseID)
+        defer { self.recordResponsesFinished(responseIDs) }
+        try await self.upstream.send(data)
     }
 
     func receive() -> AsyncThrowingStream<Data, any Error> {
@@ -89,11 +84,17 @@ actor EOFDrainingTransport: Transport {
     }
 
     private func recordRequests(in data: Data) {
-        for id in Self.requestIDs(in: data) {
-            self.pendingResponseCounts[id, default: 0] += 1
+        var cancellations: [ID] = []
+        for envelope in Self.decodeEnvelopes(from: data) {
+            if let id = envelope.requestID {
+                self.pendingResponseCounts[id, default: 0] += 1
+            }
+            if let id = envelope.cancelledRequestID {
+                cancellations.append(id)
+            }
         }
 
-        for id in Self.cancelledRequestIDs(in: data) {
+        for id in cancellations {
             self.pendingResponseCounts[id] = nil
         }
     }
@@ -144,73 +145,49 @@ actor EOFDrainingTransport: Transport {
         self.messageContinuation.finish()
     }
 
-    private static func requestIDs(in data: Data) -> [ID] {
-        self.decodeEnvelopes(from: data).compactMap { envelope in
-            guard let id = envelope.id else { return nil }
-            return envelope.method != nil || (!envelope.hasResult && !envelope.hasError) ? id : nil
-        }
-    }
-
-    private static func responseIDs(in data: Data) -> [ID] {
-        self.decodeEnvelopes(from: data).compactMap { envelope in
-            guard envelope.method == nil, envelope.hasResult || envelope.hasError else { return nil }
-            return envelope.id
-        }
-    }
-
-    private static func cancelledRequestIDs(in data: Data) -> [ID] {
-        self.decodeCancellationEnvelopes(from: data).compactMap { envelope in
-            guard envelope.method == CancelledNotification.name else { return nil }
-            return envelope.params?.requestId
-        }
-    }
-
     private static func decodeEnvelopes(from data: Data) -> [MessageEnvelope] {
-        let decoder = JSONDecoder()
-        if let batch = try? decoder.decode([MessageEnvelope].self, from: data) {
-            return batch
-        }
-        if let message = try? decoder.decode(MessageEnvelope.self, from: data) {
-            return [message]
-        }
-        return []
+        (try? JSONDecoder().decode(MessageEnvelopes.self, from: data))?.messages ?? []
     }
+}
 
-    private static func decodeCancellationEnvelopes(from data: Data) -> [CancellationEnvelope] {
-        let decoder = JSONDecoder()
-        if let batch = try? decoder.decode([CancellationEnvelope].self, from: data) {
-            return batch
+private struct MessageEnvelopes: Decodable {
+    let messages: [MessageEnvelope]
+
+    init(from decoder: any Decoder) throws {
+        let container = try decoder.singleValueContainer()
+        if let message = try? container.decode(MessageEnvelope.self) {
+            self.messages = [message]
+        } else {
+            self.messages = try container.decode([MessageEnvelope].self)
         }
-        if let message = try? decoder.decode(CancellationEnvelope.self, from: data) {
-            return [message]
-        }
-        return []
     }
 }
 
 private struct MessageEnvelope: Decodable {
-    let id: ID?
-    let method: String?
-    let hasResult: Bool
-    let hasError: Bool
+    let requestID: ID?
+    let responseID: ID?
+    let cancelledRequestID: ID?
 
     private enum CodingKeys: String, CodingKey {
         case id
         case method
+        case params
         case result
         case error
     }
 
     init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        self.id = try container.decodeIfPresent(ID.self, forKey: .id)
-        self.method = try container.decodeIfPresent(String.self, forKey: .method)
-        self.hasResult = container.contains(.result)
-        self.hasError = container.contains(.error)
+        let id = try container.decodeIfPresent(ID.self, forKey: .id)
+        let method = try container.decodeIfPresent(String.self, forKey: .method)
+        let isResponse = method == nil && (container.contains(.result) || container.contains(.error))
+        self.requestID = isResponse ? nil : id
+        self.responseID = isResponse ? id : nil
+        if method == CancelledNotification.name {
+            let params = try? container.decode(CancelledNotification.Parameters.self, forKey: .params)
+            self.cancelledRequestID = params?.requestId
+        } else {
+            self.cancelledRequestID = nil
+        }
     }
-}
-
-private struct CancellationEnvelope: Decodable {
-    let method: String?
-    let params: CancelledNotification.Parameters?
 }

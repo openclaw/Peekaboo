@@ -344,6 +344,42 @@ struct ElementDetectionCacheTests {
     private let bounds = CGRect(x: 10, y: 20, width: 800, height: 600)
 
     @Test
+    func `Unique windows release expired trees without another lookup`() {
+        var now = Date(timeIntervalSince1970: 1000)
+        let cache = ElementDetectionCache(now: { now })
+        for windowID in 1...1001 {
+            let key = ElementDetectionCache.Key(windowID: windowID, processID: 42, allowWebFocus: false)
+            cache.store([Self.element(id: "element-\(windowID)")], for: key, windowBounds: self.bounds)
+            now.addTimeInterval(2)
+        }
+        #expect(cache.retainedEntryCount == 1)
+    }
+
+    @Test
+    func `Bursts evict the oldest tree and replacements keep their slot`() {
+        var now = Date(timeIntervalSince1970: 1000)
+        let cache = ElementDetectionCache(now: { now })
+        func key(_ generation: UInt64) -> ElementDetectionCache.Key {
+            .init(windowID: 7, processID: 42, processStartIdentity: generation, allowWebFocus: false)
+        }
+        for generation in 1...16 {
+            cache.store([Self.element(id: "original")], for: key(UInt64(generation)), windowBounds: self.bounds)
+            now.addTimeInterval(0.001)
+        }
+        for index in 1...20 {
+            cache.store([Self.element(id: "update-\(index)")], for: key(1), windowBounds: self.bounds)
+        }
+        #expect(cache.retainedEntryCount == 16)
+        cache.store([Self.element(id: "new")], for: key(17), windowBounds: self.bounds)
+        #expect(cache.retainedEntryCount == 16)
+        #expect(cache.elements(for: key(1), windowBounds: self.bounds)?.first?.id == "update-20")
+        #expect(cache.elements(for: key(2), windowBounds: self.bounds) == nil)
+        #expect(cache.elements(for: key(17), windowBounds: self.bounds)?.first?.id == "new")
+        cache.removeAll()
+        #expect(cache.retainedEntryCount == 0)
+    }
+
+    @Test
     func `Cache returns stored elements before TTL expires`() {
         var now = Date(timeIntervalSince1970: 1000)
         let cache = ElementDetectionCache(ttl: 1.0) { now }

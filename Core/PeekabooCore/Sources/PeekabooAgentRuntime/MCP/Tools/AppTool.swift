@@ -19,7 +19,7 @@ public struct AppTool: MCPTool {
             `hide`, and `launch`; background `launch` is only an exact already-running readiness probe and never cold
             starts an app. Focus, switch, open, relaunch, unhide, new-instance, and `foreground=true` are unavailable
             here because they can activate shared desktop UI. A human must start a foreground-capable Agent session or
-            use the standalone CLI with explicit foreground consent for those operations.
+            use the standalone CLI with explicit foreground consent for those operations. Quit targets one app only.
 
             Process-generation chaining must use `target_identity.process_start_identity_decimal`; the numeric
             `process_start_identity` field remains compatibility-only and can lose precision above 2^53.
@@ -73,13 +73,13 @@ public struct AppTool: MCPTool {
             "waitForWindow": SchemaBuilder.boolean(
                 description: "Wait until the launched app exposes an exact WindowServer window",
                 default: false),
-            "all": SchemaBuilder.boolean(
-                description: "Quit all applications",
-                default: false),
-            "except": SchemaBuilder.string(
-                description: "Comma-separated list of apps to exclude when quitting all"),
         ]
         if foregroundCapable {
+            properties["all"] = SchemaBuilder.boolean(
+                description: "Quit all eligible applications. Omit name, bundleId and to when true.",
+                default: false)
+            properties["except"] = SchemaBuilder.string(
+                description: "Comma-separated list of app names to exclude when quitting with all=true")
             properties["openTargets"] = SchemaBuilder.array(
                 items: SchemaBuilder.string(),
                 description: "URL or file paths to open; required for open, optional for launch")
@@ -111,6 +111,14 @@ public struct AppTool: MCPTool {
     public func execute(arguments: ToolArguments) async throws -> ToolResponse {
         guard let action = arguments.getString("action") else {
             return ToolResponse.error("Missing required parameter: action")
+        }
+        if action == "quit",
+           let rejection = MCPToolArgumentValidator.rejection(
+               tool: self,
+               arguments: arguments,
+               snapshotEffect: .mutation)
+        {
+            return rejection
         }
 
         let request = AppToolRequest(
@@ -170,6 +178,24 @@ public struct AppTool: MCPTool {
                     meta: .object(meta))
             }
             return ToolResponse.error("Failed to \(action) application: \(error.localizedDescription)")
+        }
+    }
+}
+
+extension AppTool: MCPToolArgumentSemanticValidating {
+    func validateArgumentSemantics(_ arguments: ToolArguments) throws {
+        guard arguments.getString("action") == "quit" else { return }
+        guard case let .bool(all) = arguments.getValue(for: "all") ?? .bool(false) else {
+            throw PeekabooError.invalidInput("'all' must be a boolean.")
+        }
+        if all, ["name", "bundleId", "to"].contains(where: { arguments.getValue(for: $0) != nil }) {
+            throw PeekabooError.invalidInput("Omit 'name', 'bundleId' and 'to' when quitting with all=true.")
+        }
+        if let except = arguments.getValue(for: "except") {
+            guard all, case .string = except else {
+                throw PeekabooError
+                    .invalidInput("'except' requires all=true and a comma-separated string of app names.")
+            }
         }
     }
 }

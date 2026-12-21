@@ -49,14 +49,6 @@ struct AXTreeCollector {
         }
     }
 
-    private static let textualRoles: Set<String> = [
-        "axstatictext",
-        "axtext",
-        "axbutton",
-        "axlink",
-        "axdescription",
-        "axunknown",
-    ]
     private static let textFieldRoles: Set<String> = [
         "axtextfield",
         "axtextarea",
@@ -76,7 +68,7 @@ struct AXTreeCollector {
         self.childrenReader = childrenReader
     }
 
-    func collect(window: Element, deadline: Date, budget: AXTraversalBudget? = nil) -> Result {
+    func collect(window: Element, deadline: ContinuousClock.Instant, budget: AXTraversalBudget? = nil) -> Result {
         var state = TraversalState()
         let resolvedBudget = AXTraversalBudget.normalizedForTraversal(budget)
 
@@ -101,7 +93,7 @@ struct AXTreeCollector {
     private func processElement(
         _ element: Element,
         depth: Int,
-        deadline: Date,
+        deadline: ContinuousClock.Instant,
         budget: AXTraversalBudget,
         state: inout TraversalState)
     {
@@ -110,7 +102,7 @@ struct AXTreeCollector {
             return
         }
         guard !Task.isCancelled else { return }
-        guard Date() < deadline else {
+        guard ContinuousClock.now < deadline else {
             state.truncationFlags.deadlineReached = true
             return
         }
@@ -191,7 +183,7 @@ struct AXTreeCollector {
     private func processChildren(
         of element: Element,
         depth: Int,
-        deadline: Date,
+        deadline: ContinuousClock.Instant,
         budget: AXTraversalBudget,
         state: inout TraversalState)
     {
@@ -249,7 +241,7 @@ struct AXTreeCollector {
     }
 
     private func textualDescendants(of element: Element, depth: Int = 0, limit: Int = 4) -> [String] {
-        guard depth < 3, limit > 0, !Task.isCancelled,
+        guard depth < ElementLabelResolver.descendantDepth, limit > 0, !Task.isCancelled,
               let children = element.children(), !children.isEmpty
         else {
             return []
@@ -258,7 +250,7 @@ struct AXTreeCollector {
         var results: [String] = []
         for child in children {
             if let role = child.role()?.lowercased(),
-               Self.textualRoles.contains(role)
+               ElementLabelResolver.textualRoles.contains(role)
             {
                 if let candidate = child.title() ?? child.label() ?? child.stringValue() ?? child.descriptionText() {
                     let normalized = candidate.trimmingCharacters(in: .whitespacesAndNewlines)

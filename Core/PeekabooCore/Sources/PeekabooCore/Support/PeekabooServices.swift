@@ -161,9 +161,7 @@ public final class PeekabooServices {
         self.permissions = PermissionsService()
         self.logger.debug("\(AgentDisplayTokens.Status.success) PermissionsService initialized")
 
-        // Initialize AI service for audio/transcription features
-        let aiService = PeekabooAIService()
-        self.audioInput = AudioInputService(aiService: aiService)
+        self.audioInput = AudioInputService()
         self.logger.debug("\(AgentDisplayTokens.Status.success) AudioInputService initialized")
 
         // Model provider is now handled internally by Tachikoma
@@ -240,7 +238,7 @@ public final class PeekabooServices {
         let permissions = PermissionsService()
         logger.debug("\(AgentDisplayTokens.Status.success) PermissionsService initialized")
 
-        let audioInput = AudioInputService(aiService: PeekabooAIService())
+        let audioInput = AudioInputService()
         logger.debug("\(AgentDisplayTokens.Status.success) AudioInputService initialized")
 
         let screens = ScreenService()
@@ -315,7 +313,7 @@ public final class PeekabooServices {
         self.files = files
         self.clipboard = clipboard
         self.permissions = permissions ?? PermissionsService()
-        self.audioInput = audioInput ?? AudioInputService(aiService: PeekabooAIService())
+        self.audioInput = audioInput ?? AudioInputService()
         self.browser = browser ?? BrowserMCPService()
         self.agent = agent
         self.configuration = configuration ?? ConfigurationManager.shared

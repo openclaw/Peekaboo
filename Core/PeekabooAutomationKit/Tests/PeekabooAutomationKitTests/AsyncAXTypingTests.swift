@@ -145,6 +145,64 @@ struct AsyncAXTypingTests {
         fixture.expectPreservedSourceState(interference, textBefore: "old", selectionBefore: 1)
     }
 
+    @Test
+    func `typing continues at scalar boundaries before a combining mark`() async throws {
+        let fixture = Fixture(settlement: .completes)
+        fixture.element.value = "e\u{301}Z"
+        fixture.selection = CFRange(location: 1, length: 0)
+
+        _ = try await fixture.run(actions: [.text("XY")])
+
+        #expect(fixture.textWrites == ["eX\u{301}Z", "eXY\u{301}Z"])
+        #expect(fixture.selectionWrites.map(\.location) == [2, 3])
+        #expect(fixture.events.isEmpty)
+    }
+
+    @Test(arguments: SourceStateMutation.allCases, [false, true])
+    func `incoherent source selections refuse input and preserve accepted prefixes`(
+        mutation: SourceStateMutation,
+        hasPrefix: Bool) async throws
+    {
+        let fixture = Fixture(settlement: .completes)
+        fixture.element.value = "A🙂B"
+        let invalid = CFRange(location: 1, length: 1)
+        if hasPrefix {
+            fixture.selection = CFRange(location: 4, length: 0)
+            fixture.selectionAfterFirstWrite = invalid
+            let failure = await #expect(throws: InputDeliveryIndeterminateError.self) {
+                try await fixture.run(actions: [.text("a"), mutation.action])
+            }
+            #expect(failure?.emittedUnitCount == 1 && failure?.retrySafe == false)
+            #expect(failure?.delivery?.mechanism == .accessibilityValue)
+        } else {
+            fixture.selection = invalid
+            let failure = await #expect(throws: DesktopActionFailure.self) {
+                try await fixture.run(actions: [mutation.action])
+            }
+            #expect(failure?.outcome.state == .refused)
+            #expect(failure?.outcome.dispatchState == DesktopActionOutcome.DispatchState.none)
+            #expect(failure?.outcome.retrySafety == .safe)
+        }
+        #expect(fixture.textWrites == (hasPrefix ? ["A🙂Ba"] : []))
+        #expect(fixture.selectionWrites.map(\.location) == (hasPrefix ? [5] : []))
+        #expect(fixture.events.isEmpty)
+    }
+
+    @Test
+    func `writer completion cannot freeze a selection ending inside a surrogate pair`() async throws {
+        let fixture = Fixture(settlement: .completes)
+        fixture.selection = CFRange(location: 1, length: 1)
+
+        let failure = await #expect(throws: InputDeliveryIndeterminateError.self) {
+            try await fixture.run(actions: [.text("🙂x")])
+        }
+
+        #expect(failure?.emittedUnitCount == 1 && failure?.retrySafe == false)
+        #expect(fixture.textWrites == ["o🙂d"])
+        #expect(fixture.selectionWrites.isEmpty)
+        #expect(fixture.events.isEmpty)
+    }
+
     @Test(arguments: ["selection", "value", "range"])
     func `unreadable or incoherent writer completion stops without a cursor write`(missing: String) async throws {
         let fixture = Fixture(settlement: .completes)
@@ -642,6 +700,7 @@ extension AsyncAXTypingTests {
         var completionSelectionUnreadable = false
         var completionValueUnreadable = false
         var completionRangeOutOfBounds = false
+        var selectionAfterFirstWrite: CFRange?
         var selectionSetterError: (any Error)?
         var selection = CFRange(location: 3, length: 0)
         var pendingText: String?
@@ -806,7 +865,12 @@ extension AsyncAXTypingTests {
                     }
                     return $0.stringValue
                 },
-                selectedRange: { _ in self.selection },
+                selectedRange: { _ in
+                    if !self.selectionWrites.isEmpty, let selection = self.selectionAfterFirstWrite {
+                        return selection
+                    }
+                    return self.selection
+                },
                 focusSnapshot: { element in
                     ExactWindowFocusSnapshot(
                         processIdentifier: 777,

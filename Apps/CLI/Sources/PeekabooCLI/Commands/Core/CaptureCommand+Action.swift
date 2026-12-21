@@ -176,8 +176,8 @@ RuntimeOptionsConfigurable, InjectedRuntimeBackedCommand {
         self.childCommandCompleted = false
 
         try self.resolvedRuntime.requireCompatibleHost()
-        let scope = try await resolveScope()
         let options = try self.buildOptions(duration: self.durationLimit)
+        let scope = try await resolveScope()
         let timing = try resolveActionTiming(durationLimit: options.duration)
         let requestedEngine = try CaptureCommandOptionParser.enginePreference(
             cliValue: self.captureEngine,

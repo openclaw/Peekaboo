@@ -1253,6 +1253,58 @@ extension WatchCaptureSessionTests {
 
     @Test
     @MainActor
+    func `invalid resolution caps fail before output or sampling`() async {
+        let size = CGSize(width: 128, height: 64)
+        let capture = StubScreenCaptureService(result: Self.makePNG(size: size), size: size)
+        for cap in [CGFloat.nan, .infinity, -.infinity, -1, 0, 0.5, 1e30] {
+            let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+            defer { try? FileManager.default.removeItem(at: root) }
+            let session = WatchCaptureSession(
+                dependencies: WatchCaptureDependencies(screenCapture: capture),
+                configuration: WatchCaptureConfiguration(
+                    scope: CaptureScope(kind: .screen),
+                    options: Self.defaultWatchOptions(resolutionCap: cap),
+                    outputRoot: root,
+                    autoclean: WatchAutocleanConfig(minutes: 0, managed: false)))
+            let error = await #expect(throws: PeekabooError.self) {
+                _ = try await session.run()
+            }
+            #expect(error?.localizedDescription.contains("resolution-cap") == true)
+            #expect(!FileManager.default.fileExists(atPath: root.path))
+            #expect(capture.capturedVisualizerModes.isEmpty)
+        }
+    }
+
+    @Test
+    @MainActor
+    func `fractional resolution cap bounds both PNG and MP 4`() async throws {
+        let size = CGSize(width: 256, height: 128)
+        let capture = StubScreenCaptureService(result: Self.makePNG(size: size), size: size)
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let video = root.appendingPathComponent("capture.mp4")
+        let session = WatchCaptureSession(
+            dependencies: WatchCaptureDependencies(screenCapture: capture),
+            configuration: WatchCaptureConfiguration(
+                scope: CaptureScope(kind: .screen),
+                options: Self.defaultWatchOptions(resolutionCap: 128.9),
+                outputRoot: root,
+                autoclean: WatchAutocleanConfig(minutes: 0, managed: false),
+                videoOut: video.path))
+        let result = try await session.run()
+        let frame = try #require(result.frames.first)
+        let source = try #require(CGImageSourceCreateWithURL(URL(fileURLWithPath: frame.path) as CFURL, nil))
+        let image = try #require(CGImageSourceCreateImageAtIndex(source, 0, nil))
+        #expect(image.width == 128)
+        #expect(image.height == 64)
+        let tracks = try await AVURLAsset(url: video).loadTracks(withMediaType: .video)
+        let track = try #require(tracks.first)
+        let dimensions = try await track.load(.naturalSize)
+        #expect(dimensions == CGSize(width: 128, height: 64))
+    }
+
+    @Test
+    @MainActor
     func `Frame provider caps live frames to resolution cap`() async throws {
         let sourceSize = CGSize(width: 3008, height: 1632)
         let png = Self.makePNG(size: sourceSize)
