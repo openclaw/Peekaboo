@@ -1,6 +1,5 @@
 struct InspectUIElementTextFormatter {
     static let maxRenderedElements = 120
-    private static let maxFieldLength = 240
     static let interactionHint = """
     Use element IDs with click, type, and other interaction commands.
     If text looks incomplete, use `see` for a screenshot-based observation.
@@ -62,8 +61,6 @@ struct InspectUIElementTextFormatter {
 
     private static func clipped(_ value: String?) -> String? {
         guard let value, !value.isEmpty else { return nil }
-        guard value.count > Self.maxFieldLength else { return value }
-        let index = value.index(value.startIndex, offsetBy: Self.maxFieldLength)
-        return String(value[..<index]) + "..."
+        return ObservationDisplayText.clipped(value, maxBytes: .max)
     }
 }

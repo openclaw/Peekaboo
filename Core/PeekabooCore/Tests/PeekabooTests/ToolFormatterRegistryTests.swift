@@ -4,6 +4,51 @@ import Testing
 @Suite("Tool formatter registry")
 struct ToolFormatterRegistryTests {
     @Test
+    func `current and historical tool names resolve to their bound formatter`() throws {
+        let registry = ToolFormatterRegistry()
+        let families: [(BaseToolFormatter.Type, [String])] = [
+            (ApplicationToolFormatter.self, [
+                "app", "list", "launch_app", "list_apps", "quit_app", "focus_app", "hide_app", "unhide_app",
+                "switch_app",
+            ]),
+            (VisionToolFormatter.self, ["see", "image", "capture", "screenshot", "window_capture", "analyze"]),
+            (UIAutomationToolFormatter.self, [
+                "click", "type", "paste", "scroll", "hotkey", "press", "move", "drag", "swipe",
+            ]),
+            (MenuSystemToolFormatter.self, [
+                "menu", "dialog", "dock", "menu_click", "list_menus", "dialog_input", "dialog_click",
+            ]),
+            (SystemToolFormatter.self, [
+                "browser", "permissions", "sleep", "agent", "shell", "wait", "clipboard",
+                "copy_to_clipboard", "paste_from_clipboard",
+            ]),
+            (DockToolFormatter.self, ["list_dock", "dock_click", "dock_launch"]),
+            (WindowToolFormatter.self, [
+                "window", "space", "focus_window", "resize_window", "list_windows", "minimize_window",
+                "maximize_window", "list_screens", "list_spaces", "switch_space", "move_window_to_space",
+            ]),
+            (ElementToolFormatter.self, [
+                "set_value", "select_text", "action", "perform_action", "find_element", "list_elements",
+                "focused", "inspect_ui", "verify_state",
+            ]),
+            (CommunicationToolFormatter.self, ["done", "task_completed", "need_more_information", "need_info"]),
+        ]
+
+        #expect(families.flatMap(\.1).sorted() == ToolType.allCases.map(\.rawValue).sorted())
+        for (expectedType, names) in families {
+            for name in names {
+                let tool = try #require(ToolType(rawValue: name))
+                let formatter = registry.formatter(for: tool)
+                #expect(type(of: formatter) == expectedType, "\(name)")
+                #expect(formatter.toolType == tool)
+                let named = try #require(registry.formatter(for: name))
+                #expect(named as AnyObject === formatter as AnyObject, "\(name)")
+            }
+        }
+        #expect(registry.formatter(for: "unknown_tool") == nil)
+    }
+
+    @Test
     func `routes dock tools to dock formatter`() {
         let registry = ToolFormatterRegistry()
 

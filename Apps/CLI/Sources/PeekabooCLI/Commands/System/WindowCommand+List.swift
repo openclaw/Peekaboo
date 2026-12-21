@@ -27,13 +27,10 @@ extension WindowCommand {
 
             do {
                 let appIdentifier = try self.resolveApplicationIdentifier()
-                // First find the application to get its info
-                let appInfo = try await self.services.applications.findApplication(identifier: appIdentifier)
-
-                let target = WindowTarget.application(appIdentifier)
-                let inventory = try await WindowServiceBridge.mutationInventory(
+                let (appInfo, inventory) = try await WindowServiceBridge.presentationInventory(
+                    applications: self.services.applications,
                     windows: self.services.windows,
-                    target: target
+                    identifier: appIdentifier
                 )
                 let rawWindows = inventory.items
                 let windows = ObservationTargetResolver.filteredWindows(from: rawWindows, mode: .list)

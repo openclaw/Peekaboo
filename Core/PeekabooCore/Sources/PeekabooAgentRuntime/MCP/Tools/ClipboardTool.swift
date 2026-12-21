@@ -176,7 +176,7 @@ public struct ClipboardTool: MCPTool {
             throw DesktopActionFailure.preDispatchRefusal(
                 reason: .invalidRequest,
                 message: "Clipboard set was refused before dispatch.",
-                hint: "Provide text, file_path, or data_base64+uti with valid data.",
+                hint: "Provide exactly one of text, file_path, or data_base64+uti. Use alsoText for companion text.",
                 causeDescription: error.localizedDescription)
         }
         let actionResult = try self.context.clipboard.setResult(request)
@@ -241,31 +241,39 @@ public struct ClipboardTool: MCPTool {
     // MARK: - Helpers
 
     private func makeWriteRequest(arguments: ToolArguments) throws -> ClipboardWriteRequest {
-        if let text = arguments.getString("text") {
-            return try ClipboardPayloadBuilder.textRequest(
-                text: text,
-                alsoText: arguments.getString("alsoText"),
-                allowLarge: arguments.getBool("allowLarge") ?? false)
-        }
+        let text = arguments.getValue(for: "text")
+        let filePath = arguments.getValue(for: "file_path")
+        let base64 = arguments.getValue(for: "data_base64")
+        let alsoText = arguments.getString("alsoText")
+        let allowLarge = arguments.getBool("allowLarge") ?? false
 
-        if let filePath = arguments.getString("file_path") {
-            let url = ClipboardPathResolver.fileURL(from: filePath)
+        switch (text, filePath, base64) {
+        case let (.string(text)?, nil, nil):
+            return try ClipboardPayloadBuilder.textRequest(text: text, alsoText: alsoText, allowLarge: allowLarge)
+        case let (nil, .string(filePath)?, nil):
+            let uti = try arguments.getValue(for: "uti").map { value in
+                guard case let .string(identifier) = value, let type = UTType(identifier) else {
+                    throw ClipboardServiceError.writeFailed("Provide a valid file UTI or omit uti to infer the type.")
+                }
+                return type
+            }
             return try ClipboardPayloadBuilder.dataRequest(
-                fileURL: url,
-                alsoText: arguments.getString("alsoText"),
-                allowLarge: arguments.getBool("allowLarge") ?? false)
-        }
-
-        if let b64 = arguments.getString("data_base64"), let utiId = arguments.getString("uti") {
+                fileURL: ClipboardPathResolver.fileURL(from: filePath),
+                uti: uti,
+                alsoText: alsoText,
+                allowLarge: allowLarge)
+        case let (nil, nil, .string(base64)?):
+            guard case let .string(identifier)? = arguments.getValue(for: "uti") else {
+                throw ClipboardServiceError.writeFailed("data_base64 requires uti.")
+            }
             return try ClipboardPayloadBuilder.base64Request(
-                base64: b64,
-                utiIdentifier: utiId,
-                alsoText: arguments.getString("alsoText"),
-                allowLarge: arguments.getBool("allowLarge") ?? false)
+                base64: base64,
+                utiIdentifier: identifier,
+                alsoText: alsoText,
+                allowLarge: allowLarge)
+        default:
+            throw ClipboardServiceError.writeFailed("Provide exactly one of text, file_path, or data_base64+uti.")
         }
-
-        throw ClipboardServiceError.writeFailed(
-            "Provide text, file_path, or data_base64+uti to set the clipboard.")
     }
 
     private func meta(result: ClipboardReadResult, filePath: String?, extra: [String: Value] = [:]) -> Value {

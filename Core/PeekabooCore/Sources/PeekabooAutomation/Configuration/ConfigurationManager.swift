@@ -1,4 +1,5 @@
 import Foundation
+import os
 import PeekabooFoundation
 import Tachikoma
 
@@ -18,7 +19,20 @@ import Tachikoma
 public final class ConfigurationManager: @unchecked Sendable {
     public static let shared = ConfigurationManager()
 
+    @TaskLocal private static var emittedDiagnostics: OSAllocatedUnfairLock<Set<String>>?
+
+    @_spi(CLI)
+    @MainActor
+    public static func withDeduplicatedDiagnostics(_ operation: @MainActor () async throws -> Void) async rethrows {
+        try await self.$emittedDiagnostics.withValue(OSAllocatedUnfairLock(initialState: [])) {
+            try await operation()
+        }
+    }
+
     func emitDiagnostic(_ message: String) {
+        if let emitted = Self.emittedDiagnostics, !emitted.withLock({ $0.insert(message).inserted }) {
+            return
+        }
         try? FileHandle.standardError.write(contentsOf: Data("\(message)\n".utf8))
     }
 

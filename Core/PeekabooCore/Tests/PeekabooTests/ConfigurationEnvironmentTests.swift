@@ -76,6 +76,27 @@ struct ConfigurationManagerEnvironmentTests {
         }
     }
 
+    @Test(arguments: [
+        #"{"agent":{"maxTokens":1/**/2}}"#,
+        #"{"agent":{"showThoughts":tr/**/ue}}"#,
+        "{} /* unfinished",
+    ])
+    func `malformed comments fail loading`(json: String) throws {
+        try withIsolatedConfigurationEnvironment { directory in
+            try Data(json.utf8).write(to: directory.appendingPathComponent("config.json"))
+            #expect(self.manager.loadConfiguration() == nil)
+        }
+    }
+
+    @Test
+    func `comments preserve quoted text and carriage returns`() throws {
+        try withIsolatedConfigurationEnvironment { directory in
+            let json = "// header\r" + #"{"defaults":{"savePath":"https://example.org/🦞\"/*literal*/"}} /* end */"#
+            try Data(json.utf8).write(to: directory.appendingPathComponent("config.json"))
+            #expect(self.manager.loadConfiguration()?.defaults?.savePath == #"https://example.org/🦞"/*literal*/"#)
+        }
+    }
+
     @Test(arguments: ["type", "syntax", "number"])
     func `configuration decoding warnings omit expanded credential values`(failure: String) throws {
         let key = "PEEKABOO_OWNED_FAKE_CONFIG_TOKEN"

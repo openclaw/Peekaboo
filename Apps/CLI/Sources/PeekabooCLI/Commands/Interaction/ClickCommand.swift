@@ -656,9 +656,10 @@ struct ClickCommand: ActionOutputFormattable, ErrorHandlingCommand, OutputFormat
             )
             let foregroundTarget = Self.foregroundMouseTarget(for: target, resolvedPoint: resolvedPoint)
             if resolvedPoint != nil {
-                // The synthetic click lands wherever the frontmost window is; enforce that the
-                // focus step actually brought the snapshot's app to the front (see #90).
-                try await self.verifyFocusForElementClick(snapshotId: effectiveSnapshotId)
+                try await self.verifyFocusForElementClick(
+                    snapshotId: effectiveSnapshotId,
+                    selectedWindow: context.explicitWindowResolution
+                )
             }
             let foregroundSnapshotId: String? = if case .coordinates = foregroundTarget {
                 nil
@@ -728,37 +729,31 @@ struct ClickCommand: ActionOutputFormattable, ErrorHandlingCommand, OutputFormat
         }
     }
 
-    /// Foreground element clicks are synthesized at screen coordinates; fail loudly when the
-    /// snapshot's application is not frontmost so the click cannot land in another app.
-    private func verifyFocusForElementClick(snapshotId: String?) async throws {
-        guard self.focusOptions.autoFocus else {
-            return
-        }
-        guard let snapshotId,
-              let detectionResult = try? await services.snapshots.getDetectionResult(snapshotId: snapshotId),
-              let windowContext = detectionResult.metadata.windowContext
-        else {
-            return
-        }
-
-        let targetApp = windowContext.applicationBundleId ?? windowContext.applicationName
-        let targetPID = windowContext.applicationProcessId
-        guard targetApp != nil || targetPID != nil else {
-            return
+    private func verifyFocusForElementClick(
+        snapshotId: String?,
+        selectedWindow: InteractionWindowResolution?
+    ) async throws {
+        guard self.focusOptions.autoFocus else { return }
+        var captured: WindowContext?
+        if let snapshotId {
+            captured = try await SnapshotValidation.requireDetectionResult(
+                snapshotId: snapshotId,
+                snapshots: self.services.snapshots
+            ).metadata.windowContext
         }
 
-        let frontmostInfo = try? await self.services.applications.getFrontmostApplication()
-        let frontmost = FrontmostApplicationIdentity(application: frontmostInfo)
-        if let message = CoordinateClickFocusVerifier.mismatchMessage(
-            targetApp: targetApp,
-            targetPID: targetPID,
-            frontmost: frontmost
-        ) {
-            self.outputLogger.warn(
-                "Foreground element click focus mismatch. Frontmost is \(frontmost.displayDescription)."
-            )
-            throw PeekabooError.clickFailed(message)
+        let explicitPID = try self.target.resolveExplicitPIDObservationTarget()
+        let selectedID = selectedWindow?.windowInfo.windowID
+        if let selectedID, let id = captured?.windowID, selectedID != id {
+            throw PeekabooError.clickFailed("Snapshot window \(id) differs from selected window \(selectedID).")
         }
+        try await self.verifyForegroundClickFocus(
+            targetApp: captured?.applicationBundleId ?? captured?.applicationName ?? self.target.app,
+            targetPID: captured?.applicationProcessId,
+            selectedPID: explicitPID ?? selectedWindow?.targetProcessIdentifier,
+            targetWindowID: captured?.windowID ?? selectedID,
+            targetWindowTitle: captured?.windowTitle ?? selectedWindow?.windowInfo.title
+        )
     }
 
     private func focusAndVerifyCoordinateClick(_ resolution: InteractionCoordinateResolution) async throws {
@@ -771,7 +766,12 @@ struct ClickCommand: ActionOutputFormattable, ErrorHandlingCommand, OutputFormat
             coordinateResolution: resolution
         )
         if !self.usesBackgroundDelivery {
-            try await self.verifyFocusForCoordinateClick(coordinateResolution: resolution)
+            try await self.verifyForegroundClickFocus(
+                targetApp: resolution.targetApplicationName ?? self.target.app,
+                targetPID: resolution.targetProcessIdentifier ?? self.target.pid,
+                targetWindowID: resolution.targetWindowID,
+                targetWindowTitle: resolution.targetWindowTitle
+            )
         }
     }
 

@@ -78,10 +78,18 @@ without it, the client does not request that fallback, while ordinary `AXPress` 
 - When no `--snapshot` is provided, element/query clicks may use the most recent snapshot. Foreground global coordinates remain snapshot-free. Background coordinates never infer ownership at dispatch time: they resolve through the explicit capture snapshot and pass its exact receipt through the automation/Bridge boundary.
 - A result with `requires_fresh_observation: true`, or a host that cannot return a canonical outcome, consumes that snapshot for mutation. Reusing its ID for another click, action, value change, or targeted scroll returns `SNAPSHOT_STALE` before dispatch; run `peekaboo see` and use the new ID. Read-only inspection of the old snapshot remains available for diagnostics.
 - Background element/query clicks re-resolve cached elements in the target process and exact snapshot window, then invoke their AX action; when the element cannot be re-resolved, the adjusted snapshot point is hit-tested and the AX element found there is pressed. Mismatched process/window selectors and unverifiable window snapshots are rejected. Run `peekaboo see` first when you need fresh element IDs or target metadata.
-- Foreground element-based clicks call `AutomationServiceBridge.waitForElement` with the supplied timeout so you don’t have to insert manual sleeps. Helpful hints are printed when timeouts expire.
-- `--foreground` enforces focus just before the click by `ensureFocused`; it will hop Spaces if necessary unless you pass `--no-auto-focus`. The element's screen point is then clicked with real synthetic mouse events, and the command verifies the target app is frontmost before dispatching so the click cannot land in another app.
+- Foreground element-based clicks without modifiers wait up to `--wait-for` for a match. Over Bridge, the host receives the same wait duration. The client allows five extra seconds for transport and response processing, or keeps its usual 10-second timeout if that is longer.
+- `--foreground` enforces focus just before the click by `ensureFocused`; it will hop Spaces if necessary unless you pass `--no-auto-focus`. After waiting for an element or query, it checks the frontmost app and any captured window ID before sending real synthetic mouse events to the element's screen point. A known PID must match even when two instances share a name or bundle ID. If the captured window is no longer focused or Peekaboo cannot verify focus, the click fails without sending mouse events. `--no-auto-focus` skips focus setup and this element check.
 - Background AX clicks require Accessibility permission; routed background right/double/middle/triple clicks also require Event Synthesizing permission. Protocol 1.30 plus the `statelessClickVariants` host capability is required before middle/triple payloads are encoded, so protocol 1.29 and capability-missing hosts are refused before dispatch. Exact-window pinning rejects vanished/reused windows and points outside current bounds before native dispatch.
 - JSON output reports `clickedElement`, `clickType`, input coordinates, resolved screen coordinates, coordinate space, target window metadata, wait time, execution time, `verified`/`effect` for routed pointer delivery, and `targetPoint` diagnostics. Element/query `targetPoint` includes the original snapshot midpoint, the final resolved point, the snapshot ID, and whether a moved-window adjustment was applied.
+
+### Foreground element focus recovery
+
+When a caller passes an element ID or query directly to `ClickService`, a synthetic single click can recover
+focus for a verified editable field. If policy allows it, Peekaboo prefers a verified `AXFocused` write.
+For SwiftUI fields with offset frames, each additional click requires a hit on the original field in the same
+foreground window. Cancellation or a change of focus stops recovery. Coordinate clicks, including CLI targets
+already resolved to a screen point, skip this recovery.
 
 ## Examples
 ```bash

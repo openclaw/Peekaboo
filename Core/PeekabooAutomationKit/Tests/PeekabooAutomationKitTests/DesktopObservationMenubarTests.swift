@@ -731,6 +731,28 @@ extension DesktopObservationMenubarTests {
         XCTAssertEqual(snapshot.windowInfoByID[1]?.ownerName, "Other")
     }
 
+    func testOwnerPopoverSnapshotRejectsHiddenAndUnrelatedWindows() {
+        let bounds = CGRect(x: 1100, y: 860, width: 300, height: 220)
+        let status = Self.windowInfo(
+            id: 777, ownerPID: 11, ownerName: "Extra",
+            bounds: CGRect(x: 1200, y: 0, width: 22, height: 24), layer: 25)
+        var hidden = Self.windowInfo(id: 1, ownerPID: 11, ownerName: "Extra", bounds: bounds)
+        hidden[kCGWindowIsOnscreen as String] = false
+        var transparent = Self.windowInfo(id: 2, ownerPID: 11, ownerName: "Extra", bounds: bounds)
+        transparent[kCGWindowAlpha as String] = 0.0
+        let unrelated = Self.windowInfo(id: 3, ownerPID: 22, ownerName: "Other", title: "Extra Menu", bounds: bounds)
+        let popover = Self.windowInfo(id: 4, ownerPID: 11, ownerName: "Extra", bounds: bounds, layer: 101)
+        let windows = [status, hidden, transparent, unrelated, popover]
+        let snapshot = ObservationMenuBarWindowCatalog.snapshot(
+            windowList: windows, screens: [Self.primaryScreen()], ownerPID: 11)
+
+        XCTAssertEqual(snapshot.candidates.map(\.windowID), [4])
+        XCTAssertEqual(ObservationMenuBarWindowCatalog.windowIDsForPID(
+            ownerPID: 11, windowList: windows), [777, 1, 2, 4])
+        XCTAssertEqual(ObservationMenuBarWindowCatalog.windowIDsMatchingOwnerNameOrTitle(
+            "Extra Menu", windowList: windows), [3])
+    }
+
     func testMenuBarWindowCatalogFindsWindowIDsByOwnerAndTitle() {
         let windows = [
             Self.windowInfo(

@@ -32,6 +32,16 @@ import Foundation
 }
 
 @_spi(Testing) public enum ElementLabelResolver {
+    static let descendantDepth = 3
+    static let textualRoles: Set<String> = [
+        "axstatictext",
+        "axtext",
+        "axbutton",
+        "axlink",
+        "axdescription",
+        "axunknown",
+    ]
+
     @_spi(Testing) public static func resolve(
         info: ElementLabelInfo,
         childTexts: [String],
@@ -88,6 +98,10 @@ import Foundation
         }
 
         return true
+    }
+
+    static func descendantText(title: String?, label: String?, stringValue: String?, description: String?) -> String? {
+        self.firstNonGeneric(candidates: [title, label, stringValue, description])
     }
 
     private static func firstNonGeneric(candidates: [String?]) -> String? {

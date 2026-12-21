@@ -188,9 +188,9 @@ struct AgentCommandValidationIntegrationTests {
         #expect(result.stdout.contains("Session not found or expired"))
     }
 
-    @Test
+    @Test(arguments: [false, true])
     @MainActor
-    func `Taskless piped resume reports step exhaustion once and fails`() async throws {
+    func `Taskless piped resume reports step exhaustion once and fails`(explicit: Bool) async throws {
         try await self.withIsolatedAgentEnvironment { sessionDirectory in
             let provider = CLIResumableStepLimitProvider()
             let configuration = TachikomaConfiguration(loadFromEnvironment: false)
@@ -235,9 +235,10 @@ struct AgentCommandValidationIntegrationTests {
                 updatedAt: now
             ))
 
+            let arguments = ["agent", "resume"] + (explicit ? [sessionId] : []) + ["--max-steps", "1"]
             let result = try await self.withInteractiveOutput {
                 try await InProcessCommandRunner.run(
-                    ["agent", "resume", sessionId, "--max-steps", "1"],
+                    arguments,
                     services: services,
                     standardInput: "Continue the task\n"
                 )
@@ -497,14 +498,14 @@ struct AgentCommandValidationIntegrationTests {
             )
             let command = try AgentCommand.parse([])
 
-            let defaultLabel = await command.describeChatModel(
+            let defaultLabel = command.describeChatModel(
                 nil,
-                sessionId: nil,
+                session: nil,
                 agentService: agentService
             )
-            let requestedLabel = await command.describeChatModel(
+            let requestedLabel = command.describeChatModel(
                 model,
-                sessionId: nil,
+                session: nil,
                 agentService: agentService
             )
 

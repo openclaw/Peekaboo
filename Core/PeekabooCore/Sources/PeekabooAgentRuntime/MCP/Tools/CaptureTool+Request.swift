@@ -1,6 +1,6 @@
 import CoreGraphics
 import Foundation
-import PeekabooAutomationKit
+@_spi(Capture) import PeekabooAutomationKit
 import PeekabooFoundation
 import TachikomaMCP
 
@@ -123,11 +123,11 @@ private struct CaptureInput: Codable {
 extension CaptureRequest {
     fileprivate static func constraints(from input: CaptureInput) throws -> CaptureConstraints {
         let diffStrategy = try CaptureToolArgumentResolver.diffStrategy(from: input.diffStrategy)
-        return CaptureConstraints(
+        return try CaptureConstraints(
             highlight: input.highlightChanges ?? false,
             maxFrames: input.maxFrames ?? 800,
             maxMb: input.maxMb,
-            resolutionCap: input.resolutionCap ?? 1440,
+            resolutionCap: CaptureOptions.resolvedResolutionCap(input.resolutionCap),
             diffStrategy: diffStrategy,
             diffBudget: input.diffBudgetMs ?? (diffStrategy == .quality ? 30 : nil))
     }
