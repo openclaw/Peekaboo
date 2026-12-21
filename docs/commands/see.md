@@ -204,10 +204,10 @@ Returned `ui_elements[].bounds` are clipped and translated into ROI-local logica
 Modern browsers sometimes keep keyboard focus in the omnibox, which means embedded forms never expose their `AXTextField` nodes to accessibility clients. Peekaboo does not alter focus during ordinary observation. If a browser-native AX inspection is required and DOM-based browser automation is unavailable, pass `--web-focus` (or MCP `web_focus: true`) to enable this retry:
 
 1. `peekaboo see` performs a normal accessibility traversal.
-2. If **zero** text fields are detected and web focus was explicitly enabled, the command locates the dominant `AXWebArea` (or equivalent) inside the target window and performs `AXPress`.
-3. The traversal runs **one more time**. If the web view exposes its inputs after gaining focus, they now appear in the JSON output.
+2. If the tree contains at most 20 elements and **zero** text fields, Peekaboo searches only the selected window for an `AXWebArea` or equivalent. Before sending a single `AXPress`, it checks that the web area belongs to that window and process and that the process generation and window bounds still match.
+3. After a successful press, the traversal runs **one more time**. If the web view exposes its inputs after gaining focus, they now appear in the JSON output.
 
-This fallback only runs inside the resolved window (it won’t hop between windows) and logs a debug entry when it fires. Prefer the `browser` tool for Chrome page content because its DOM/accessibility inspection does not need to focus the macOS window.
+Peekaboo skips the press if ownership is uncertain, the request is cancelled, or the detection deadline has passed. Prefer the `browser` tool for Chrome page content because its DOM/accessibility inspection does not need to focus the macOS window.
 
 ## JSON output primer
 

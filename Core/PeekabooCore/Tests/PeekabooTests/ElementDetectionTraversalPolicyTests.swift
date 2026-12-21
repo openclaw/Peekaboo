@@ -39,10 +39,10 @@ struct ElementDetectionTraversalPolicyTests {
             hasTextField: false))
     }
 
-    @Test
-    func `Attempt limit skips fallback`() {
+    @Test(arguments: [1, 2])
+    func `The second traversal cannot trigger another press`(attempt: Int) {
         #expect(!AXTraversalPolicy.shouldAttemptWebFocusFallback(
-            attempt: 2,
+            attempt: attempt,
             allowWebFocus: true,
             detectedElementCount: 3,
             hasTextField: false))
