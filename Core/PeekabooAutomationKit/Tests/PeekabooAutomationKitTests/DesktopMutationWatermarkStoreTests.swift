@@ -1,9 +1,38 @@
 import Foundation
+import os
 import Testing
 @testable import PeekabooAutomationKit
 
 @MainActor
 struct DesktopMutationWatermarkStoreTests {
+    @Test
+    func `ordinary completion reads legacy watermark once`() throws {
+        let root = Self.temporaryDirectory(named: "completion-reads")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let reads = OSAllocatedUnfairLock(initialState: 0)
+        let store = DesktopMutationWatermarkStore(
+            directoryURL: root,
+            processStartIdentityProvider: { _ in 1 },
+            watermarkReader: { url in
+                reads.withLock { $0 += 1 }
+                return try Data(contentsOf: url)
+            })
+        let cutoff = Date()
+        try store.advance(through: cutoff)
+        let cycles = 1000
+        var completionReads = 0
+        for cycle in 1...cycles {
+            let mutation = try store.beginMutation()
+            let before = reads.withLock { $0 }
+            let completion = try store.completeMutation(mutation, through: cutoff)
+            completionReads += reads.withLock { $0 } - before
+            #expect(completion.cutoff == cutoff)
+            #expect(completion.allowsObservationPreservation)
+            #expect(completion.preservationFence.relevantGeneration == UInt64(cycle + 1))
+        }
+        #expect(completionReads == cycles)
+    }
+
     @Test
     func `watermark persists across store instances and never regresses`() throws {
         let root = Self.temporaryDirectory(named: "restart")
@@ -51,6 +80,29 @@ struct DesktopMutationWatermarkStoreTests {
 
         let recovered = try #require(store.effectiveWatermark())
         #expect(recovered > oldCutoff)
+    }
+
+    @Test
+    func `completion reconciles legacy drift after begin`() throws {
+        let root = Self.temporaryDirectory(named: "completion-drift")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = DesktopMutationWatermarkStore(directoryURL: root)
+        let cutoff = Date()
+        try store.advance(through: cutoff)
+        let mutation = try store.beginMutation()
+        let foreignCutoff = cutoff.addingTimeInterval(10)
+        let record = """
+        {"version":1,"cutoffReferenceDateSeconds":\(foreignCutoff.timeIntervalSinceReferenceDate),
+         "completionGeneration":99}
+        """
+        try Data(record.utf8).write(to: store.watermarkURL, options: .atomic)
+
+        let completion = try store.completeMutation(mutation, through: cutoff)
+
+        #expect(!completion.allowsObservationPreservation)
+        #expect(completion.cutoff == foreignCutoff)
+        #expect(completion.preservationFence.relevantGeneration == 100)
+        #expect(store.isPreservationFenceCurrent(completion.preservationFence))
     }
 
     @Test

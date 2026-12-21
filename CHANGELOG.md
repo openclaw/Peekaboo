@@ -48,6 +48,8 @@
 - Show names such as “Allow” in `see --tree` and MCP `inspect_ui` when a button exposes its text only through a child element. #1295.
 - Let long `peekaboo press --hold` requests finish over the Bridge without releasing the key early at the default 10-second timeout. #1293.
 - Stop `click --foreground` from clicking an element in another instance of the same app or a different window when focus changes. #1296.
+- Reduce disk reads after desktop actions and speed up window listing when many windows share the same bounds. #1302.
+- Give `menubar click --verify` its full popover polling time when macOS is slow to list displays. #1303.
 - Keep `--json` output to one result when debugging the Agent terminal or editing configuration. `config edit --print-path --json` returns `data.path`, and `config edit --json` exits 1 if the edited file is invalid. #1294.
 
 ## 4.9.12 - 2026-12-13

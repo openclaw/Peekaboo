@@ -324,6 +324,60 @@ struct WindowListIndexNormalizationTests {
         #expect(merged.unmaterializedAXDescriptorCount == 2)
     }
 
+    @Test(arguments: [10, 50, 100], [0, 1, 2])
+    func `identical frames preserve titles and coverage`(count: Int, owners: Int) {
+        let bounds = CGRect(x: 40, y: 50, width: 700, height: 500)
+        let windows = (0..<count).map { index in
+            ServiceWindowInfo(
+                windowID: 500 + index,
+                title: index < owners ? "Fixture" : "",
+                bounds: bounds,
+                index: index,
+                observationCapability: .pixelsOnly(reason: .noMatchingAccessibilityWindow))
+        }
+        let descriptor = WindowEnumerationContext.AXWindowDescriptor(
+            windowID: nil,
+            title: "Fixture",
+            bounds: bounds,
+            standaloneInfo: nil)
+
+        let merged = WindowEnumerationContext.mergeWindowInventory(
+            cgWindows: windows,
+            axDescriptors: Array(repeating: descriptor, count: count))
+
+        #expect(merged.windows == windows)
+        #expect(merged.unmaterializedAXDescriptorCount == count - (owners == 1 ? 1 : 0))
+    }
+
+    @Test(arguments: [false, true])
+    func `duplicate rows exclude only their own window ID from title ownership`(otherOwner: Bool) {
+        let bounds = CGRect(x: 40, y: 50, width: 700, height: 500)
+        let untitled = ServiceWindowInfo(windowID: 500, title: "", bounds: bounds)
+        let owner = ServiceWindowInfo(windowID: 500, title: "Fixture", bounds: bounds)
+        let peer = ServiceWindowInfo(
+            windowID: 501,
+            title: otherOwner ? "Fixture" : "",
+            bounds: bounds,
+            observationCapability: .pixelsOnly(reason: .noMatchingAccessibilityWindow))
+        let descriptor = WindowEnumerationContext.AXWindowDescriptor(
+            windowID: nil,
+            title: "Fixture",
+            bounds: bounds,
+            standaloneInfo: nil)
+
+        let merged = WindowEnumerationContext.mergeWindowInventory(
+            cgWindows: [untitled, owner, owner, peer],
+            axDescriptors: [descriptor])
+
+        let expected = ServiceWindowInfo(
+            windowID: 500,
+            title: otherOwner ? "" : "Fixture",
+            bounds: bounds,
+            observationCapability: .pixelsOnly(reason: .noMatchingAccessibilityWindow))
+        #expect(merged.windows == [expected, peer])
+        #expect(merged.unmaterializedAXDescriptorCount == (otherOwner ? 1 : 0))
+    }
+
     @Test
     func `one titled CG row cannot account for two AX descriptors without IDs`() {
         let bounds = CGRect(x: 40, y: 50, width: 700, height: 500)
