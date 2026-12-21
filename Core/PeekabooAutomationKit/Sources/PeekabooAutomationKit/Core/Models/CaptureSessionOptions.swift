@@ -1,5 +1,6 @@
 import CoreGraphics
 import Foundation
+import PeekabooFoundation
 
 /// Target scope for capture sessions.
 public struct CaptureScope: Codable, Sendable, Equatable {
@@ -58,6 +59,17 @@ public struct CaptureOptions: Sendable, Equatable {
     public let resolutionCap: CGFloat?
     public let diffStrategy: DiffStrategy
     public let diffBudgetMs: Int?
+
+    @_spi(Capture) public static func resolvedResolutionCap(_ requested: Double?) throws -> CGFloat {
+        let cap = requested ?? 1440
+        guard cap.isFinite, cap > 0 else {
+            throw PeekabooError.invalidInput("resolution-cap must be a positive finite value")
+        }
+        guard cap >= 1, cap <= Double(Int32.max) else {
+            throw PeekabooError.invalidInput("resolution-cap must be between 1 and \(Int32.max) pixels")
+        }
+        return CGFloat(cap.rounded(.down))
+    }
 
     public enum DiffStrategy: String, Codable, Sendable {
         case fast

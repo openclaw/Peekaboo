@@ -333,9 +333,7 @@ struct RuntimeHostPermissionRankingTests {
                 supportedOperations: [.daemonStatus]
             )
             let status = PeekabooDaemonStatus(running: true, pid: 4242, mode: .auto)
-            self.peer = try ScriptedBridgePeer(responses: (0..<8).flatMap { _ in
-                [.handshake(controlHandshake), .daemonStatus(status)]
-            })
+            self.peer = try ScriptedBridgePeer(responses: [.handshake(controlHandshake), .daemonStatus(status)])
             self.daemonHandshake = BridgeTestFixtures.handshake(
                 negotiatedVersion: PeekabooBridgeConstants.protocolVersion,
                 supportedOperations: operations,
@@ -361,7 +359,8 @@ struct RuntimeHostPermissionRankingTests {
 
         func resolve(_ options: CommandRuntimeOptions, environment: [String: String] = [:]) async throws
         -> RuntimeHostResolver.Resolution {
-            let dependencies = ScreenCaptureKitOwnerRuntimeTests.inertDependencies(
+            let client = PeekabooBridgeClient(socketPath: self.peer.socketPath)
+            let dependencies = RuntimeHostResolver.Dependencies(
                 makeLocalServices: { _ in OwnerPolicyFixtureServices(ownerAware: true) },
                 claimScreenCaptureKitOwner: { fatalError("No capture ownership claims") },
                 inspectScreenCaptureKitOwner: { nil },
@@ -391,6 +390,9 @@ struct RuntimeHostPermissionRankingTests {
                         candidates: explicitSocket != nil || surviving ? [daemon] : [daemon, gui]
                     )
                 },
+                snapshotAffinityProbe: { candidate, _, _, _ in
+                    candidate.socketPath == self.peer.socketPath ? .owner : .missing
+                },
                 makeRemoteHandshakeCache: {
                     RuntimeHostResolver.RemoteHandshakeCache(
                         identity: .init(
@@ -398,9 +400,11 @@ struct RuntimeHostPermissionRankingTests {
                             teamIdentifier: nil,
                             processIdentifier: 123
                         ),
-                        handshakeProvider: { candidate, _ in
+                        clientFactory: { $0 == self.peer.socketPath ? client : PeekabooBridgeClient(socketPath: $0) },
+                        handshakeProvider: { candidate, identity in
                             self.handshakePaths.append(candidate.socketPath)
                             if candidate.socketPath == self.peer.socketPath {
+                                _ = try await client.handshake(client: identity)
                                 return self.daemonHandshake
                             }
                             if self.guiUnavailable {
@@ -410,9 +414,8 @@ struct RuntimeHostPermissionRankingTests {
                         }
                     )
                 },
-                snapshotAffinityProbe: { candidate, _, _, _ in
-                    candidate.socketPath == self.peer.socketPath ? .owner : .missing
-                }
+                makeRemoteServices: ScreenCaptureKitOwnerRuntimeTests.makeInertRemoteServices,
+                fetchDaemonStatus: { _ in .init(running: true, pid: 4242, mode: .auto) }
             )
             return try await RuntimeHostResolver.resolveServices(
                 options: options, environment: environment, configurationInput: nil, dependencies: dependencies

@@ -142,6 +142,41 @@ struct AppToolLifecyclePinningTests {
             processStartIdentity: 71))
     }
 
+    @Test(arguments: [MCPToolExecutionPolicy.backgroundOnly, .foregroundAllowed])
+    @MainActor
+    func `quit all with one selected app refuses before target authorization`(
+        policy: MCPToolExecutionPolicy) async throws
+    {
+        let service = LifecyclePinningApplicationService(applications: [
+            ServiceApplicationInfo(
+                processIdentifier: 4070,
+                processStartIdentity: 70,
+                bundleIdentifier: "dev.example.Editor",
+                name: "Editor",
+                activationPolicy: .regular),
+            ServiceApplicationInfo(
+                processIdentifier: 4071,
+                processStartIdentity: 71,
+                bundleIdentifier: "dev.example.Viewer",
+                name: "Viewer",
+                activationPolicy: .regular),
+        ])
+        let context = await MCPToolTestHelpers.makeContext(applications: service, executionPolicy: policy)
+
+        for (key, value) in [("name", "Editor"), ("bundleId", "dev.example.Editor")] {
+            let response = try await context.execute(
+                tool: AppTool(context: context),
+                arguments: ToolArguments(raw: ["action": "quit", key: value, "all": true]))
+
+            #expect(service.mutationInventoryCount == 0)
+            #expect(service.findCalls.isEmpty)
+            #expect(service.quitCalls.isEmpty)
+            #expect(service.terminationCount == 0)
+            #expect(response.isError)
+            try MCPToolTestHelpers.expectCanonicalRefusalMetadata(reason: .invalidRequest, in: response)
+        }
+    }
+
     @Test
     @MainActor
     func `single quit pins the process resolved before mutation`() async throws {

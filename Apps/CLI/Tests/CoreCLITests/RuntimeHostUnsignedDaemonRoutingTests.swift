@@ -15,6 +15,7 @@ struct RuntimeHostUnsignedDaemonRoutingTests {
         #expect(fixture.launches.isEmpty)
         #expect(resolution.selectedRemoteSocketPath == nil)
         #expect(resolution.hostDescription.contains("auto-start skipped"))
+        #expect(fixture.signingChecks == 1)
     }
 
     @Test(arguments: [false, true], [false, true])
@@ -82,6 +83,7 @@ struct RuntimeHostUnsignedDaemonRoutingTests {
         }
         #expect(error?.isLocalHostAuthenticationFailure == true)
         #expect(error?.message.contains(PeekabooBridgeSigningDiagnostics.unsignedBuildHint) == true)
+        #expect(fixture.signingChecks == 1)
         #expect(fixture.launches.isEmpty)
     }
 
@@ -125,6 +127,7 @@ struct RuntimeHostUnsignedDaemonRoutingTests {
     }
 
     private final class Fixture {
+        var signingChecks = 0
         let socketPath = "/fixture/daemon.sock"
         let exactBuild: Bool
         let releaseSigned: Bool
@@ -218,7 +221,10 @@ struct RuntimeHostUnsignedDaemonRoutingTests {
                     }
                     return nil
                 },
-                currentProcessIsReleaseSigned: { self.releaseSigned }
+                currentProcessIsReleaseSigned: {
+                    self.signingChecks += 1
+                    return self.releaseSigned
+                }
             )
             return try await RuntimeHostResolver.resolveServices(
                 options: options, environment: environment, configurationInput: nil, dependencies: dependencies

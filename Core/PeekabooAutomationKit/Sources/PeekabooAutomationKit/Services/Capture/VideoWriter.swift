@@ -177,7 +177,7 @@ final class VideoWriter: @unchecked Sendable {
             bitsPerComponent: 8,
             bytesPerRow: CVPixelBufferGetBytesPerRow(buffer),
             space: CGColorSpaceCreateDeviceRGB(),
-            bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue)
+            bitmapInfo: CGBitmapInfo.byteOrder32Little.rawValue | CGImageAlphaInfo.premultipliedFirst.rawValue)
         else {
             CVPixelBufferUnlockBaseAddress(buffer, [])
             throw PeekabooError.captureFailed("Failed to create the video frame drawing context")

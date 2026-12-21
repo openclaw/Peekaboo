@@ -520,121 +520,6 @@ enum BackgroundInputDriver {
         event.setIntegerValueField(.eventTargetUnixProcessID, value: Int64(targetProcessIdentifier))
     }
 
-    static func textByReplacingSelection(
-        in currentText: String,
-        selection: CFRange?,
-        replacement: String) -> (text: String, cursorLocation: Int)
-    {
-        guard let selection,
-              selection.location >= 0,
-              selection.length >= 0
-        else {
-            return (currentText + replacement, currentText.utf16.count + replacement.utf16.count)
-        }
-
-        let utf16 = currentText.utf16
-        guard let startUTF16 = utf16.index(
-            utf16.startIndex,
-            offsetBy: selection.location,
-            limitedBy: utf16.endIndex),
-            let endUTF16 = utf16.index(
-                startUTF16,
-                offsetBy: selection.length,
-                limitedBy: utf16.endIndex),
-            let start = String.Index(startUTF16, within: currentText),
-            let end = String.Index(endUTF16, within: currentText)
-        else {
-            return (currentText + replacement, currentText.utf16.count + replacement.utf16.count)
-        }
-
-        let updated = currentText.replacingCharacters(in: start..<end, with: replacement)
-        return (updated, selection.location + replacement.utf16.count)
-    }
-
-    static func cursorLocationMovingLeft(from selection: CFRange, in text: String) -> Int {
-        if selection.length > 0 {
-            return selection.location
-        }
-        guard selection.location > 0,
-              let cursor = self.stringIndex(in: text, utf16Offset: selection.location)
-        else {
-            return max(0, selection.location - 1)
-        }
-
-        return text.index(before: cursor).utf16Offset(in: text)
-    }
-
-    static func cursorLocationMovingRight(from selection: CFRange, in text: String) -> Int {
-        if selection.length > 0 {
-            return selection.location + selection.length
-        }
-        let textLength = text.utf16.count
-        guard selection.location < textLength,
-              let cursor = self.stringIndex(in: text, utf16Offset: selection.location)
-        else {
-            return min(textLength, selection.location + 1)
-        }
-
-        return text.index(after: cursor).utf16Offset(in: text)
-    }
-
-    private static func clampedSelection(_ selection: CFRange?, textLength: Int) -> CFRange {
-        guard let selection,
-              selection.location >= 0,
-              selection.length >= 0
-        else {
-            return CFRange(location: textLength, length: 0)
-        }
-
-        let location = min(selection.location, textLength)
-        let length = min(selection.length, textLength - location)
-        return CFRange(location: location, length: length)
-    }
-
-    private static func deletionRangeBeforeSelection(_ selection: CFRange, in text: String) -> CFRange? {
-        if selection.length > 0 {
-            return selection
-        }
-        guard selection.location > 0,
-              let cursor = self.stringIndex(in: text, utf16Offset: selection.location)
-        else {
-            return nil
-        }
-
-        let previous = text.index(before: cursor)
-        return CFRange(
-            location: previous.utf16Offset(in: text),
-            length: cursor.utf16Offset(in: text) - previous.utf16Offset(in: text))
-    }
-
-    private static func deletionRangeAfterSelection(_ selection: CFRange, in text: String) -> CFRange? {
-        if selection.length > 0 {
-            return selection
-        }
-        guard let cursor = self.stringIndex(in: text, utf16Offset: selection.location),
-              cursor < text.endIndex
-        else {
-            return nil
-        }
-
-        let next = text.index(after: cursor)
-        return CFRange(
-            location: cursor.utf16Offset(in: text),
-            length: next.utf16Offset(in: text) - cursor.utf16Offset(in: text))
-    }
-
-    private static func stringIndex(in text: String, utf16Offset: Int) -> String.Index? {
-        let utf16 = text.utf16
-        guard let utf16Index = utf16.index(
-            utf16.startIndex,
-            offsetBy: utf16Offset,
-            limitedBy: utf16.endIndex)
-        else {
-            return nil
-        }
-        return String.Index(utf16Index, within: text)
-    }
-
     private static func focusedTextElement(targetProcessIdentifier: pid_t) throws -> AXUIElement? {
         let application = AXUIElementCreateApplication(targetProcessIdentifier)
         AXUIElementSetMessagingTimeout(application, 0.05)
@@ -706,14 +591,33 @@ enum BackgroundInputDriver {
             })
     }
 
-    private static func selectedTextRange(from element: AXUIElement) -> CFRange? {
+    private static func selectedTextRange(from element: AXUIElement) throws -> CFRange? {
         var value: CFTypeRef?
         let error = AXUIElementCopyAttributeValue(
             element,
             kAXSelectedTextRangeAttribute as CFString,
             &value)
-        guard error == .success else { return nil }
-        return TextSelectionRange(nativeValue: value)?.nativeRange
+        return try self.decodeSelectedTextRange(value, error: error)
+    }
+
+    static func decodeSelectedTextRange(_ value: CFTypeRef?, error: AXError) throws -> CFRange? {
+        switch error {
+        case .attributeUnsupported, .noValue:
+            return nil
+        case .success:
+            guard let range = TextSelectionRange(nativeValue: value) else {
+                throw FocusedTextSelection.incoherentSelection
+            }
+            return range.nativeRange
+        case .apiDisabled:
+            throw DesktopActionFailure.preDispatchRefusal(
+                reason: .permissionDenied,
+                message: "Accessibility permission is denied for the text selection.")
+        default:
+            throw DesktopActionFailure.preDispatchRefusal(
+                reason: .targetUnavailable,
+                message: "The focused text selection could not be read before mutation.")
+        }
     }
 
     @discardableResult
@@ -926,7 +830,7 @@ extension BackgroundInputDriver {
         beforeMutation: @MainActor () throws -> Bool) async throws -> FocusedTextKeyDispatch
     {
         let matches = {
-            guard let actual = self.selectedTextRange(from: element) else { return false }
+            guard let actual = try? self.selectedTextRange(from: element) else { return false }
             return actual.location == range.location && actual.length == range.length
         }
         return try await ActionInputDriver().performObservedMutation(
@@ -954,13 +858,20 @@ extension BackgroundInputDriver {
         let focusedElement: () throws -> Receiver?
         let isEditable: (Receiver) throws -> Bool
         let textValue: (Receiver) throws -> String?
-        let selectedRange: (Receiver) -> CFRange?
+        let selectedRange: (Receiver) throws -> CFRange?
         let focusSnapshot: (Receiver) -> ExactWindowFocusSnapshot?
         let setText: (String, Receiver, FocusedTextEditState) async throws -> FocusedTextValueResult
         let selectRange: (CFRange, Receiver, FocusedTextEditState) async throws -> FocusedTextKeyDispatch
 
-        func state(of receiver: Receiver) throws -> FocusedTextEditState {
-            try FocusedTextEditState(text: self.textValue(receiver), selection: self.selectedRange(receiver))
+        func state(of receiver: Receiver) throws -> (FocusedTextEditState, FocusedTextSelection?) {
+            let state = try FocusedTextEditState(
+                text: self.textValue(receiver),
+                selection: self.selectedRange(receiver))
+            guard let text = state.text else {
+                guard state.selection == nil else { throw FocusedTextSelection.incoherentSelection }
+                return (state, nil)
+            }
+            return try (state, FocusedTextSelection(in: text, selection: state.selection))
         }
 
         private static func readBeforeMutation<Value>(_ read: () throws -> Value) throws -> Value {
@@ -986,7 +897,7 @@ extension BackgroundInputDriver {
             sameReceiver: @escaping (Receiver, Receiver) -> Bool,
             isEditable: @escaping (Receiver) throws -> Bool,
             textValue: @escaping (Receiver) throws -> String?,
-            selectedRange: @escaping (Receiver) -> CFRange?,
+            selectedRange: @escaping (Receiver) throws -> CFRange?,
             focusSnapshot: @escaping (Receiver) -> ExactWindowFocusSnapshot?,
             validateReceiver: @escaping (Receiver) throws -> Void,
             setText: @escaping (String, Receiver, @MainActor () throws -> Void) async throws -> FocusedTextValueResult,
@@ -1087,7 +998,7 @@ extension BackgroundInputDriver {
                     targetProcessIdentifier: targetProcessIdentifier)
             },
             textValue: { try self.textValue(from: $0) },
-            selectedRange: { self.selectedTextRange(from: $0) },
+            selectedRange: { try self.selectedTextRange(from: $0) },
             focusSnapshot: {
                 DetachedExactWindowFocusReader.read(element: $0, processIdentifier: targetProcessIdentifier)
             },
@@ -1148,7 +1059,7 @@ extension BackgroundInputDriver {
         guard let element = try self.focusedEditableTextElement(
             exactWindow: exactWindow, phase: phase, validatedReceiver: validatedReceiver, access: access)
         else { return .unsupported }
-        let state = try access.state(of: element)
+        let (state, _) = try access.state(of: element)
         let valueDispatch = try await access.setText(text, element, state)
         return try await self.completeTextEdit(
             CFRange(location: text.utf16.count, length: 0),
@@ -1169,10 +1080,9 @@ extension BackgroundInputDriver {
         guard let element = try self.focusedEditableTextElement(
             exactWindow: exactWindow, phase: phase, validatedReceiver: validatedReceiver, access: access)
         else { return .unsupported }
-        let state = try access.state(of: element)
-        guard let currentText = state.text else { return .unsupported }
-        let edit = self.textByReplacingSelection(
-            in: currentText, selection: state.selection, replacement: text)
+        let (state, selection) = try access.state(of: element)
+        guard let selection else { return .unsupported }
+        let edit = selection.replacing(with: text)
         let valueDispatch = try await access.setText(edit.text, element, state)
         return try await self.completeTextEdit(
             CFRange(location: edit.cursorLocation, length: 0),
@@ -1333,66 +1243,33 @@ extension BackgroundInputDriver {
         else {
             return .unsupported
         }
-        let state = try access.state(of: element)
-        guard let currentText = state.text else { return .unsupported }
+        let (state, selection) = try access.state(of: element)
+        guard let selection else { return .unsupported }
 
-        let textLength = currentText.utf16.count
-        let selection = self.clampedSelection(state.selection, textLength: textLength)
-
+        let edit: (text: String, cursorLocation: Int)
         switch key {
-        case .leftArrow:
-            let location = self.cursorLocationMovingLeft(from: selection, in: currentText)
+        case .leftArrow, .rightArrow:
+            let location = try selection.cursorLocation(forward: key == .rightArrow)
             return try await access.selectRange(CFRange(location: location, length: 0), element, state)
-
-        case .rightArrow:
-            let location = self.cursorLocationMovingRight(from: selection, in: currentText)
+        case .home, .end:
+            let location = key == .home ? 0 : selection.text.utf16.count
             return try await access.selectRange(CFRange(location: location, length: 0), element, state)
-
-        case .home:
-            return try await access.selectRange(CFRange(location: 0, length: 0), element, state)
-
-        case .end:
-            return try await access.selectRange(CFRange(location: textLength, length: 0), element, state)
-
-        case .delete:
-            guard let editRange = self.deletionRangeBeforeSelection(selection, in: currentText) else {
-                return .noChange
-            }
-            let edit = self.textByReplacingSelection(in: currentText, selection: editRange, replacement: "")
-            let valueDispatch = try await access.setText(edit.text, element, state)
-            return try await self.completeTextEdit(
-                CFRange(location: edit.cursorLocation, length: 0),
-                element: element,
-                valueDispatch: valueDispatch,
-                sourceState: state,
-                access: access)
-
-        case .forwardDelete:
-            guard let editRange = self.deletionRangeAfterSelection(selection, in: currentText) else {
-                return .noChange
-            }
-            let edit = self.textByReplacingSelection(in: currentText, selection: editRange, replacement: "")
-            let valueDispatch = try await access.setText(edit.text, element, state)
-            return try await self.completeTextEdit(
-                CFRange(location: edit.cursorLocation, length: 0),
-                element: element,
-                valueDispatch: valueDispatch,
-                sourceState: state,
-                access: access)
-
+        case .delete, .forwardDelete:
+            guard let deletion = try selection.deleting(forward: key == .forwardDelete) else { return .noChange }
+            edit = deletion
         case .space:
-            let edit = self.textByReplacingSelection(in: currentText, selection: selection, replacement: " ")
-            let valueDispatch = try await access.setText(edit.text, element, state)
-            return try await self.completeTextEdit(
-                CFRange(location: edit.cursorLocation, length: 0),
-                element: element,
-                valueDispatch: valueDispatch,
-                sourceState: state,
-                access: access)
-
+            edit = selection.replacing(with: " ")
         default:
             return .unsupported
         }
+
+        let valueDispatch = try await access.setText(edit.text, element, state)
+        return try await self.completeTextEdit(
+            CFRange(location: edit.cursorLocation, length: 0),
+            element: element,
+            valueDispatch: valueDispatch,
+            sourceState: state,
+            access: access)
     }
 
     @MainActor
