@@ -42,6 +42,7 @@
 - Prevent `see` from reusing stale element values when an action interrupts an accessibility read, and limit memory use when inspecting many windows. #1297.
 - Speed up CLI host selection by reusing the Bridge handshake and checking CLI signing once per resolution. Reject daemon status that conflicts with the selected host’s PID. #1300.
 - Keep `peekaboo config provider models --discover --save` from crashing on duplicate model IDs, reject blank IDs before saving, and report discovery errors consistently in `--json`. #1287.
+- Honor long `--wait-for` values in foreground clicks over Bridge so a match or an element-not-found result can arrive after 10 seconds. #1289.
 
 ## 4.9.12 - 2026-12-13
 
