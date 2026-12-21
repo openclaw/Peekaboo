@@ -589,7 +589,7 @@ jobs:
         run: |
           set -o pipefail
           test_log="$RUNNER_TEMP/interaction-receipt-contracts.log"
-          swift test --disable-xctest --enable-swift-testing --no-parallel \
+          PEEKABOO_SKIP_AUTOMATION=0 swift test --disable-xctest --enable-swift-testing --no-parallel \
             --filter '^CLIAutomationTests[.](PressCommandTests|ClickCommandTests|ClickCommandActionResultTests|ClickSnapshotWindowSelectionTests|SelectTextCommandTests|DialogCommandTests)/' 2>&1 | tee "$test_log"
           grep -Fq 'Suite PressCommandTests passed after ' "$test_log"
           grep -Fq 'Suite ClickCommandTests passed after ' "$test_log"
@@ -600,9 +600,7 @@ jobs:
           grep -Eq 'Test run with [1-9][0-9]* tests?( in [0-9]+ suites?)? passed after ' "$test_log"
 
           scroll_log="$RUNNER_TEMP/background-coordinate-scroll-cli.log"
-          # Move once into the skip-automation compiler configuration used by the following CLI steps.
           RUN_AUTOMATION_READ=false swift test --disable-xctest --enable-swift-testing --no-parallel --jobs 2 \
-            -Xswiftc -DPEEKABOO_SKIP_AUTOMATION \
             --filter '^CLIAutomationTests[.]ScrollCoordinateCommandTests/' 2>&1 | tee "$scroll_log"
           grep -Fq 'Suite ScrollCoordinateCommandTests passed after ' "$scroll_log"
           grep -Eq 'Test run with [1-9][0-9]* tests?( in [0-9]+ suites?)? passed after ' "$scroll_log"
@@ -610,14 +608,14 @@ jobs:
       - name: Run CLI unit tests (skip automation)
         working-directory: Apps/CLI
         run: |
-          swift test --no-parallel -Xswiftc -DPEEKABOO_SKIP_AUTOMATION
+          swift test --no-parallel
 
       - name: Run Agent JSON and outcome-notice contracts (skip automation)
         working-directory: Apps/CLI
         run: |
           set -euo pipefail
           test_log="$RUNNER_TEMP/agent-json-failure-contracts.log"
-          swift test --disable-xctest --enable-swift-testing --no-parallel -Xswiftc -DPEEKABOO_SKIP_AUTOMATION \
+          swift test --disable-xctest --enable-swift-testing --no-parallel \
             --filter '^CoreCLITests[.](AgentCommandStepLimitTests|AgentCommandJSONOutputTests|AgentRecordedOutcomeOutputTests)/' \
             2>&1 | tee "$test_log"
           grep -Fq 'Suite AgentCommandStepLimitTests passed after ' "$test_log"
@@ -634,7 +632,7 @@ jobs:
         run: |
           set -euo pipefail
           test_log="$RUNNER_TEMP/cli-paste-admission-timeout.log"
-          swift test --disable-xctest --enable-swift-testing --no-parallel -Xswiftc -DPEEKABOO_SKIP_AUTOMATION \
+          swift test --disable-xctest --enable-swift-testing --no-parallel \
             --filter '^CLIAutomationTests\.PasteCommandTests/`Admission timeout preserves observations and a later clipboard paste recovers`\(binaryPayload:\)(/|$)' \
             2>&1 | tee "$test_log"
           grep -Eq 'Test "Admission timeout preserves observations and a later clipboard paste recovers"( with 2 test cases)? passed after ' "$test_log"
@@ -650,7 +648,7 @@ jobs:
         run: |
           set -euo pipefail
           test_log="$RUNNER_TEMP/paste-observation-invalidation.log"
-          swift test --disable-xctest --enable-swift-testing --no-parallel -Xswiftc -DPEEKABOO_SKIP_AUTOMATION \
+          swift test --disable-xctest --enable-swift-testing --no-parallel \
             --filter '^CLIAutomationTests\.PasteObservationInvalidationTests/' \
             2>&1 | tee "$test_log"
           grep -Fq 'Suite PasteObservationInvalidationTests passed after ' "$test_log"
@@ -661,7 +659,7 @@ jobs:
         env:
           PEEKABOO_INCLUDE_AUTOMATION_TESTS: "true"
         run: |
-          swift test --no-parallel -Xswiftc -DPEEKABOO_SKIP_AUTOMATION \
+          swift test --no-parallel \
             --filter 'AgentCommandBasicTests|AgentCommandValidationIntegrationTests'
 
       - name: Run See configuration environment regressions

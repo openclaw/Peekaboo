@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { spawnSync } from "node:child_process";
@@ -533,6 +533,34 @@ test("initial observed focus probe reserves the existing traversal deadline thro
   assert.doesNotMatch(proof, /DetachedAXObservationWorker\.inspect\(|AXUIElement|Task\.sleep|Thread\.sleep|NSWorkspace|NSApplication|executePeekabooCLI/);
 });
 
+test("CLI manifest scopes the skip define to the test targets that use it", {
+  skip: process.platform !== "darwin",
+}, () => {
+  const directory = mkdtempSync(join(tmpdir(), "peekaboo-cli-manifest-"));
+  const definedTargets = (include, skip) => {
+    const result = spawnSync("swift", ["package", "--scratch-path", directory, "dump-package"], {
+      cwd: join(repositoryRoot, "Apps/CLI"),
+      encoding: "utf8",
+      env: {
+        ...process.env,
+        PEEKABOO_INCLUDE_AUTOMATION_TESTS: include,
+        PEEKABOO_SKIP_AUTOMATION: skip,
+      },
+    });
+    assert.equal(result.status, 0, result.stderr);
+    return JSON.parse(result.stdout).targets
+      .filter((target) => target.settings.some((setting) => setting.kind.define?._0 === "PEEKABOO_SKIP_AUTOMATION"))
+      .map((target) => target.name).sort();
+  };
+  try {
+    assert.deepEqual(definedTargets("true", "0"), []);
+    assert.deepEqual(definedTargets("true", "1"), ["CLIAutomationTests", "CLIRuntimeTests"]);
+    assert.deepEqual(definedTargets("false", "1"), ["CLIRuntimeTests"]);
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
 test("hosted mocked interaction CI enables only its exact injected-service suites", () => {
   const workflow = readFileSync(`${repositoryRoot}/.github/workflows/macos-ci.yml`, "utf8");
   const body = workflow.split("      - name: Run mocked interaction receipt regressions\n")[1];
@@ -561,7 +589,7 @@ test("hosted mocked interaction CI enables only its exact injected-service suite
   assert.ok(step.includes("--disable-xctest --enable-swift-testing --no-parallel"));
   assert.ok(step.includes("grep -Eq 'Test run with [1-9][0-9]* tests?( in [0-9]+ suites?)? passed after '"));
   assert.equal(step.match(/\bswift test\b/g)?.length, 2);
-  assert.doesNotMatch(step.split('scroll_log=')[0], /-DPEEKABOO_SKIP_AUTOMATION/);
+  assert.match(step.split('scroll_log=')[0], /PEEKABOO_SKIP_AUTOMATION=0 swift test/);
 
   const source = readFileSync(`${repositoryRoot}/Apps/CLI/Tests/CLIAutomationTests/PressCommandTests.swift`, "utf8");
   assert.match(source, /automation: StubAutomationService = StubAutomationService\(\)/);
@@ -594,7 +622,6 @@ test("hosted coordinate scroll CLI proof enters skip-automation mode without amb
     assert.ok(step.includes(`${variable}: "false"`));
   }
   assert.match(scroll, /RUN_AUTOMATION_READ=false swift test --disable-xctest --enable-swift-testing --no-parallel --jobs 2/);
-  assert.match(scroll, /-Xswiftc -DPEEKABOO_SKIP_AUTOMATION/);
   assert.ok(scroll.includes("--filter '^CLIAutomationTests[.]ScrollCoordinateCommandTests/'"));
   assert.ok(scroll.includes("grep -Fq 'Suite ScrollCoordinateCommandTests passed after ' \"$scroll_log\""));
   assert.ok(scroll.includes("grep -Eq 'Test run with [1-9][0-9]* tests?( in [0-9]+ suites?)? passed after ' \"$scroll_log\""));
@@ -625,6 +652,10 @@ test("hosted See proof retains target inclusion without opting into ambient test
 
 test("hosted CLI keeps cold-binary smoke first and groups tests by compiler configuration", () => {
   const workflow = readFileSync(`${repositoryRoot}/.github/workflows/macos-ci.yml`, "utf8");
+  const job = workflow.split("\n  peekaboo-cli:\n")[1].split(/\n  \S/)[0];
+  assert.match(job.split("    steps:")[0], /PEEKABOO_SKIP_AUTOMATION: "1"/);
+  assert.doesNotMatch(job, /-D\s*PEEKABOO_SKIP_AUTOMATION/);
+  assert.deepEqual(job.split("    steps:")[1].match(/PEEKABOO_SKIP_AUTOMATION\S*/g), ["PEEKABOO_SKIP_AUTOMATION=0"]);
   let previous = -1;
   for (const name of [
     "Build CLI target",
@@ -709,13 +740,14 @@ sys.exit(1 if mode == "execution-failed" else 0)
         GITHUB_ACTIONS: hosted ? "true" : "false",
         RUNNER_ENVIRONMENT: hosted ? "github-hosted" : "self-hosted",
         PEEKABOO_INCLUDE_AUTOMATION_TESTS: "true",
+        PEEKABOO_SKIP_AUTOMATION: mode === "skip-disabled" ? "0" : "1",
         PEEKABOO_INCLUDE_AMBIENT_STATE_TESTS: "false",
         PEEKABOO_CONFIG_DISABLE_MIGRATION: "1",
         SEE_PROOF_CALLS: calls,
         SEE_PROOF_SCENARIO: mode,
       },
     });
-    const invocations = hosted ? readFileSync(calls, "utf8").trim().split("\n").map(JSON.parse) : [];
+    const invocations = existsSync(calls) ? readFileSync(calls, "utf8").trim().split("\n").map(JSON.parse) : [];
     return { ...result, invocations };
   } finally {
     rmSync(directory, { recursive: true, force: true });
@@ -727,12 +759,12 @@ test("hosted See proof selects two declarations from global discovery and execut
   assert.equal(result.status, 0, result.stderr);
   assert.equal(result.invocations.length, 2);
   assert.deepEqual(result.invocations[0], [
-    "test", "list", "--disable-xctest", "--enable-swift-testing", "-Xswiftc", "-DPEEKABOO_SKIP_AUTOMATION",
+    "test", "list", "--disable-xctest", "--enable-swift-testing",
   ]);
   const execution = result.invocations[1];
   const filter = execution[execution.indexOf("--filter") + 1];
   assert.deepEqual(execution, [
-    "test", "--disable-xctest", "--enable-swift-testing", "-Xswiftc", "-DPEEKABOO_SKIP_AUTOMATION",
+    "test", "--disable-xctest", "--enable-swift-testing",
     "--skip-build", "--no-parallel", "--filter", filter,
   ]);
   const selection = new RegExp(filter);
@@ -757,7 +789,12 @@ test("hosted See proof fails closed on absent or incomplete evidence", () => {
   }
   const local = runSeeProofFixture("passed", false);
   assert.notEqual(local.status, 0);
+  assert.deepEqual(local.invocations, []);
   assert.match(local.stderr, /restricted to the secretless GitHub-hosted CI runner/);
+  const disabled = runSeeProofFixture("skip-disabled");
+  assert.notEqual(disabled.status, 0);
+  assert.deepEqual(disabled.invocations, []);
+  assert.match(disabled.stderr, /Set PEEKABOO_SKIP_AUTOMATION=1/);
 });
 
 test("desktop lane lock CI executes the safe named suite and rejects empty proof", () => {
@@ -787,7 +824,7 @@ test("See proof arguments agree with installed Swift help and parse without runn
     assert.equal(listHelp.status, 0, listHelp.stderr);
     // Parent test options can parse without being documented list options.
     assert.doesNotMatch(listHelp.stdout, /^\s+--(?:filter|parallel|no-parallel)\b/m);
-    for (const option of ["--disable-xctest", "--enable-swift-testing", "-Xswiftc"]) {
+    for (const option of ["--disable-xctest", "--enable-swift-testing"]) {
       assert.ok(listHelp.stdout.includes(option), option);
     }
     const fixture = runSeeProofFixture("passed");
@@ -920,7 +957,6 @@ for (const proof of pasteSafetyProofs) {
     assert.ok(step.includes(`grep -Fq 'Suite ${proof.suite} passed after ' "$test_log"`));
     assert.ok(step.includes(`grep -Eq '${proof.countGuard}' "$test_log"`));
     if (proof.directory === "Apps/CLI") {
-      assert.match(step, /-Xswiftc -DPEEKABOO_SKIP_AUTOMATION/);
       assert.match(step, /PEEKABOO_CONFIG_DISABLE_MIGRATION: "1"/);
     }
   });
