@@ -204,6 +204,7 @@ RuntimeOptionsConfigurable, InjectedRuntimeBackedCommand {
             outputDir: outputDir,
             resolvedVideoOut: resolvedVideoOut
         )
+        defer { withExtendedLifetime(session) {} }
         let captureStartedAtUnixMs = Int64(Date().timeIntervalSince1970 * 1000)
         let captureStartedNs = DispatchTime.now().uptimeNanoseconds
         let captureDeadlineNs = try CaptureActionTiming.captureDeadline(

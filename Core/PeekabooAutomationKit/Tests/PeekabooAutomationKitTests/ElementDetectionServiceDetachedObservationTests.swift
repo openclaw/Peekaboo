@@ -9,6 +9,89 @@ import Testing
 @MainActor
 struct ElementDetectionServiceDetachedObservationTests {
     @Test
+    func `cached elements follow window moves and resizes across displays`() async throws {
+        let cache = ElementDetectionCache(now: { Date(timeIntervalSince1970: 1000) })
+        let key = try #require(cache.key(windowID: 42, processID: 123, processStartIdentity: 7, allowWebFocus: false))
+        let state = RunnerState()
+        let service = ElementDetectionService(
+            snapshotManager: nil,
+            applicationService: nil,
+            axTreeCache: cache,
+            detachedAXObservationRunner: { request in
+                state.requests.append(request)
+                return Self.completeResult(request)
+            })
+
+        let original = CGRect(x: 10, y: 20, width: 800, height: 600)
+        let moved = original.offsetBy(dx: 1000, dy: 0)
+        let resized = CGRect(x: 1010, y: 20, width: 900, height: 600)
+        let negative = resized.offsetBy(dx: -2000, dy: -500)
+        for (index, bounds) in [original, moved, resized, negative].enumerated() {
+            let context = CachedDetachedAXObservationContext(
+                processStartIdentity: 7, windowID: 42, windowTitle: "Fixture", windowBounds: bounds)
+            for expectedHit in [false, true] {
+                let outcome = try await service.cachedOrRunDetachedAXObservation(
+                    cacheKey: key, invalidatedThrough: nil, cachedContext: context,
+                    makeRequest: { state.makeRequest(timeoutSeconds: 20, bounds: bounds) })
+                #expect(outcome.usedCache == expectedHit)
+                #expect(state.requests.count == index + 1)
+                #expect(outcome.windowBounds == bounds)
+                let field = try #require(outcome.elements.first)
+                #expect(field.bounds.minX == bounds.minX + 20)
+                let rect = ObservationAnnotationCoordinateMapper.drawingRect(
+                    for: field, imageSize: bounds.size, logicalBounds: bounds)
+                #expect(rect == CGRect(x: 20, y: 550, width: 200, height: 30))
+            }
+        }
+    }
+
+    @Test
+    func `unreliable window geometry always requires a new traversal`() async throws {
+        let valid = try #require(Self.cachedContext.windowBounds)
+        let invalid: [CGRect?] = [
+            nil, .zero, .infinite,
+            CGRect(x: 10, y: 20, width: -800, height: 600),
+            CGRect(x: CGFloat.infinity, y: 20, width: 800, height: 600),
+        ]
+        for bounds in invalid {
+            try await self.assertUncacheable(current: bounds, observed: bounds)
+        }
+        try await self.assertUncacheable(current: valid, observed: nil)
+        try await self.assertUncacheable(current: nil, observed: valid)
+        try await self.assertUncacheable(current: valid, observed: valid.offsetBy(dx: 1, dy: 0))
+    }
+
+    private func assertUncacheable(current: CGRect?, observed: CGRect?) async throws {
+        let cache = ElementDetectionCache()
+        let key = try #require(cache.key(windowID: 42, processID: 123, processStartIdentity: 7, allowWebFocus: false))
+        let state = RunnerState()
+        let service = ElementDetectionService(
+            snapshotManager: nil,
+            applicationService: nil,
+            axTreeCache: cache,
+            detachedAXObservationRunner: { request in
+                state.requests.append(request)
+                return DetachedAXObservationResult(
+                    elements: [Self.partialElement],
+                    windowID: request.windowID,
+                    windowTitle: "Fixture",
+                    windowBounds: observed,
+                    isDialog: false,
+                    truncationInfo: nil)
+            })
+        let context = CachedDetachedAXObservationContext(
+            processStartIdentity: 7, windowID: 42, windowTitle: "Fixture", windowBounds: current)
+        for _ in 0..<2 {
+            let outcome = try await service.cachedOrRunDetachedAXObservation(
+                cacheKey: key, invalidatedThrough: nil, cachedContext: context,
+                makeRequest: { state.makeRequest(timeoutSeconds: 20, bounds: current) })
+            #expect(!outcome.usedCache)
+        }
+        #expect(state.requests.count == 2)
+        #expect(cache.result(for: key, windowBounds: observed) == nil)
+    }
+
+    @Test
     func `explicit timeout above twenty seconds reaches delayed worker and incomplete read is retried`() async throws {
         let cache = ElementDetectionCache()
         let cacheKey = try #require(cache.key(windowID: 42, processID: 123, allowWebFocus: false))
@@ -43,7 +126,7 @@ struct ElementDetectionServiceDetachedObservationTests {
         #expect(first.truncationInfo?.incompleteAccessibilityRead == true)
         #expect(first.truncationInfo?.deadlineReached == false)
         #expect(state.requests.map(\.timing.hardTimeoutSeconds) == [60])
-        #expect(cache.result(for: cacheKey) == nil)
+        #expect(cache.result(for: cacheKey, windowBounds: Self.cachedContext.windowBounds) == nil)
 
         let second = try await service.cachedOrRunDetachedAXObservation(
             cacheKey: cacheKey,
@@ -53,7 +136,8 @@ struct ElementDetectionServiceDetachedObservationTests {
         #expect(second.usedCache == false)
         #expect(second.elements.map(\.id) == ["elem_complete"])
         #expect(state.requests.map(\.timing.hardTimeoutSeconds) == [60, 60])
-        #expect(cache.result(for: cacheKey)?.elements.map(\.id) == ["elem_complete"])
+        #expect(cache.result(for: cacheKey, windowBounds: Self.cachedContext.windowBounds)?.elements
+            .map(\.id) == ["elem_complete"])
 
         let third = try await service.cachedOrRunDetachedAXObservation(
             cacheKey: cacheKey,
@@ -97,7 +181,7 @@ struct ElementDetectionServiceDetachedObservationTests {
         #expect(first.usedCache == false)
         #expect(first.truncationInfo?.deadlineReached == true)
         #expect(first.truncationInfo?.incompleteAccessibilityRead == false)
-        #expect(cache.result(for: cacheKey) == nil)
+        #expect(cache.result(for: cacheKey, windowBounds: Self.cachedContext.windowBounds) == nil)
 
         let second = try await service.cachedOrRunDetachedAXObservation(
             cacheKey: cacheKey,
@@ -185,7 +269,7 @@ struct ElementDetectionServiceDetachedObservationTests {
         #expect(first.isApplicationScopedFallback)
         #expect(first.windowID == nil)
         #expect(first.elements.map(\.id) == [Self.partialElement.id])
-        #expect(cache.result(for: cacheKey) == nil)
+        #expect(cache.result(for: cacheKey, windowBounds: Self.cachedContext.windowBounds) == nil)
 
         let second = try await service.cachedOrRunDetachedAXObservation(
             cacheKey: cacheKey,
@@ -249,7 +333,10 @@ struct ElementDetectionServiceDetachedObservationTests {
                     type: .textField,
                     label: "Complete",
                     value: "Complete",
-                    bounds: CGRect(x: 30, y: 40, width: 200, height: 30),
+                    bounds: CGRect(
+                        x: (request.expectedWindowBounds?.minX ?? 0) + 20,
+                        y: (request.expectedWindowBounds?.minY ?? 0) + 20,
+                        width: 200, height: 30),
                     isEnabled: true,
                     isSelected: nil,
                     attributes: [:]),
@@ -267,18 +354,22 @@ private final class RunnerState {
     var requests: [DetachedAXObservationRequest] = []
     var requestBuildCount = 0
 
-    func makeRequest(timeoutSeconds: TimeInterval) -> DetachedAXObservationRequest {
+    func makeRequest(
+        timeoutSeconds: TimeInterval,
+        bounds: CGRect? = CGRect(x: 10, y: 20, width: 800, height: 600)) -> DetachedAXObservationRequest
+    {
         self.requestBuildCount += 1
         return DetachedAXObservationRequest(
             processIdentifier: 123,
             expectedProcessStartIdentity: 7,
             windowID: 42,
             windowTitle: "Fixture",
-            expectedWindowBounds: CGRect(x: 10, y: 20, width: 800, height: 600),
+            expectedWindowBounds: bounds,
             windowMutationIdentity: WindowMutationIdentity(
                 windowID: 42,
                 ownerProcessIdentifier: 123,
-                ownerProcessStartIdentity: 7),
+                ownerProcessStartIdentity: 7,
+                capturedBounds: bounds),
             includeMenuBarElements: false,
             appIsActive: false,
             traversalBudget: AXTraversalBudget(),

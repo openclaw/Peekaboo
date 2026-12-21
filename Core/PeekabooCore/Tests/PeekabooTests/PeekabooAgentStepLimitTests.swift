@@ -447,21 +447,12 @@ struct PeekabooAgentStepLimitTests {
         }
 
         let task = Task { @MainActor in
-            if streaming {
-                try await agentService.executeWithStreaming(
-                    context: context,
-                    model: model,
-                    maxSteps: 1,
-                    eventHandler: eventHandler,
-                    enhancementOptions: nil)
-            } else {
-                try await agentService.executeWithoutStreaming(
-                    context: context,
-                    model: model,
-                    maxSteps: 1,
-                    eventHandler: eventHandler,
-                    enhancementOptions: nil)
-            }
+            try await agentService.executeSession(
+                context: context,
+                model: model,
+                streaming: streaming,
+                maxSteps: 1,
+                eventHandler: eventHandler)
         }
 
         guard await firstCompletion.wait() else {
@@ -522,21 +513,12 @@ struct PeekabooAgentStepLimitTests {
         }
 
         let task = Task { @MainActor in
-            if streaming {
-                try await agentService.executeWithStreaming(
-                    context: context,
-                    model: model,
-                    maxSteps: 1,
-                    eventHandler: eventHandler,
-                    enhancementOptions: nil)
-            } else {
-                try await agentService.executeWithoutStreaming(
-                    context: context,
-                    model: model,
-                    maxSteps: 1,
-                    eventHandler: eventHandler,
-                    enhancementOptions: nil)
-            }
+            try await agentService.executeSession(
+                context: context,
+                model: model,
+                streaming: streaming,
+                maxSteps: 1,
+                eventHandler: eventHandler)
         }
 
         guard await gate.waitForStart() else {
@@ -746,19 +728,11 @@ struct PeekabooAgentStepLimitTests {
 
         do {
             await #expect(throws: TachikomaError.self) {
-                if streaming {
-                    _ = try await agentService.executeWithStreaming(
-                        context: context,
-                        model: model,
-                        maxSteps: 1,
-                        enhancementOptions: nil)
-                } else {
-                    _ = try await agentService.executeWithoutStreaming(
-                        context: context,
-                        model: model,
-                        maxSteps: 1,
-                        enhancementOptions: nil)
-                }
+                _ = try await agentService.executeSession(
+                    context: context,
+                    model: model,
+                    streaming: streaming,
+                    maxSteps: 1)
             }
 
             let session = try #require(try await agentService.getSessionInfo(sessionId: context.id))
@@ -919,35 +893,19 @@ extension PeekabooAgentStepLimitTests {
         do {
             if failure == .cancellation {
                 await #expect(throws: CancellationError.self) {
-                    if streaming {
-                        _ = try await agentService.executeWithStreaming(
-                            context: context,
-                            model: model,
-                            maxSteps: 2,
-                            enhancementOptions: nil)
-                    } else {
-                        _ = try await agentService.executeWithoutStreaming(
-                            context: context,
-                            model: model,
-                            maxSteps: 2,
-                            enhancementOptions: nil)
-                    }
+                    _ = try await agentService.executeSession(
+                        context: context,
+                        model: model,
+                        streaming: streaming,
+                        maxSteps: 2)
                 }
             } else {
                 await #expect(throws: TachikomaError.self) {
-                    if streaming {
-                        _ = try await agentService.executeWithStreaming(
-                            context: context,
-                            model: model,
-                            maxSteps: 2,
-                            enhancementOptions: nil)
-                    } else {
-                        _ = try await agentService.executeWithoutStreaming(
-                            context: context,
-                            model: model,
-                            maxSteps: 2,
-                            enhancementOptions: nil)
-                    }
+                    _ = try await agentService.executeSession(
+                        context: context,
+                        model: model,
+                        streaming: streaming,
+                        maxSteps: 2)
                 }
             }
 
