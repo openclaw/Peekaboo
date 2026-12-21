@@ -166,7 +166,6 @@ extension PeekabooAgentService {
         configuration: StreamingLoopConfiguration,
         maxSteps: Int,
         initialMessages: [ModelMessage],
-        queueMode _: QueueMode = .oneAtATime,
         imageContextID: String = UUID().uuidString,
         imageStore: AgentToolMCPImageStore = .shared,
         onCheckpoint: ((StreamingLoopOutcome) -> Void)? = nil) async throws -> StreamingLoopOutcome
@@ -296,42 +295,15 @@ extension PeekabooAgentService {
                 continue
             }
 
-            state.content += output.text
-
-            var cancellationStep: GenerationStep?
-            let step: GenerationStep
-            do {
-                step = try await self.handleToolCalls(
-                    stepText: output.text,
-                    toolCalls: output.toolCalls,
-                    context: toolContext,
-                    currentMessages: &state.messages,
-                    stepIndex: stepIndex,
-                    onCancellationCheckpoint: { cancellationStep = $0 })
-            } catch {
-                if self.isAgentCancellation(error), let cancellationStep {
-                    state.steps.append(cancellationStep)
-                    state.toolCallCount += cancellationStep.toolResults.count
-                    onCheckpoint?(self.makeLoopOutcome(state: state, reachedStepLimit: false))
-                    throw CancellationError()
-                }
-                throw error
-            }
-            state.steps.append(step)
-            state.toolCallCount += step.toolResults.count
-            onCheckpoint?(self.makeLoopOutcome(state: state, reachedStepLimit: false))
-
-            if let boundarySignal = self.turnBoundarySignal(from: step.toolResults) {
-                switch boundarySignal {
-                case .continueNextStep:
-                    // Force context-aware runs to refresh after a UI mutation before the next model step.
-                    state.desktopContextState.lastFingerprint = nil
-                case let .stopAgent(reason):
-                    state.content = self.contentByAppendingTurnBoundaryReason(reason, to: state.content)
-                }
-                if case .stopAgent = boundarySignal {
-                    break
-                }
+            if try await self.handleToolStep(
+                text: output.text,
+                toolCalls: output.toolCalls,
+                context: toolContext,
+                state: &state,
+                stepIndex: stepIndex,
+                onCheckpoint: onCheckpoint)
+            {
+                break
             }
 
             if stepIndex == maxSteps - 1 {
@@ -748,6 +720,58 @@ extension PeekabooAgentService {
             metadata["tachikoma.reasoning.base_url"] = endpointIdentity
         }
         return metadata
+    }
+
+    func handleToolStep(
+        text: String,
+        toolCalls: [AgentToolCall],
+        context: ToolHandlingContext,
+        state: inout StreamingLoopState,
+        stepIndex: Int,
+        appendAssistantMessage: Bool = true,
+        emitToolStartEvents: Bool = false,
+        onCheckpoint: ((StreamingLoopOutcome) -> Void)?) async throws -> Bool
+    {
+        state.content += text
+        var cancellationStep: GenerationStep?
+        let step: GenerationStep
+        do {
+            step = try await self.handleToolCalls(
+                stepText: text,
+                toolCalls: toolCalls,
+                context: context,
+                currentMessages: &state.messages,
+                stepIndex: stepIndex,
+                appendAssistantMessage: appendAssistantMessage,
+                emitToolStartEvents: emitToolStartEvents,
+                onCancellationCheckpoint: { cancellationStep = $0 })
+        } catch {
+            guard self.isAgentCancellation(error), let cancellationStep else { throw error }
+            self.recordToolStep(cancellationStep, state: &state, onCheckpoint: onCheckpoint)
+            throw CancellationError()
+        }
+
+        self.recordToolStep(step, state: &state, onCheckpoint: onCheckpoint)
+        switch self.turnBoundarySignal(from: step.toolResults) {
+        case .continueNextStep:
+            state.desktopContextState.lastFingerprint = nil
+        case let .stopAgent(reason):
+            state.content = self.contentByAppendingTurnBoundaryReason(reason, to: state.content)
+            return true
+        case nil:
+            break
+        }
+        return false
+    }
+
+    private func recordToolStep(
+        _ step: GenerationStep,
+        state: inout StreamingLoopState,
+        onCheckpoint: ((StreamingLoopOutcome) -> Void)?)
+    {
+        state.steps.append(step)
+        state.toolCallCount += step.toolResults.count
+        onCheckpoint?(self.makeLoopOutcome(state: state, reachedStepLimit: false))
     }
 
     func handleToolCalls(
