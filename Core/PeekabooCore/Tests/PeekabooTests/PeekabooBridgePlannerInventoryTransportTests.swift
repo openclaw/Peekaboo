@@ -97,6 +97,7 @@ struct PeekabooBridgePlannerInventoryTransportTests {
             .handshake(handshake),
             .applications([application]),
             .windows([window]),
+            .windows([window]),
         ])
         let client = PeekabooBridgeClient(socketPath: peer.socketPath, requestTimeoutSec: 1)
         _ = try await client.handshake(client: Self.clientIdentity, protocolVersion: protocolVersion)
@@ -115,8 +116,13 @@ struct PeekabooBridgePlannerInventoryTransportTests {
             "Bridge host did not report window mutation inventory completeness.",
         ])
 
+        let listing = try await RemoteApplicationService(client: client).listWindows(for: "StubApp", timeout: nil)
+        #expect(listing.summary.status == .partial)
+        #expect(listing.data.windows == [window])
+        #expect(listing.metadata.warnings == windows.warnings)
+
         let requests = await peer.requests
-        #expect(requests.count == 3)
+        #expect(requests.count == 4)
         let applicationRequest = try JSONDecoder.peekabooBridgeDecoder().decode(
             PeekabooBridgeRequest.self,
             from: requests[1])
@@ -196,6 +202,11 @@ struct PeekabooBridgePlannerInventoryTransportTests {
             Issue.record("Expected signed planner window inventory request")
             return
         }
+
+        let listing = try await remoteApplications.listWindows(for: "StubApp", timeout: nil)
+        #expect(listing.summary.status == .partial)
+        #expect(listing.data.windows == [window])
+        #expect(listing.metadata.warnings == windowInventory.warnings)
 
         let planner = DesktopTargetPlanning.WindowMutationPlanner(
             applications: remoteApplications,
