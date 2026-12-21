@@ -484,28 +484,18 @@ struct WindowEnumerationContext {
         // Titled AX windows AX could not resolve to a CGWindowID: a best-effort title source for an
         // untitled CG window, matched by bounds and consumed at most once so identically framed
         // windows are not all relabeled.
-        let boundsFallbackIndices = axDescriptors.indices.filter { index in
-            let descriptor = axDescriptors[index]
-            return descriptor.windowID == nil && !descriptor.title.isEmpty && descriptor.bounds != nil
-        }
         var fallbackDescriptorIndicesByCGWindowID: [Int: [Int]] = [:]
-        for descriptorIndex in boundsFallbackIndices {
-            let descriptor = axDescriptors[descriptorIndex]
-            guard let bounds = descriptor.bounds else { continue }
-            let candidateWindowIDs = Set(cgWindows.compactMap { window -> Int? in
-                guard window.title.isEmpty,
-                      !claimedExactCGWindowIDs.contains(window.windowID),
-                      Self.boundsMatch(bounds, window.bounds),
-                      !Self.boundsOwnedByOtherWindow(
-                          title: descriptor.title,
-                          bounds: bounds,
-                          excluding: window.windowID,
-                          in: cgWindows)
-                else { return nil }
-                return window.windowID
-            })
-            guard candidateWindowIDs.count == 1, let windowID = candidateWindowIDs.first else { continue }
-            fallbackDescriptorIndicesByCGWindowID[windowID, default: []].append(descriptorIndex)
+        for (index, descriptor) in axDescriptors.enumerated()
+            where descriptor.windowID == nil && !descriptor.title.isEmpty
+        {
+            guard let bounds = descriptor.bounds,
+                  let windowID = Self.uniqueFallbackWindowID(
+                      title: descriptor.title,
+                      bounds: bounds,
+                      excluding: claimedExactCGWindowIDs,
+                      in: cgWindows)
+            else { continue }
+            fallbackDescriptorIndicesByCGWindowID[windowID, default: []].append(index)
         }
         let uniqueFallbackDescriptorByCGWindowID = fallbackDescriptorIndicesByCGWindowID.compactMapValues {
             $0.count == 1 ? $0[0] : nil
@@ -555,20 +545,33 @@ struct WindowEnumerationContext {
             unmaterializedAXDescriptorCount: axDescriptors.count - coveredDescriptorIndices.count)
     }
 
-    /// Whether a titled CG window other than `windowID` already claims this AX title at these bounds,
-    /// i.e. that window is the AX record's real owner and this untitled entry must not borrow its title.
-    private nonisolated static func boundsOwnedByOtherWindow(
+    private nonisolated static func uniqueFallbackWindowID(
         title: String,
         bounds: CGRect,
-        excluding windowID: Int,
-        in cgWindows: [ServiceWindowInfo]) -> Bool
+        excluding claimedIDs: Set<Int>,
+        in cgWindows: [ServiceWindowInfo]) -> Int?
     {
-        cgWindows.contains { window in
-            window.windowID != windowID &&
-                !window.title.isEmpty &&
-                window.title == title &&
-                Self.boundsMatch(window.bounds, bounds)
+        // Duplicate CG rows may share an ID. Only a different ID can own the candidate's title.
+        var ownerID: Int?
+        for window in cgWindows where window.title == title && Self.boundsMatch(window.bounds, bounds) {
+            if let ownerID, ownerID != window.windowID {
+                return nil
+            }
+            ownerID = window.windowID
         }
+
+        var candidateID: Int?
+        for window in cgWindows where window.title.isEmpty {
+            guard ownerID == nil || ownerID == window.windowID,
+                  !claimedIDs.contains(window.windowID),
+                  Self.boundsMatch(bounds, window.bounds)
+            else { continue }
+            if let candidateID, candidateID != window.windowID {
+                return nil
+            }
+            candidateID = window.windowID
+        }
+        return candidateID
     }
 
     private nonisolated static func boundsMatch(_ lhs: CGRect, _ rhs: CGRect, tolerance: CGFloat = 5) -> Bool {
