@@ -4,6 +4,7 @@
 
 - Reduce CPU work and temporary memory when watch mode locates motion in changed frames.
 - Skip motion mask allocation and similarity scoring when consecutive watch frames have identical luma samples.
+- Speed up CLI startup, help, and shell completions by loading command details only when needed and reusing them for `learn` and completions.
 
 ## 4.9.12 - 2026-12-13
 
