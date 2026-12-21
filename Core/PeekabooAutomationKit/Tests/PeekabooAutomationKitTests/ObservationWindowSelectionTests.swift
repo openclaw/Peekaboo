@@ -1,4 +1,5 @@
 import CoreGraphics
+import PeekabooFoundation
 import XCTest
 @testable import PeekabooAutomationKit
 
@@ -119,6 +120,32 @@ final class ObservationWindowSelectionTests: XCTestCase {
         let bounds = ObservationTargetResolver.menuBarBounds(for: screen)
 
         XCTAssertEqual(bounds, CGRect(x: 0, y: 1080, width: 1728, height: 37))
+        XCTAssertEqual(
+            ObservationMenuBarPopoverOCRSelector.popoverAreaRect(preferredX: 1600, screens: [screen]),
+            CGRect(x: 1308, y: 380, width: 420, height: 700))
+    }
+
+    func testPopoverAreaFitsSmallDisplayAboveAndLeftOfPrimary() throws {
+        let primary = ScreenInfo(
+            index: 0, name: "Main", frame: CGRect(x: 0, y: 0, width: 1728, height: 1117),
+            visibleFrame: CGRect(x: 0, y: 0, width: 1728, height: 1080), isPrimary: true,
+            scaleFactor: 2, displayID: 1)
+        let upper = ScreenInfo(
+            index: 1, name: "Above", frame: CGRect(x: -200, y: 1117, width: 320, height: 130),
+            visibleFrame: CGRect(x: -200, y: 1117, width: 320, height: 130), isPrimary: false,
+            scaleFactor: 1, displayID: 2)
+
+        let appKitArea = try XCTUnwrap(ObservationMenuBarPopoverOCRSelector.popoverAreaRect(
+            preferredX: -180,
+            screens: [upper, primary]))
+        let area = GlobalScreenCoordinateGeometry.globalDisplayRect(
+            fromAppKit: appKitArea,
+            primaryScreenFrame: primary.frame)
+
+        XCTAssertEqual(area, CGRect(x: -200, y: -106, width: 320, height: 106))
+        XCTAssertEqual(
+            ObservationMenuBarPopoverOCRSelector.clamp(upper.frame.insetBy(dx: -8, dy: -8), to: [upper]),
+            upper.frame)
     }
 
     private static func window(
