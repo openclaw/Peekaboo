@@ -13,14 +13,14 @@ struct ConfigurationMutationReadTests {
     }
 
     enum InvalidFile: String, CaseIterable {
-        case truncated, wrongType, unreadable
+        case truncated, wrongType, splitNumber, splitBoolean, unclosedComment, unreadable
     }
 
     enum ValidFile: String, CaseIterable {
         case json, jsonc, environment
     }
 
-    @Test(arguments: Operation.allCases, [InvalidFile.truncated, .wrongType])
+    @Test(arguments: Operation.allCases, InvalidFile.allCases.filter { $0 != .unreadable })
     func `Existing failed reads refuse mutation and preserve bytes`(
         operation: Operation,
         invalid: InvalidFile
@@ -38,6 +38,9 @@ struct ConfigurationMutationReadTests {
             let original: Data = switch invalid {
             case .truncated: Data(#"{"defaults":{"savePath":"owned-retained"}"#.utf8)
             case .wrongType: Data(#"{"defaults":{"savePath":[]}}"#.utf8)
+            case .splitNumber: Data(#"{"agent":{"maxTokens":1/**/2}}"#.utf8)
+            case .splitBoolean: Data(#"{"agent":{"showThoughts":tr/**/ue}}"#.utf8)
+            case .unclosedComment: Data("{} /* unfinished".utf8)
             case .unreadable: self.validConfiguration()
             }
             try original.write(to: file)

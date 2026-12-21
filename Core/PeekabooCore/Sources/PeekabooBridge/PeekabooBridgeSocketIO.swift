@@ -162,12 +162,16 @@ enum PeekabooBridgeSocketIO {
         }
     }
 
-    static func readAll(fd: Int32, maxBytes: Int, deadline: Date) throws -> Data {
+    static func readAll(fd: Int32, maxBytes: Int, deadline: Date, waitForData: Bool = true) throws -> Data {
         var data = Data()
         var buffer = [UInt8](repeating: 0, count: 16 * 1024)
 
         while true {
-            _ = try self.wait(fd: fd, events: Int16(POLLIN), deadline: deadline)
+            if waitForData {
+                _ = try self.wait(fd: fd, events: Int16(POLLIN), deadline: deadline)
+            } else if deadline.timeIntervalSinceNow <= 0 {
+                throw POSIXError(.ETIMEDOUT)
+            }
 
             let count = buffer.withUnsafeMutableBytes { read(fd, $0.baseAddress!, $0.count) }
             if count > 0 {
@@ -180,7 +184,7 @@ enum PeekabooBridgeSocketIO {
             if count == 0 {
                 return data
             }
-            if errno == EINTR || errno == EAGAIN {
+            if errno == EINTR || (waitForData && errno == EAGAIN) {
                 continue
             }
             throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)

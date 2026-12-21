@@ -34,8 +34,9 @@ Focused-text edits preserve exact Unicode storage; canonically equivalent text i
 An already-empty clear or already-satisfied caret move contributes no dispatch units. Signed Bridge receipts preserve
 those no-ops while separately accounting for subsequent text writes and keyboard fallback; they do not invent a write
 or reject a delivered text edit merely because its preceding clear needed no work.
-Cancellation prevents starting keyboard fallback or another stroke; an already-started stroke still finishes its
-key-up cleanup, and any accepted prefix remains unsafe to replay.
+Cancellation prevents starting keyboard fallback or another stroke. Foreground typing checks before every character,
+special key, and clear stroke, even with the default zero delay. An already-started stroke finishes its key-up
+cleanup. If any input was accepted, observe the field before retrying to avoid replaying the accepted prefix.
 
 ## Key options
 | Flag | Description |

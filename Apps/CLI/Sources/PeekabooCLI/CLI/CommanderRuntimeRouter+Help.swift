@@ -2,14 +2,6 @@ import Commander
 import Foundation
 
 extension CommanderRuntimeRouter {
-    static let categoryLookup: [ObjectIdentifier: CommandRegistryEntry.Category] = {
-        var lookup: [ObjectIdentifier: CommandRegistryEntry.Category] = [:]
-        for entry in CommandRegistry.entries {
-            lookup[ObjectIdentifier(entry.type)] = entry.category
-        }
-        return lookup
-    }()
-
     static func makeHelpTheme() -> HelpTheme {
         let capabilities = TerminalDetector.detectCapabilities()
         if let forcedMode = TerminalDetector.shouldForceOutputMode() {
@@ -65,7 +57,8 @@ extension CommanderRuntimeRouter {
 
         if !descriptor.subcommands.isEmpty {
             var lines = ["Subcommands:"]
-            lines.append(contentsOf: self.renderCommandList(for: descriptor.subcommands, theme: theme))
+            let commands = descriptor.subcommands.map { ($0.metadata.name, $0.metadata.abstract) }
+            lines.append(contentsOf: self.renderCommandList(for: commands, theme: theme))
             if let defaultName = descriptor.metadata.defaultSubcommandName {
                 lines.append("")
                 lines.append("Default subcommand: \(theme.command(defaultName))")
@@ -164,19 +157,17 @@ extension CommanderRuntimeRouter {
     }
 
     static func renderCommandList(
-        for commands: [CommanderCommandDescriptor],
+        for commands: [(name: String, abstract: String)],
         theme: HelpTheme,
         indent: String = "  "
     ) -> [String] {
         let sorted = commands
-            .filter { !$0.metadata.name.hasPrefix("_") }
-            .sorted { $0.metadata.name < $1.metadata.name }
-        let maxNameLength = sorted.map(\.metadata.name.count).max() ?? 0
+            .filter { !$0.name.hasPrefix("_") }
+            .sorted { $0.name < $1.name }
+        let maxNameLength = sorted.map(\.name.count).max() ?? 0
         let columnWidth = min(max(maxNameLength, 8), 24)
-        return sorted.map { descriptor in
-            let name = descriptor.metadata.name
-            let summary = descriptor.metadata.abstract.isEmpty ? "No description provided." : descriptor.metadata
-                .abstract
+        return sorted.map { name, abstract in
+            let summary = abstract.isEmpty ? "No description provided." : abstract
             let paddedName: String = if name.count >= columnWidth {
                 name
             } else {
