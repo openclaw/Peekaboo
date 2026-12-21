@@ -18,9 +18,7 @@ DISPLAY_NAMES = (
 )
 # Test.ID can append a source location; do not match another declaration sharing a prefix.
 SELECTION = "^(?:" + "|".join(re.escape(name) for name in EXPECTED_IDS) + ")(?:/|$)"
-TEST_BUILD_ARGUMENTS = (
-    "--disable-xctest", "--enable-swift-testing", "-Xswiftc", "-DPEEKABOO_SKIP_AUTOMATION",
-)
+TEST_BUILD_ARGUMENTS = ("--disable-xctest", "--enable-swift-testing")
 
 
 def require(condition, message):
@@ -72,6 +70,7 @@ def main():
             "See environment proof is restricted to the secretless GitHub-hosted CI runner")
     for name, expected in (
         ("PEEKABOO_INCLUDE_AUTOMATION_TESTS", "true"),
+        ("PEEKABOO_SKIP_AUTOMATION", "1"),
         ("PEEKABOO_INCLUDE_AMBIENT_STATE_TESTS", "false"),
         ("PEEKABOO_CONFIG_DISABLE_MIGRATION", "1"),
     ):
