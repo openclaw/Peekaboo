@@ -1,26 +1,22 @@
 import CoreGraphics
 import Foundation
+import PeekabooFoundation
 import TachikomaMCP
 
 extension MoveTool {
     func parseCoordinates(_ coordString: String, parameterName: String) throws -> CGPoint {
-        let parts = coordString.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }
-
-        guard parts.count == 2 else {
-            throw CoordinateParseError(
-                message: "Invalid \(parameterName) format. Use 'x,y' (e.g., '100,200') or 'center'")
-        }
-
-        guard let x = Double(parts[0]), let y = Double(parts[1]) else {
-            throw CoordinateParseError(message: "Invalid \(parameterName). Both x and y must be valid numbers")
-        }
-
-        guard (-20000...20000).contains(x), (-20000...20000).contains(y) else {
+        switch CoordinatePair.parseResult(coordString) {
+        case let .success(point) where (-20000...20000).contains(point.x) && (-20000...20000).contains(point.y):
+            return point
+        case .success, .failure(.nonFinite):
             throw CoordinateParseError(
                 message: "Invalid \(parameterName). Both x and y must be between -20000 and 20000")
+        case .failure(.invalidFormat):
+            throw CoordinateParseError(
+                message: "Invalid \(parameterName) format. Use 'x,y' (e.g., '100,200') or 'center'")
+        case .failure(.invalidNumber):
+            throw CoordinateParseError(message: "Invalid \(parameterName). Both x and y must be valid numbers")
         }
-
-        return CGPoint(x: x, y: y)
     }
 
     func parseRequest(arguments: ToolArguments) throws -> MoveRequest {
