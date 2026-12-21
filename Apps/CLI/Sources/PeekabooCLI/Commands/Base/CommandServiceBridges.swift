@@ -139,21 +139,19 @@ enum AutomationServiceBridge {
         automation: any UIAutomationServiceProtocol,
         request: TypeActionsRequest
     ) async throws -> UIAutomationActionResult<TypeResult> {
-        try await Task { @MainActor in
-            if let automation = automation as? any UIAutomationActionOutcomeProviding {
-                return try await automation.typeActionsWithOutcome(
-                    request.actions,
-                    cadence: request.cadence,
-                    snapshotId: request.snapshotId
-                )
-            }
-            let payload = try await automation.typeActions(
+        if let automation = automation as? any UIAutomationActionOutcomeProviding {
+            return try await automation.typeActionsWithOutcome(
                 request.actions,
                 cadence: request.cadence,
                 snapshotId: request.snapshotId
             )
-            return UIAutomationActionResult(payload: payload, outcome: nil)
-        }.value
+        }
+        let payload = try await automation.typeActions(
+            request.actions,
+            cadence: request.cadence,
+            snapshotId: request.snapshotId
+        )
+        return UIAutomationActionResult(payload: payload, outcome: nil)
     }
 
     static func typeActions(
@@ -161,41 +159,39 @@ enum AutomationServiceBridge {
         request: TypeActionsRequest,
         expectedProcessIdentity: ApplicationProcessIdentity
     ) async throws -> UIAutomationActionResult<TypeResult> {
-        try await Task { @MainActor in
-            guard let targetedTypeService = automation as? any TargetedTypeServiceProtocol else {
-                throw PeekabooError.serviceUnavailable(
-                    "Background typing requires an automation service that supports targeted type delivery"
-                )
-            }
+        guard let targetedTypeService = automation as? any TargetedTypeServiceProtocol else {
+            throw PeekabooError.serviceUnavailable(
+                "Background typing requires an automation service that supports targeted type delivery"
+            )
+        }
 
-            guard targetedTypeService.supportsTargetedTypeActions,
-                  targetedTypeService.supportsProcessGenerationPinnedTypeActions
-            else {
-                throw self.targetedTypeUnavailableError(service: targetedTypeService)
-            }
-            if request.actions.contains(where: \.mayUseAccessibilityValueDelivery) {
-                try ExactWindowKeyboardRuntime.requireCompositeTypeDelivery(
-                    automation: automation,
-                    operation: "Background typing"
-                )
-            }
+        guard targetedTypeService.supportsTargetedTypeActions,
+              targetedTypeService.supportsProcessGenerationPinnedTypeActions
+        else {
+            throw self.targetedTypeUnavailableError(service: targetedTypeService)
+        }
+        if request.actions.contains(where: \.mayUseAccessibilityValueDelivery) {
+            try ExactWindowKeyboardRuntime.requireCompositeTypeDelivery(
+                automation: automation,
+                operation: "Background typing"
+            )
+        }
 
-            if let automation = automation as? any UIAutomationActionOutcomeProviding {
-                return try await automation.typeActionsWithOutcome(
-                    request.actions,
-                    cadence: request.cadence,
-                    snapshotId: request.snapshotId,
-                    expectedProcessIdentity: expectedProcessIdentity
-                )
-            }
-            let payload = try await targetedTypeService.typeActions(
+        if let automation = automation as? any UIAutomationActionOutcomeProviding {
+            return try await automation.typeActionsWithOutcome(
                 request.actions,
                 cadence: request.cadence,
                 snapshotId: request.snapshotId,
                 expectedProcessIdentity: expectedProcessIdentity
             )
-            return UIAutomationActionResult(payload: payload, outcome: nil)
-        }.value
+        }
+        let payload = try await targetedTypeService.typeActions(
+            request.actions,
+            cadence: request.cadence,
+            snapshotId: request.snapshotId,
+            expectedProcessIdentity: expectedProcessIdentity
+        )
+        return UIAutomationActionResult(payload: payload, outcome: nil)
     }
 
     static func typeActions(
@@ -256,13 +252,11 @@ enum AutomationServiceBridge {
         automation: any UIAutomationServiceProtocol,
         request: ScrollRequest
     ) async throws -> UIAutomationActionResult<Void> {
-        try await Task { @MainActor in
-            if let automation = automation as? any UIAutomationActionOutcomeProviding {
-                return try await automation.scrollWithOutcome(request)
-            }
-            try await automation.scroll(request)
-            return UIAutomationActionResult(payload: (), outcome: nil)
-        }.value
+        if let automation = automation as? any UIAutomationActionOutcomeProviding {
+            return try await automation.scrollWithOutcome(request)
+        }
+        try await automation.scroll(request)
+        return UIAutomationActionResult(payload: (), outcome: nil)
     }
 
     static func setValue(
@@ -345,13 +339,11 @@ enum AutomationServiceBridge {
         keys: String,
         holdDuration: Int
     ) async throws -> UIAutomationActionResult<Void> {
-        try await Task { @MainActor in
-            if let automation = automation as? any UIAutomationActionOutcomeProviding {
-                return try await automation.hotkeyWithOutcome(keys: keys, holdDuration: holdDuration)
-            }
-            try await automation.hotkey(keys: keys, holdDuration: holdDuration)
-            return UIAutomationActionResult(payload: (), outcome: nil)
-        }.value
+        if let automation = automation as? any UIAutomationActionOutcomeProviding {
+            return try await automation.hotkeyWithOutcome(keys: keys, holdDuration: holdDuration)
+        }
+        try await automation.hotkey(keys: keys, holdDuration: holdDuration)
+        return UIAutomationActionResult(payload: (), outcome: nil)
     }
 
     static func hotkey(
@@ -527,22 +519,20 @@ enum AutomationServiceBridge {
         automation: any UIAutomationServiceProtocol,
         request: DragRequest
     ) async throws -> UIAutomationActionResult<Void> {
-        try await Task { @MainActor in
-            let operation = DragOperationRequest(
-                from: request.from,
-                to: request.to,
-                duration: request.duration,
-                steps: request.steps,
-                modifiers: request.modifiers,
-                button: request.button,
-                profile: request.profile
-            )
-            if let results = automation as? any UIAutomationGlobalPointerActionResultProviding {
-                return try await results.dragWithOutcome(operation)
-            }
-            try await automation.drag(operation)
-            return UIAutomationActionResult(payload: (), outcome: nil)
-        }.value
+        let operation = DragOperationRequest(
+            from: request.from,
+            to: request.to,
+            duration: request.duration,
+            steps: request.steps,
+            modifiers: request.modifiers,
+            button: request.button,
+            profile: request.profile
+        )
+        if let results = automation as? any UIAutomationGlobalPointerActionResultProviding {
+            return try await results.dragWithOutcome(operation)
+        }
+        try await automation.drag(operation)
+        return UIAutomationActionResult(payload: (), outcome: nil)
     }
 
     static func moveMouse(
@@ -552,18 +542,16 @@ enum AutomationServiceBridge {
         steps: Int,
         profile: MouseMovementProfile
     ) async throws -> UIAutomationActionResult<Void> {
-        try await Task { @MainActor in
-            if let results = automation as? any UIAutomationGlobalPointerActionResultProviding {
-                return try await results.moveMouseWithOutcome(
-                    to: point,
-                    duration: duration,
-                    steps: steps,
-                    profile: profile
-                )
-            }
-            try await automation.moveMouse(to: point, duration: duration, steps: steps, profile: profile)
-            return UIAutomationActionResult(payload: (), outcome: nil)
-        }.value
+        if let results = automation as? any UIAutomationGlobalPointerActionResultProviding {
+            return try await results.moveMouseWithOutcome(
+                to: point,
+                duration: duration,
+                steps: steps,
+                profile: profile
+            )
+        }
+        try await automation.moveMouse(to: point, duration: duration, steps: steps, profile: profile)
+        return UIAutomationActionResult(payload: (), outcome: nil)
     }
 
     /// Preserves an exact setup-focus result without attributing the following shared-pointer
