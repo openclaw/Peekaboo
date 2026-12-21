@@ -36,6 +36,7 @@
 - Fix background typing at UTF-16 selections inside accented text and emoji. Invalid ranges now stop the edit instead of appending text or moving the caret to the wrong place. #1284.
 - Fix classic full-screen captures reporting the wrong vertical position for displays above, below, or offset from the primary display. #1276.
 - Make `see --annotate` check the pixels under each proposed label so it can avoid covering text, including on Retina screenshots. #1275.
+- Reject invalid capture resolution caps before focus or recording, and apply the default 1440-pixel limit while decoding video. #1290.
 
 ## 4.9.12 - 2026-12-13
 
