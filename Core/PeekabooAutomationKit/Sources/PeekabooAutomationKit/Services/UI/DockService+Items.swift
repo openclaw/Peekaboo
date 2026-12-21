@@ -21,7 +21,7 @@ extension DockService {
             if let url = item.url {
                 return Self.applicationBundleIdentifier(at: url)
             }
-            return index.bundleIdentifier(for: item)
+            return index.bundleIdentifier(for: item.title, running: item.running)
         }
 
         return elements.indexed().compactMap { offset, element in
@@ -148,7 +148,7 @@ private struct DockItemAttributes {
     }
 }
 
-private struct DockApplicationIndex {
+struct DockApplicationIndex {
     private let byName: [String: [NSRunningApplication]]
 
     init(_ applications: [NSRunningApplication]) {
@@ -160,24 +160,34 @@ private struct DockApplicationIndex {
         self.byName = byName
     }
 
-    func bundleIdentifier(for item: DockItemAttributes) -> String? {
-        let title = item.title
+    func bundleIdentifier(
+        for title: String,
+        running: Bool?,
+        installedIdentifiers: (String) -> [String] = DockApplicationIndex.installedIdentifiers) -> String?
+    {
         guard !title.isEmpty else { return nil }
-        if item.running != false, let matches = self.byName[title] {
+        if running != false, let matches = self.byName[title] {
             guard matches.count == 1, let identifier = matches.first?.bundleIdentifier, !identifier.isEmpty else {
+                return nil
+            }
+            if running == nil, installedIdentifiers(title).contains(where: { $0 != identifier }) {
                 return nil
             }
             return identifier
         }
-        guard !title.contains("/") else { return nil }
+        let identifiers = installedIdentifiers(title)
+        return identifiers.count == 1 ? identifiers.first : nil
+    }
+
+    private static func installedIdentifiers(for title: String) -> [String] {
+        guard !title.contains("/") else { return [] }
         let name = title.hasSuffix(".app") ? title : "\(title).app"
         let directories = ["/Applications", "/System/Applications", "/Applications/Utilities", "~/Applications"]
-        let identifiers = directories.compactMap { directory -> String? in
+        return directories.compactMap { directory -> String? in
             let path = (directory as NSString).expandingTildeInPath
             let url = URL(fileURLWithPath: path, isDirectory: true).appendingPathComponent(name, isDirectory: true)
             guard FileManager.default.fileExists(atPath: url.path) else { return nil }
             return DockService.applicationBundleIdentifier(at: url)
         }
-        return identifiers.count == 1 ? identifiers.first : nil
     }
 }

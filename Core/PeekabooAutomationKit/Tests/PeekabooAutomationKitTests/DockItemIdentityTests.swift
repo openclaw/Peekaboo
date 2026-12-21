@@ -26,6 +26,17 @@ struct DockItemIdentityTests {
     }
 
     @Test
+    func `unknown running state cannot resolve conflicting installed and running bundles`() {
+        let index = DockApplicationIndex([self.safari])
+        let installed = { (_: String) in ["com.example.other"] }
+        #expect(index.bundleIdentifier(for: "Safari", running: nil, installedIdentifiers: installed) == nil)
+        #expect(index
+            .bundleIdentifier(for: "Safari", running: true, installedIdentifiers: installed) == "com.apple.Safari")
+        #expect(index
+            .bundleIdentifier(for: "Safari", running: false, installedIdentifiers: installed) == "com.example.other")
+    }
+
+    @Test
     func `the bundle at a renamed inactive tile wins even when another app has its title`() throws {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).app")
         let contents = url.appendingPathComponent("Contents")
