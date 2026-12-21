@@ -39,6 +39,7 @@
 - Reject invalid capture resolution caps before focus or recording, and apply the default 1440-pixel limit while decoding video. #1290.
 - Keep streamed replies, tool results and errors in the Mac chat that started the task, and keep Retry in the right conversation after switching, duplicating or deleting chats. #1291.
 - Keep `see --web-focus` and MCP `web_focus` inside the selected window, limit focus to one press, and skip it after cancellation or timeout. #1298.
+- Prevent `see` from reusing stale element values when an action interrupts an accessibility read, and limit memory use when inspecting many windows. #1297.
 
 ## 4.9.12 - 2026-12-13
 

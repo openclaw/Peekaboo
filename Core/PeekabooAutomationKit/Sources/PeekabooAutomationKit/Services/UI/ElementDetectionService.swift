@@ -234,14 +234,11 @@ public final class ElementDetectionService {
             : nil
         // Snapshot storage and the short-lived AX tree use separate caches. Tie them to the same
         // mutation boundary so a fresh screenshot cannot be paired with pre-mutation element values.
-        let invalidatedThrough = self.snapshotManager?.effectiveImplicitLatestInvalidationWatermark
-        if let cacheKey,
-           let cached = self.axTreeCache.result(
-               for: cacheKey,
-               windowBounds: cacheBounds,
-               invalidatedThrough: invalidatedThrough)
+        let observation = cacheKey.map(self.beginCacheObservation)
+        if let observation,
+           let cached = self.axTreeCache.result(for: observation, windowBounds: cacheBounds)
         {
-            self.logger.debug("Using cached AX tree for window \(cacheKey.windowID)")
+            self.logger.debug("Using cached AX tree for window \(observation.key.windowID)")
             detectedElements = cached.elements
             usedCache = true
             truncationInfo = cached.truncationInfo
@@ -264,13 +261,15 @@ public final class ElementDetectionService {
                 elementIdMap: &elementIdMap)
             detectedElements = collection.elements
             truncationInfo = collection.truncationInfo
-            if let cacheKey {
+            if let observation {
                 self.axTreeCache.store(
-                    detectedElements,
-                    truncationInfo: collection.truncationInfo,
-                    isDialog: windowResolution.isDialog,
-                    for: cacheKey,
-                    windowBounds: cacheBounds)
+                    .init(
+                        elements: detectedElements,
+                        truncationInfo: collection.truncationInfo,
+                        isDialog: windowResolution.isDialog),
+                    for: observation,
+                    windowBounds: cacheBounds,
+                    invalidatedThrough: self.snapshotManager?.effectiveImplicitLatestInvalidationWatermark)
             }
             usedCache = false
         }
@@ -286,6 +285,12 @@ public final class ElementDetectionService {
             windowContext: resolvedWindowContext,
             isDialog: windowResolution.isDialog,
             truncationInfo: truncationInfo)
+    }
+
+    private func beginCacheObservation(for key: ElementDetectionCache.Key) -> ElementDetectionCache.Observation {
+        self.axTreeCache.beginObservation(
+            for: key,
+            invalidatedThrough: self.snapshotManager?.effectiveImplicitLatestInvalidationWatermark)
     }
 
     func invalidateCache() {
@@ -306,15 +311,12 @@ public final class ElementDetectionService {
 
     func cachedOrRunDetachedAXObservation(
         cacheKey: ElementDetectionCache.Key?,
-        invalidatedThrough: Date?,
         cachedContext: CachedDetachedAXObservationContext,
         makeRequest: () throws -> DetachedAXObservationRequest) async throws -> DetachedAXObservationOutcome
     {
-        if let cacheKey,
-           let cached = self.axTreeCache.result(
-               for: cacheKey,
-               windowBounds: cachedContext.windowBounds,
-               invalidatedThrough: invalidatedThrough)
+        let observation = cacheKey.map(self.beginCacheObservation)
+        if let observation,
+           let cached = self.axTreeCache.result(for: observation, windowBounds: cachedContext.windowBounds)
         {
             return DetachedAXObservationOutcome(
                 processStartIdentity: cachedContext.processStartIdentity,
@@ -330,14 +332,16 @@ public final class ElementDetectionService {
         }
 
         let detachedResult = try await self.detachedAXObservationRunner(makeRequest())
-        if let cacheKey, !detachedResult.isApplicationScopedFallback {
+        if let observation, !detachedResult.isApplicationScopedFallback {
             self.axTreeCache.store(
-                detachedResult.elements,
-                truncationInfo: detachedResult.truncationInfo,
-                isDialog: detachedResult.isDialog,
-                for: cacheKey,
+                .init(
+                    elements: detachedResult.elements,
+                    truncationInfo: detachedResult.truncationInfo,
+                    isDialog: detachedResult.isDialog),
+                for: observation,
                 windowBounds: detachedResult.windowBounds == cachedContext.windowBounds
-                    ? detachedResult.windowBounds : nil)
+                    ? detachedResult.windowBounds : nil,
+                invalidatedThrough: self.snapshotManager?.effectiveImplicitLatestInvalidationWatermark)
         }
         return DetachedAXObservationOutcome(
             processStartIdentity: cachedContext.processStartIdentity,
@@ -423,11 +427,9 @@ public final class ElementDetectionService {
                 includeMenuBarElements: includeMenuBarElements,
                 appIsActive: appIsActive)
             : nil
-        let invalidatedThrough = self.snapshotManager?.effectiveImplicitLatestInvalidationWatermark
         let timeoutSeconds = Self.normalizedAccessibilityTimeout(context?.accessibilityTimeoutSeconds)
         let outcome = try await self.cachedOrRunDetachedAXObservation(
             cacheKey: cacheKey,
-            invalidatedThrough: invalidatedThrough,
             cachedContext: CachedDetachedAXObservationContext(
                 processStartIdentity: processStartIdentity,
                 windowID: context?.windowID,

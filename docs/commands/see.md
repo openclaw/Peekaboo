@@ -21,6 +21,10 @@ than assuming fresh AX is missing or the binary is outdated. Explicit `--no-remo
 observation. There is no cached fallback.
 Pixel-only modes (`--no-elements`, raw image stdout, `area`, and `multi`) and menu-bar capture reject `--fresh`.
 
+Ordinary observations can reuse up to 16 accessibility trees per detection service for 1.5 seconds after
+collection. If an automation action invalidates the cache during a read, the next observation collects a new
+tree. A mutation reported later also rules out reuse if it happened at or after the start of the read.
+
 JSON `used_cache` is `true` for a known AX cache hit and `false` for a known uncached AX traversal. An absent field
 means the evidence is unknown or not applicable. Freshness does not mean completeness: truncated or partial trees
 retain their existing warnings and targeting restrictions. Text-selection range readback remains limited to the
