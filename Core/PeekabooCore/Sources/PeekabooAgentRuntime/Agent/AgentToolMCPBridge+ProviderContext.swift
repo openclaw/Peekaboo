@@ -80,7 +80,10 @@ extension AgentToolMCPBridge {
         switch toolName {
         case "see":
             guard rows.allSatisfy({ $0.ax_role?.isEmpty == false }) else { return nil }
-            section = SeeElementTextFormatter.section(rows.map(Self.seeElement))
+            let listing = SeeElementTextFormatter.listing(
+                rows.map(Self.seeElement), byteBudget: SeeElementTextFormatter.maxSummaryBytes)
+            guard listing.omitted == 0 else { return nil }
+            section = listing.lines
             footer = SeeElementTextFormatter.interactionHint
         case "inspect_ui":
             guard rows.count <= InspectUIElementTextFormatter.maxRenderedElements else { return nil }
