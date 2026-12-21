@@ -1,5 +1,6 @@
 import CoreGraphics
 import Foundation
+import PeekabooFoundation
 
 public struct ObservationMenuBarPopoverOCRMatch: Sendable {
     public let captureResult: CaptureResult
@@ -61,7 +62,7 @@ public struct ObservationMenuBarPopoverOCRSelector {
         preferredX: CGFloat,
         hints: [String]) async throws -> ObservationMenuBarPopoverOCRMatch?
     {
-        guard let rect = Self.popoverAreaRect(preferredX: preferredX, screens: self.screens) else {
+        guard let rect = Self.popoverCaptureRect(preferredX: preferredX, screens: self.screens) else {
             return nil
         }
         let capture = try await self.screenCapture.captureArea(
@@ -76,10 +77,17 @@ public struct ObservationMenuBarPopoverOCRSelector {
         hints: [String],
         padding: CGFloat = 8) async throws -> ObservationMenuBarPopoverOCRMatch?
     {
-        let padded = frame.insetBy(dx: -padding, dy: -padding)
-        guard let clamped = Self.clamp(padded, to: self.screens) else {
-            return nil
-        }
+        guard let primary = self.screens.first(where: \.isPrimary) ?? self.screens.first else { return nil }
+        let appKitFrame = GlobalScreenCoordinateGeometry.appKitRect(
+            fromGlobalDisplay: frame,
+            primaryScreenFrame: primary.frame)
+        guard let screen = ObservationMenuBarWindowCatalog.screenContaining(bounds: appKitFrame, screens: self.screens),
+              let clipped = Self.clamp(appKitFrame.insetBy(dx: -padding, dy: -padding), to: [screen]),
+              !clipped.isEmpty
+        else { return nil }
+        let clamped = GlobalScreenCoordinateGeometry.globalDisplayRect(
+            fromAppKit: clipped,
+            primaryScreenFrame: primary.frame)
         let capture = try await self.screenCapture.captureArea(
             clamped,
             visualizerMode: self.visualizerMode,
@@ -87,20 +95,42 @@ public struct ObservationMenuBarPopoverOCRSelector {
         return try await self.match(capture: capture, bounds: clamped, windowID: nil, hints: hints)
     }
 
+    static func popoverCaptureRect(
+        preferredX: CGFloat,
+        clickY: CGFloat? = nil,
+        screens: [ScreenInfo]) -> CGRect?
+    {
+        guard let primary = screens.first(where: \.isPrimary) ?? screens.first else { return nil }
+        let screen: ScreenInfo?
+        if let clickY {
+            let location = CGPoint(x: preferredX, y: clickY)
+            screen = screens.first {
+                GlobalScreenCoordinateGeometry.globalDisplayRect(
+                    fromAppKit: $0.frame,
+                    primaryScreenFrame: primary.frame).contains(location)
+            }
+        } else {
+            screen = self.screenForMenuBarX(preferredX, screens: screens)
+        }
+        guard let screen, let area = self.popoverAreaRect(preferredX: preferredX, screen: screen) else { return nil }
+        return GlobalScreenCoordinateGeometry.globalDisplayRect(fromAppKit: area, primaryScreenFrame: primary.frame)
+    }
+
     public static func popoverAreaRect(preferredX: CGFloat, screens: [ScreenInfo]) -> CGRect? {
         guard let screen = self.screenForMenuBarX(preferredX, screens: screens) else { return nil }
-        let menuBarHeight = ObservationMenuBarWindowCatalog.menuBarHeight(for: screen)
-        let maxHeight = max(120, min(700, screen.frame.height - menuBarHeight))
-        let width: CGFloat = 420
-        let menuBarTop = screen.frame.maxY - menuBarHeight
-        var rect = CGRect(
-            x: preferredX - (width / 2.0),
-            y: menuBarTop - maxHeight,
+        return self.popoverAreaRect(preferredX: preferredX, screen: screen)
+    }
+
+    private static func popoverAreaRect(preferredX: CGFloat, screen: ScreenInfo) -> CGRect? {
+        let bar = ObservationTargetResolver.menuBarBounds(for: screen)
+        let width = min(420, bar.width)
+        let height = min(700, screen.frame.height - bar.height)
+        guard width > 0, height > 0 else { return nil }
+        return CGRect(
+            x: max(bar.minX, min(preferredX - width / 2, bar.maxX - width)),
+            y: bar.minY - height,
             width: width,
-            height: maxHeight)
-        rect.origin.x = max(screen.frame.minX, min(rect.origin.x, screen.frame.maxX - rect.width))
-        rect.origin.y = max(screen.frame.minY, rect.origin.y)
-        return rect
+            height: height)
     }
 
     public static func clamp(_ rect: CGRect, to screens: [ScreenInfo]) -> CGRect? {
