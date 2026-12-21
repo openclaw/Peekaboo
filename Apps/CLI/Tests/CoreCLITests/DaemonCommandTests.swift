@@ -63,7 +63,7 @@ struct DaemonCommandTests {
     func `Daemon stop defaults`() throws {
         let command = try DaemonCommand.Stop.parse([])
         #expect(command.bridgeSocket == nil)
-        #expect(command.waitSeconds == DaemonControlClient.defaultShutdownWaitSeconds)
+        #expect(command.waitSeconds == TimeInterval(DaemonControlClient.defaultShutdownWaitSeconds))
     }
 
     @Test
@@ -112,6 +112,7 @@ struct DaemonCommandTests {
         )
         let daemon = PeekabooDaemonStatus(
             running: true,
+            pid: 42,
             mode: .manual,
             bridge: bridge,
             supportsConditionalStop: true
@@ -840,6 +841,19 @@ extension DaemonCommandTests {
             defaultSocketPath: "/tmp/default.sock",
             buildScopedSocketPath: "/tmp/scoped.sock"
         ) == .rejectBusy(socketPath: "/tmp/scoped.sock"))
+    }
+
+    @Test(arguments: [nil, 0, -1] as [pid_t?])
+    func `conditional stop capability alone cannot authorize migration or promotion`(pid: pid_t?) {
+        let socketPath = "/tmp/daemon.sock"
+        let target = Self.target(role: .defaultDaemon, socketPath: socketPath, mode: .auto, current: true, pid: pid)
+        #expect(!DaemonControlClient.supportsSafeMigration(target.status))
+        #expect(DaemonControlPlanner.startAction(
+            targets: [target],
+            explicitSocket: nil,
+            defaultSocketPath: socketPath,
+            buildScopedSocketPath: nil
+        ) == .rejectUnsafe(socketPath: socketPath))
     }
 
     @Test

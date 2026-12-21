@@ -16,7 +16,8 @@ extension MenuCommand.ClickSubcommand: CommanderSignatureProviding {
             flags: [
                 .commandFlag(
                     "foreground",
-                    help: "Allow frontmost-menu targeting or focus a target; background clicks require --app/--pid"
+                    help: "Allow frontmost targeting or focus a target. Background clicks require --app/--pid. " +
+                        "Window selectors require --foreground without --no-auto-focus."
                 ),
             ],
             optionGroups: InteractionTargetOptions.withFocus(includeForeground: false)

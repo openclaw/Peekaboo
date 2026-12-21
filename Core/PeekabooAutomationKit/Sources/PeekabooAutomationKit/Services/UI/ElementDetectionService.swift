@@ -65,9 +65,6 @@ public final class ElementDetectionService {
     private let windowResolver: ElementDetectionWindowResolver
     private let axTreeCache: ElementDetectionCache
     private let detachedAXObservationRunner: DetachedAXObservationRunner
-    private let webFocusFallback = WebFocusFallback()
-    private let menuBarElementCollector = MenuBarElementCollector()
-    private let axTreeCollector = AXTreeCollector()
 
     public convenience init(
         snapshotManager: (any SnapshotManagerProtocol)? = nil,
@@ -166,6 +163,9 @@ public final class ElementDetectionService {
                 allowsApplicationScopedFallback: allowsApplicationScopedFallback)
         }
 
+        let expectedGeneration = windowContext?.applicationProcessStartIdentity ??
+            windowContext?.windowMutationIdentity?.ownerProcessStartIdentity ??
+            SystemIdentityResolver.processStartIdentity(processIdentifier)
         let windowResolution = try await self.windowResolver.resolveWindow(
             for: targetApp,
             processIdentifier: processIdentifier,
@@ -243,16 +243,21 @@ public final class ElementDetectionService {
             usedCache = true
             truncationInfo = cached.truncationInfo
         } else {
+            let receipt = Self.webFocusReceipt(
+                windowID: resolvedWindowID,
+                processIdentifier: processIdentifier,
+                expectedGeneration: expectedGeneration,
+                bounds: resolvedWindowBounds,
+                identity: resolvedWindowMutationIdentity)
             let collection = try await self.collectElementsWithTimeout(
-                ElementCollectionTimeoutRequest(
+                ElementCollectionRequest(
                     window: windowResolution.window,
                     appElement: windowResolution.appElement,
                     appIsActive: appIsActive,
-                    allowWebFocus: allowWebFocus,
+                    receipt: receipt,
                     includeMenuBarElements: includeMenuBarElements,
-                    budget: budget,
-                    timeoutSeconds: Self.normalizedAccessibilityTimeout(
-                        windowContext?.accessibilityTimeoutSeconds)),
+                    budget: budget),
+                timeoutSeconds: Self.normalizedAccessibilityTimeout(windowContext?.accessibilityTimeoutSeconds),
                 elementIdMap: &elementIdMap)
             detectedElements = collection.elements
             truncationInfo = collection.truncationInfo
@@ -614,6 +619,28 @@ public final class ElementDetectionService {
         let bounds: CGRect
     }
 
+    nonisolated static func webFocusReceipt(
+        windowID: Int?,
+        processIdentifier: pid_t,
+        expectedGeneration: UInt64?,
+        bounds: CGRect?,
+        identity: WindowMutationIdentity?,
+        receiptProvider: (CGWindowID) -> WindowMutationIdentity? = SystemIdentityResolver
+            .windowMutationIdentity(windowID:))
+        -> ActionableWindowReceipt?
+    {
+        guard let windowID, windowID > 0, let nativeID = CGWindowID(exactly: windowID),
+              let expectedGeneration, expectedGeneration > 0,
+              let receipt = identity ?? receiptProvider(nativeID),
+              receipt.windowID == windowID,
+              receipt.ownerProcessIdentifier == processIdentifier,
+              receipt.ownerProcessStartIdentity == expectedGeneration,
+              let bounds = bounds ?? receipt.capturedBounds,
+              receipt.capturedBounds == nil || receipt.capturedBounds == bounds
+        else { return nil }
+        return ActionableWindowReceipt(identity: receipt, bounds: bounds)
+    }
+
     nonisolated static func resolveActionableWindowReceipt(
         windowID: Int,
         processIdentifier: pid_t,
@@ -737,26 +764,19 @@ public final class ElementDetectionService {
 
 extension ElementDetectionService {
     private func collectElementsWithTimeout(
-        _ timeoutRequest: ElementCollectionTimeoutRequest,
+        _ request: ElementCollectionRequest,
+        timeoutSeconds: TimeInterval,
         elementIdMap: inout [String: DetectedElement]) async throws -> (
         elements: [DetectedElement],
         truncationInfo: DetectionTruncationInfo?)
     {
-        let (elements, map, truncationInfo) = try await ElementDetectionTimeoutRunner.run(
-            seconds: timeoutRequest.timeoutSeconds)
-        {
-            let deadline = Date().addingTimeInterval(timeoutRequest.timeoutSeconds)
+        let (elements, map, truncationInfo) = try await ElementDetectionTimeoutRunner.runWithDeadline(
+            seconds: timeoutSeconds)
+        { deadline in
             var localMap: [String: DetectedElement] = [:]
-            let request = ElementCollectionRequest(
-                window: timeoutRequest.window,
-                appElement: timeoutRequest.appElement,
-                appIsActive: timeoutRequest.appIsActive,
-                allowWebFocus: timeoutRequest.allowWebFocus,
-                includeMenuBarElements: timeoutRequest.includeMenuBarElements,
-                deadline: deadline,
-                budget: timeoutRequest.budget)
-            let collection = await self.collectElements(
+            let collection = await Self.collectElements(
                 request,
+                deadline: deadline,
                 elementIdMap: &localMap)
             return (collection.elements, localMap, collection.truncationInfo)
         }
@@ -766,36 +786,40 @@ extension ElementDetectionService {
 }
 
 extension ElementDetectionService {
-    private struct ElementCollection: Sendable {
+    struct ElementCollection: Sendable {
         let elements: [DetectedElement]
         let truncationInfo: DetectionTruncationInfo?
     }
 
-    private func collectElements(
+    static func collectElements(
         _ request: ElementCollectionRequest,
+        deadline: ContinuousClock.Instant,
+        axTreeCollector: AXTreeCollector = AXTreeCollector(),
+        webFocusFallback: WebFocusFallback = WebFocusFallback(),
         elementIdMap: inout [String: DetectedElement]) async -> ElementCollection
     {
         var detectedElements: [DetectedElement] = []
         var attempt = 0
         var truncationInfo: DetectionTruncationInfo?
 
-        repeat {
+        while !Task.isCancelled, ContinuousClock.now < deadline {
             elementIdMap.removeAll(keepingCapacity: true)
             detectedElements.removeAll(keepingCapacity: true)
 
-            let collection = self.axTreeCollector.collect(
+            let collection = axTreeCollector.collect(
                 window: request.window,
-                deadline: request.deadline,
+                deadline: deadline,
                 budget: request.budget)
             detectedElements = collection.elements
             elementIdMap = collection.elementIdMap
             truncationInfo = collection.truncationInfo
 
+            guard !Task.isCancelled, ContinuousClock.now < deadline else { break }
             if Self.shouldCollectMenuBarElements(
                 requested: request.includeMenuBarElements,
                 appIsActive: request.appIsActive), let menuBar = request.appElement.menuBar()
             {
-                let menuBarTruncation = self.menuBarElementCollector.appendMenuBar(
+                let menuBarTruncation = MenuBarElementCollector().appendMenuBar(
                     menuBar,
                     elements: &detectedElements,
                     elementIdMap: &elementIdMap,
@@ -809,19 +833,22 @@ extension ElementDetectionService {
             // the first pass is sparse enough to suggest hidden Chromium/Tauri content.
             guard AXTraversalPolicy.shouldAttemptWebFocusFallback(
                 attempt: attempt,
-                allowWebFocus: request.allowWebFocus,
+                allowWebFocus: request.receipt != nil,
                 detectedElementCount: detectedElements.count,
                 hasTextField: hasTextField),
-                self.webFocusFallback.focusIfNeeded(window: request.window, appElement: request.appElement)
+                let receipt = request.receipt,
+                webFocusFallback.focusIfNeeded(window: request.window, receipt: receipt, deadline: deadline)
             else {
                 break
             }
 
             attempt += 1
-            guard await ElementDetectionWebFocusRetryDelay.wait() else {
+            guard !Task.isCancelled, ContinuousClock.now < deadline,
+                  await ElementDetectionWebFocusRetryDelay.wait()
+            else {
                 break
             }
-        } while true
+        }
 
         return ElementCollection(
             elements: detectedElements,
@@ -844,22 +871,11 @@ extension ElementDetectionService {
     }
 }
 
-private struct ElementCollectionRequest: Sendable {
+struct ElementCollectionRequest: Sendable {
     let window: Element
     let appElement: Element
     let appIsActive: Bool
-    let allowWebFocus: Bool
-    let includeMenuBarElements: Bool
-    let deadline: Date
-    let budget: AXTraversalBudget?
-}
-
-private struct ElementCollectionTimeoutRequest: Sendable {
-    let window: Element
-    let appElement: Element
-    let appIsActive: Bool
-    let allowWebFocus: Bool
+    let receipt: ElementDetectionService.ActionableWindowReceipt?
     let includeMenuBarElements: Bool
     let budget: AXTraversalBudget?
-    let timeoutSeconds: TimeInterval
 }

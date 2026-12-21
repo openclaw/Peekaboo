@@ -33,6 +33,16 @@ struct MenuValueTitleTests {
         }
     }
 
+    @Test
+    func `menu extra title cannot override a different owner PID`() {
+        let element = self.element(title: "Extra", value: .null)
+        let service = MenuService()
+        #expect(service.findMenuExtra(
+            in: [element], title: "Extra", normalizedTarget: "extra", ownerPID: nil) != nil)
+        #expect(service.findMenuExtra(
+            in: [element], title: "Extra", normalizedTarget: "extra", ownerPID: 11) == nil)
+    }
+
     private func element(
         title: String = "",
         description: String = "",

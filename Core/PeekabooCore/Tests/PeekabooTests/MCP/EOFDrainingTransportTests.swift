@@ -62,6 +62,83 @@ struct EOFDrainingTransportTests {
     }
 
     @Test(.timeLimit(.minutes(1)))
+    func `batch cancellations survive unrelated params and apply after all requests`() async throws {
+        let upstream = TestMCPTransport()
+        let transport = EOFDrainingTransport(wrapping: upstream)
+        try await transport.connect()
+
+        let batch = Data("""
+        [
+          {"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":"work"}},
+          {"jsonrpc":"2.0","method":"tools/call","id":"work","params":{}},
+          {"jsonrpc":"2.0","method":"tools/call","id":"work","params":{}},
+          {"jsonrpc":"2.0","method":"other","id":2,"params":[1,2]},
+          {"jsonrpc":"2.0","id":3,"result":null}
+        ]
+        """.utf8)
+        let stream = await transport.receive()
+        var iterator = stream.makeAsyncIterator()
+        await upstream.deliver(batch)
+        await upstream.finishInput()
+        let forwarded = try await iterator.next()
+        #expect(forwarded == batch)
+
+        let reply = Data(#"[{"jsonrpc":"2.0","id":2,"result":null}]"#.utf8)
+        try await Self.expectDrainAfterSend(transport) {
+            try await transport.send(reply)
+        }
+        #expect(await upstream.sentMessages == [reply])
+    }
+
+    @Test(.timeLimit(.minutes(1)))
+    func `duplicate IDs each need a completed send even on failure`() async throws {
+        let upstream = TestMCPTransport(failSends: true)
+        let transport = EOFDrainingTransport(wrapping: upstream)
+        try await transport.connect()
+
+        let payload = String(repeating: "x", count: 1024 * 1024)
+        let batch = Data("""
+        [
+          {"jsonrpc":"2.0","method":"tools/call","id":4,"params":{"text":"\(payload)"}},
+          {"jsonrpc":"2.0","method":"notifications/cancelled","params":{"requestId":4,"reason":[]}},
+          {"jsonrpc":"2.0","id":4}
+        ]
+        """.utf8)
+        let stream = await transport.receive()
+        var iterator = stream.makeAsyncIterator()
+        await upstream.deliver(batch)
+        await upstream.finishInput()
+        let forwarded = try await iterator.next()
+        #expect(forwarded == batch)
+
+        let first = Data(#"[{"id":4,"result":null},{"id":4,"method":"ping"}]"#.utf8)
+        let last = Data(#"{"id":4,"error":{"code":-32600,"message":"Invalid Request"}}"#.utf8)
+        await #expect(throws: TestMCPTransport.SendFailure.self) { try await transport.send(first) }
+        try await Self.expectDrainAfterSend(transport) {
+            await #expect(throws: TestMCPTransport.SendFailure.self) { try await transport.send(last) }
+        }
+        #expect(await upstream.sentMessages == [first, last])
+    }
+
+    private static func expectDrainAfterSend(
+        _ transport: EOFDrainingTransport,
+        send: () async throws -> Void) async throws
+    {
+        let completion = CompletionProbe()
+        let drain = Task {
+            for try await _ in await transport.receive() {}
+            await completion.markCompleted()
+        }
+        defer { drain.cancel() }
+        try await Task.sleep(for: .milliseconds(20))
+        #expect(await completion.isCompleted == false)
+        try await send()
+        #expect(await waitUntilCompleted(completion))
+        await transport.disconnect()
+        try await drain.value
+    }
+
+    @Test(.timeLimit(.minutes(1)))
     func `ID-bearing invalid request holds EOF until its error response`() async throws {
         let upstream = TestMCPTransport()
         let transport = EOFDrainingTransport(wrapping: upstream)
@@ -127,7 +204,12 @@ private actor TestMCPTransport: Transport {
     private let continuation: AsyncThrowingStream<Data, any Error>.Continuation
     private(set) var sentMessages: [Data] = []
 
-    init() {
+    struct SendFailure: Error {}
+
+    private let failSends: Bool
+
+    init(failSends: Bool = false) {
+        self.failSends = failSends
         var continuation: AsyncThrowingStream<Data, any Error>.Continuation!
         self.stream = AsyncThrowingStream { continuation = $0 }
         self.continuation = continuation
@@ -141,6 +223,9 @@ private actor TestMCPTransport: Transport {
 
     func send(_ data: Data) async throws {
         self.sentMessages.append(data)
+        if self.failSends {
+            throw SendFailure()
+        }
     }
 
     func receive() -> AsyncThrowingStream<Data, any Error> {

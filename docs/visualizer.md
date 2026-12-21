@@ -179,7 +179,7 @@ All animations share one design system (`VisualizerDesign.swift`): a single viol
 - **Effect**: A macOS-style Spaces indicator chip: one dot per desktop, the active dot hops to the destination, and a "Desktop N" label updates with a direction arrow
 
 ### Element Detection (See) 👁️
-- **Default**: OFF — a box per detected control clutters the screen. Opt in via the "Element Detection Boxes" toggle in Peekaboo.app settings, `"visualizer": {"elementDetectionEnabled": true}` in `~/.peekaboo/config.json`, or `PEEKABOO_VISUAL_ELEMENT_BOXES=true` (env wins over config). The gate is sender-side: `SeeTool`/`VisualizationClient` skip emitting the event unless one of those opts in (mirroring `PEEKABOO_VISUAL_SCREENSHOTS`); the receiver renders whatever it is handed once Visual Feedback is on. The app toggle writes the same config key — and a long-running CLI/MCP process re-reads `config.json` when its modification date changes — so one switch governs both processes without a restart.
+- **Default** is off. To draw a box around each detected control, set `visualizer.elementDetectionEnabled` to `true` in `~/.peekaboo/config.json`. The `PEEKABOO_VISUAL_ELEMENT_BOXES` environment variable takes precedence. Long-running CLI and MCP processes check for config changes before sending element events. The app’s visualizer switches control local feedback and leave this opt-in unchanged.
 - **Effect**: Every detected element gets an accent outline sized exactly to the control, with its opaque ID in a small HUD tag above
 - **Coordinates**: Element rects in the payload are AppKit screen coordinates. Senders convert global Accessibility bounds through `VisualizerScreenGeometry`, flipping once against `NSScreen.screens[0]` (the primary display); logical point sizes are preserved, so Retina scale is never multiplied into overlay geometry
 - **Rendering**: One overlay window per screen holds every highlight (`ElementOverlaySheetView`); degenerate and screen-filling container rects are dropped and the count is capped at 120, preferring the smallest rects
@@ -264,6 +264,9 @@ PEEKABOO_VISUALIZER_FORCE_APP=true        # Pretend the CLI is running inside th
 - **Watch cleanup**: `VisualizerEventStore.cleanup` deletes envelopes older than ~10 minutes. Disable it (env var above) or inspect files quickly before they disappear.
 
 ### User Preferences (in Peekaboo.app)
+
+Peekaboo saves these preferences in the app’s UserDefaults. Changing them leaves `config.json` and the CLI and MCP provider order untouched.
+
 - Visualizer master switch
 - Three feedback-category switches: Agent cursor, Input HUD, and Capture indicators
 - Animation speed and effect intensity controls

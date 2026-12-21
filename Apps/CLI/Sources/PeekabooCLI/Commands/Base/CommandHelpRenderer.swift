@@ -4,27 +4,8 @@ import Foundation
 @MainActor
 struct CommandHelpRenderer {
     static func renderHelp(for type: (some ParsableCommand).Type, theme: HelpTheme? = nil) -> String {
-        let description = type.commandDescription
-        if let descriptor = CommanderRegistryBuilder.descriptor(for: type) {
-            return self.renderHelp(
-                abstract: description.abstract,
-                discussion: description.discussion,
-                signature: descriptor.signature,
-                usageExamples: description.usageExamples,
-                theme: theme
-            )
-        }
-
-        let fallbackSignature = CommandSignature.describe(type.init())
-            .flattened()
-            .withPeekabooRuntimeFlags()
-        return self.renderHelp(
-            abstract: description.abstract,
-            discussion: description.discussion,
-            signature: fallbackSignature,
-            usageExamples: description.usageExamples,
-            theme: theme
-        )
+        let descriptor = CommanderRegistryBuilder.buildDescriptor(for: type)
+        return self.renderHelp(for: type, signature: descriptor.metadata.signature, theme: theme)
     }
 
     static func renderHelp(
