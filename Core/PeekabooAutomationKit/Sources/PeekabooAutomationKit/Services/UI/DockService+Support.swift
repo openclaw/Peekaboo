@@ -5,6 +5,7 @@ import PeekabooFoundation
 struct DockGenerationBoundElement {
     let identity: ApplicationProcessIdentity
     let element: Element
+    let axIdentifier: String?
     let evidence: DesktopSelectedLeafEvidence
 }
 
@@ -16,7 +17,7 @@ struct DockLeafSnapshot {
     let role: String
     let subrole: String?
     let frame: CGRect
-    let url: String?
+    let url: URL?
 }
 
 @MainActor
@@ -57,7 +58,7 @@ extension DockService {
         }
     }
 
-    func resolveDockElement(appName: String) throws -> DockGenerationBoundElement {
+    func resolveDockElement(appName: String, forLaunch: Bool = false) throws -> DockGenerationBoundElement {
         guard let dockApp = self.findDockRunningApplication() else {
             throw DockError.dockNotFound
         }
@@ -76,10 +77,12 @@ extension DockService {
         let evidence = try Self.dockLeafEvidence(
             selection: selection,
             processIdentity: identity,
-            kind: .dockItem)
+            kind: .dockItem,
+            forLaunch: forLaunch)
         return DockGenerationBoundElement(
             identity: identity,
             element: selection.candidate.value.element,
+            axIdentifier: selection.candidate.value.identifier,
             evidence: evidence)
     }
 
@@ -113,7 +116,7 @@ extension DockService {
                 role: element.role() ?? "AXDockItem",
                 subrole: element.subrole(),
                 frame: frame,
-                url: element.url()?.absoluteString)
+                url: element.url())
         }
     }
 
@@ -133,7 +136,7 @@ extension DockService {
                     snapshot.identifier,
                     snapshot.role,
                     snapshot.subrole,
-                    snapshot.url,
+                    snapshot.url?.absoluteString,
                     Self.canonicalDockFrame(snapshot.frame),
                 ]))
         }
@@ -157,9 +160,15 @@ extension DockService {
     static func dockLeafEvidence(
         selection: DeterministicDesktopLeafSelector.Selection<DockLeafSnapshot>,
         processIdentity: ApplicationProcessIdentity,
-        kind: DesktopSelectedLeafEvidence.Kind) throws -> DesktopSelectedLeafEvidence
+        kind: DesktopSelectedLeafEvidence.Kind,
+        forLaunch: Bool = false) throws -> DesktopSelectedLeafEvidence
     {
         let snapshot = selection.candidate.value
+        let identifier: String? = if forLaunch, snapshot.subrole == "AXApplicationDockItem" {
+            snapshot.url.flatMap(Self.applicationBundleIdentifier)
+        } else {
+            snapshot.identifier
+        }
         return try DesktopSelectedLeafEvidence(
             kind: kind,
             normalizedSelector: selection.normalizedSelector,
@@ -167,7 +176,7 @@ extension DockService {
             selectedProcessIdentity: processIdentity,
             selectedIndex: snapshot.index,
             selectedTitle: snapshot.title,
-            selectedIdentifier: snapshot.identifier,
+            selectedIdentifier: identifier,
             selectedRole: snapshot.role,
             selectedSubrole: snapshot.subrole,
             selectedFrame: snapshot.frame,
@@ -182,6 +191,8 @@ extension DockService {
     {
         guard expected.identity == refreshed.identity,
               expected.element == refreshed.element,
+              expected.axIdentifier == refreshed.axIdentifier,
+              expected.evidence.selectedTitle == refreshed.evidence.selectedTitle,
               expected.evidence.hasSameResolvedLeaf(as: refreshed.evidence)
         else {
             throw DesktopActionFailure.preDispatchRefusal(

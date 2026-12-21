@@ -21,7 +21,7 @@ extension DockService {
         target: DockGenerationBoundElement,
         appName: String) async throws -> DesktopSelectedLeafEvidence
     {
-        let refreshedTarget = try self.resolveDockElement(appName: appName)
+        let refreshedTarget = try self.resolveDockElement(appName: appName, forLaunch: true)
         try Self.validateDockLeafRefresh(
             expected: target,
             refreshed: refreshedTarget,

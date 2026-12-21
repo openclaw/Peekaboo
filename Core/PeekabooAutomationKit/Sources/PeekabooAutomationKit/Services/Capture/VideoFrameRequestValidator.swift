@@ -25,8 +25,8 @@ public enum VideoFrameRequestValidator {
         if let endMs, endMs <= (startMs ?? 0) {
             throw PeekabooError.invalidInput("end-ms must exceed start-ms")
         }
-        if let resolutionCap, !resolutionCap.isFinite || resolutionCap <= 0 {
-            throw PeekabooError.invalidInput("resolution-cap must be a positive finite value")
+        if let resolutionCap {
+            _ = try CaptureOptions.resolvedResolutionCap(resolutionCap)
         }
     }
 }

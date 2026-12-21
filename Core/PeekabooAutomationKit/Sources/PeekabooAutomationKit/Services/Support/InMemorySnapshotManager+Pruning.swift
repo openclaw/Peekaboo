@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 
 extension InMemorySnapshotManager {
@@ -25,10 +26,14 @@ extension InMemorySnapshotManager {
         if self.implicitLatestPreservation?.snapshotId == snapshotId {
             self.implicitLatestPreservation = nil
         }
+        let managed = entry.managedArtifactPaths.union(entry.implicitArtifactPaths(snapshotId: snapshotId))
+        for path in managed {
+            Self.deleteArtifact(at: path, managed: true)
+        }
         if self.options.deleteArtifactsOnCleanup {
-            self.deleteArtifacts(for: entry.snapshotData)
-        } else {
-            self.deleteManagedTemporaryArtifacts(for: entry.snapshotData)
+            for path in entry.artifactPaths.subtracting(managed) {
+                Self.deleteArtifact(at: path, managed: false)
+            }
         }
     }
 
@@ -43,44 +48,49 @@ extension InMemorySnapshotManager {
         return count
     }
 
-    func deleteArtifacts(for snapshotData: UIAutomationSnapshot) {
-        let fm = FileManager.default
-        if let screenshotPath = snapshotData.screenshotPath {
-            try? fm.removeItem(atPath: screenshotPath)
-        }
-        if let annotatedPath = snapshotData.annotatedPath, annotatedPath != snapshotData.screenshotPath {
-            try? fm.removeItem(atPath: annotatedPath)
-        }
-    }
+    static let artifactDirectoryFlags = O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC
 
-    func deleteManagedTemporaryArtifacts(for snapshotData: UIAutomationSnapshot) {
-        let paths = [snapshotData.screenshotPath, snapshotData.annotatedPath]
-            .compactMap(\.self)
-            .filter(Self.isManagedTemporaryArtifact)
-        let directories = Set(paths.map { URL(fileURLWithPath: $0).deletingLastPathComponent() })
-
-        for path in paths {
-            try? FileManager.default.removeItem(atPath: path)
-        }
-        for directory in directories {
-            try? FileManager.default.removeItem(at: directory)
-        }
-    }
-
-    func deleteManagedTemporaryArtifact(at path: String) {
-        guard Self.isManagedTemporaryArtifact(path) else { return }
-        let url = URL(fileURLWithPath: path).standardizedFileURL
-        try? FileManager.default.removeItem(at: url)
-        let directory = url.deletingLastPathComponent()
-        if (try? FileManager.default.contentsOfDirectory(atPath: directory.path).isEmpty) == true {
-            try? FileManager.default.removeItem(at: directory)
-        }
-    }
-
-    private static func isManagedTemporaryArtifact(_ path: String) -> Bool {
-        let root = FileManager.default.temporaryDirectory
+    static var temporaryArtifactRoot: URL {
+        FileManager.default.temporaryDirectory
             .appendingPathComponent("peekaboo-see", isDirectory: true)
-            .standardizedFileURL.path + "/"
-        return URL(fileURLWithPath: path).standardizedFileURL.path.hasPrefix(root)
+            .standardizedFileURL
+    }
+
+    static func deleteArtifact(at path: String, managed: Bool) {
+        guard !path.isEmpty, !path.utf8.contains(0) else { return }
+        let rootURL = Self.temporaryArtifactRoot
+        let parts = path.utf8.split(separator: UInt8(ascii: "/")).compactMap { String(bytes: $0, encoding: .utf8) }
+        let rootDepth = rootURL.pathComponents.count - 1
+        let root = "/" + parts.prefix(rootDepth).joined(separator: "/")
+        guard root.caseInsensitiveCompare(rootURL.path) == .orderedSame else {
+            if !managed {
+                unlink(path)
+            }
+            return
+        }
+
+        let components = parts.dropFirst(rootDepth)
+        guard let filename = components.last, !components.contains("..") else { return }
+        let rootFD = open(root, self.artifactDirectoryFlags)
+        guard rootFD >= 0 else { return }
+        defer { close(rootFD) }
+        let parent = components.count == 1 ? "." : components.dropLast().joined(separator: "/")
+        let parentFD = openat(rootFD, parent, O_RDONLY | O_DIRECTORY | O_NOFOLLOW_ANY | O_CLOEXEC)
+        guard parentFD >= 0 else { return }
+        defer { close(parentFD) }
+        unlinkat(parentFD, filename, 0)
+        if managed, components.count == 2 {
+            unlinkat(rootFD, parent, AT_REMOVEDIR)
+        }
+    }
+}
+
+extension InMemorySnapshotManager.Entry {
+    @MainActor
+    func implicitArtifactPaths(snapshotId: String) -> Set<String> {
+        let directory = InMemorySnapshotManager.temporaryArtifactRoot
+            .appendingPathComponent(snapshotId, isDirectory: true)
+        let filenames = ["raw.png", "raw.jpg", "raw_annotated.png"]
+        return self.artifactPaths.intersection(filenames.map { directory.appendingPathComponent($0).path })
     }
 }

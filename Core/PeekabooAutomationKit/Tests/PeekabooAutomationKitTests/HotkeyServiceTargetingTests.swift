@@ -207,51 +207,86 @@ struct HotkeyServiceTargetingTests {
         }
     }
 
-    @Test func `background text insertion replaces selected UTF16 range`() {
-        let edit = BackgroundInputDriver.textByReplacingSelection(
-            in: "prefix suffix",
-            selection: CFRange(location: 7, length: 6),
-            replacement: "value")
-
-        #expect(edit.text == "prefix value")
-        #expect(edit.cursorLocation == 12)
+    @Test func `background edits preserve scalar boundaries inside composed characters`() throws {
+        let cases = [
+            ("prefix suffix", 7, 6, "value", "prefix value"),
+            ("a😀c", 1, 2, "b", "abc"),
+            ("e\u{301}Z", 1, 0, "X", "eX\u{301}Z"),
+            ("e\u{301}Z", 1, 1, "X", "eXZ"),
+            ("👩‍👩‍👧‍👦!", 2, 1, "X", "👩X👩‍👧‍👦!"),
+            ("🇨🇦!", 0, 2, "X", "X🇦!"),
+        ]
+        for (text, location, length, replacement, expected) in cases {
+            let selection = try BackgroundInputDriver.FocusedTextSelection(
+                in: text, selection: CFRange(location: location, length: length))
+            let edit = selection.replacing(with: replacement)
+            #expect(edit.text.utf16.elementsEqual(expected.utf16))
+            #expect(edit.cursorLocation == location + replacement.utf16.count)
+        }
     }
 
-    @Test func `background text insertion handles emoji UTF16 offsets`() {
-        let edit = BackgroundInputDriver.textByReplacingSelection(
-            in: "a😀c",
-            selection: CFRange(location: 1, length: 2),
-            replacement: "b")
-
-        #expect(edit.text == "abc")
-        #expect(edit.cursorLocation == 2)
+    @Test func `background edits refuse invalid UTF16 endpoints`() {
+        let cases = [(-1, 0), (1, -1), (2, 0), (1, 1), (2, 1), (5, 0), (3, 2), (NSNotFound, 0), (Int.max - 1, 2)]
+        for (location, length) in cases {
+            let range = CFRange(location: location, length: length)
+            #expect(throws: DesktopActionFailure.self) {
+                try BackgroundInputDriver.FocusedTextSelection(in: "A🙂B", selection: range)
+            }
+        }
     }
 
-    @Test func `background text insertion appends when selection is unavailable`() {
-        let edit = BackgroundInputDriver.textByReplacingSelection(
-            in: "base",
-            selection: nil,
-            replacement: " tail")
+    @Test func `background selection decoding distinguishes absence from malformed AX evidence`() throws {
+        for error in [AXError.noValue, .attributeUnsupported] {
+            #expect(try BackgroundInputDriver.decodeSelectedTextRange(nil, error: error) == nil)
+        }
+        var range = CFRange(location: -1, length: 0)
+        let invalid = try #require(AXValueCreate(.cfRange, &range))
+        #expect(throws: DesktopActionFailure.self) {
+            try BackgroundInputDriver.decodeSelectedTextRange(invalid, error: .success)
+        }
+        for error in [AXError.success, .cannotComplete, .apiDisabled] {
+            #expect(throws: DesktopActionFailure.self) {
+                try BackgroundInputDriver.decodeSelectedTextRange(nil, error: error)
+            }
+        }
+    }
+
+    @Test func `background text insertion appends when selection is unavailable`() throws {
+        let selection = try BackgroundInputDriver.FocusedTextSelection(in: "base", selection: nil)
+        let edit = selection.replacing(with: " tail")
 
         #expect(edit.text == "base tail")
         #expect(edit.cursorLocation == 9)
     }
 
-    @Test func `background text cursor movement respects UTF16 character boundaries`() {
-        let text = "a😀c"
+    @Test func `background text cursor movement respects UTF16 character boundaries`() throws {
+        for character in ["😀", "e\u{301}", "🇨🇦", "👩‍👩‍👧‍👦"] {
+            let text = "a" + character + "c"
+            let end = 1 + character.utf16.count
+            let before = try BackgroundInputDriver.FocusedTextSelection(
+                in: text, selection: CFRange(location: 1, length: 0))
+            let after = try BackgroundInputDriver.FocusedTextSelection(
+                in: text, selection: CFRange(location: end, length: 0))
+            let selected = try BackgroundInputDriver.FocusedTextSelection(
+                in: text, selection: CFRange(location: 1, length: end - 1))
+            #expect(try after.cursorLocation(forward: false) == 1)
+            #expect(try before.cursorLocation(forward: true) == end)
+            #expect(try selected.cursorLocation(forward: false) == 1)
+            #expect(try selected.cursorLocation(forward: true) == end)
+            #expect(try before.deleting(forward: true)?.text == "ac")
+            #expect(try after.deleting(forward: false)?.text == "ac")
+        }
+    }
 
-        #expect(BackgroundInputDriver.cursorLocationMovingLeft(
-            from: CFRange(location: 3, length: 0),
-            in: text) == 1)
-        #expect(BackgroundInputDriver.cursorLocationMovingRight(
-            from: CFRange(location: 1, length: 0),
-            in: text) == 3)
-        #expect(BackgroundInputDriver.cursorLocationMovingLeft(
-            from: CFRange(location: 1, length: 2),
-            in: text) == 1)
-        #expect(BackgroundInputDriver.cursorLocationMovingRight(
-            from: CFRange(location: 1, length: 2),
-            in: text) == 3)
+    @Test func `character steps refuse a caret inside a composed character`() throws {
+        for (text, offset) in [("e\u{301}", 1), ("🇨🇦", 2), ("👩‍👩‍👧‍👦", 3)] {
+            let caret = try BackgroundInputDriver.FocusedTextSelection(
+                in: text, selection: CFRange(location: offset, length: 0))
+            for forward in [false, true] {
+                #expect(throws: DesktopActionFailure.self) { try caret.cursorLocation(forward: forward) }
+                #expect(throws: DesktopActionFailure.self) { try caret.deleting(forward: forward) }
+            }
+        }
     }
 
     @Test func `foreground hotkey parser trims and normalizes aliases before AXorcist delivery`() throws {

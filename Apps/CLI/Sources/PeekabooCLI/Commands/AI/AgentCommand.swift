@@ -285,7 +285,7 @@ extension AgentCommand {
             try self.requireAgentCredentials(selectedModel: serviceDefaultModel)
         }
 
-        try await self.requireRequestedSession(peekabooAgent)
+        let session = try await self.requireRequestedSession(peekabooAgent)
 
         let chatPolicy = AgentChatLaunchPolicy()
         let chatContext = AgentChatLaunchContext(
@@ -294,7 +294,7 @@ extension AgentCommand {
             listSessions: self.listSessions,
             normalizedTaskInput: self.normalizedTaskInput,
             capabilities: terminalCapabilities,
-            hasSessionResumption: self.resume || self.resumeSession != nil
+            hasSessionResumption: session != nil
         )
 
         let queueMode: QueueMode
@@ -316,24 +316,28 @@ extension AgentCommand {
             self.printNonInteractiveChatHelp()
             return
         case let .interactive(initialPrompt):
-            try await self.runChatLoop(
-                peekabooAgent,
+            let launch = ChatLaunch(
+                agentService: peekabooAgent,
+                session: session,
                 requestedModel: requestedModel,
                 initialPrompt: initialPrompt,
                 capabilities: terminalCapabilities,
                 queueMode: queueMode
             )
+            try await self.runChatLoop(launch, runTauTUI: self.runTauTUIChatLoop, runLine: self.runLineChatLoop)
             return
         case .none:
             break
         }
 
-        if try await self.handleSessionResumption(
-            peekabooAgent,
-            requestedModel: requestedModel,
-            maxSteps: maxSteps,
-            queueMode: queueMode
-        ) {
+        if let session {
+            try await self.handleSessionResumption(
+                peekabooAgent,
+                sessionId: session.id,
+                requestedModel: requestedModel,
+                maxSteps: maxSteps,
+                queueMode: queueMode
+            )
             return
         }
 
