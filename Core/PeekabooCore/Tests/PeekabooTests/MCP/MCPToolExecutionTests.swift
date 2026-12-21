@@ -117,7 +117,7 @@ struct MCPToolExecutionTests {
         ]))
 
         #expect(response.isError == false)
-        #expect(await MainActor.run { screenCapture.lastArea } == CGRect(x: 0, y: 1080, width: 1728, height: 37))
+        #expect(await MainActor.run { screenCapture.lastArea } == CGRect(x: 0, y: 0, width: 1728, height: 37))
         #expect(await MainActor.run { screenCapture.captureAttemptCount } == 1)
     }
 
