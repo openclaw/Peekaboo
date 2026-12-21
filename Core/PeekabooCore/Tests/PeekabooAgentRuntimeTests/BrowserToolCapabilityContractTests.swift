@@ -44,7 +44,8 @@ struct BrowserToolCapabilityContractTests {
 
     @Test
     func `new upstream tools and script file sources do not gain caller authority`() throws {
-        #expect(BrowserMCPPageRoutingContract.unavailableToolNames.count == 12)
+        #expect(BrowserMCPPageRoutingContract.unavailableToolNames.count == 13)
+        #expect(BrowserMCPPageRoutingContract.unavailableToolNames.contains("performance_analyze_custom_track"))
         for name in BrowserMCPPageRoutingContract.unavailableToolNames {
             #expect(BrowserMCPPageRoutingContract.capabilityContract(for: name) == nil)
             #expect(!BrowserMCPUserActivationPolicy.registeredToolNames.contains(name))

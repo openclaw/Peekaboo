@@ -50,6 +50,8 @@
 - Stop `click --foreground` from clicking an element in another instance of the same app or a different window when focus changes. #1296.
 - Reduce disk reads after desktop actions and speed up window listing when many windows share the same bounds. #1302.
 - Give `menubar click --verify` its full popover polling time when macOS is slow to list displays. #1303.
+- Capture the top of the primary display with `see --app menubar` and search below the clicked menu bar for popover text, including on stacked displays. #1299.
+- Keep `--json` output to one result when debugging the Agent terminal or editing configuration. `config edit --print-path --json` returns `data.path`, and `config edit --json` exits 1 if the edited file is invalid. #1294.
 - Skip Accessibility elements with missing or malformed bounds and keep mixed checkboxes, radio buttons and switches from passing selection checks. #1280.
 
 ## 4.9.12 - 2026-12-13

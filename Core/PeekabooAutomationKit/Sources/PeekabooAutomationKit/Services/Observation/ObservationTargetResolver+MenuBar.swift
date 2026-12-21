@@ -8,7 +8,9 @@ extension ObservationTargetResolver {
             throw DesktopObservationError.targetNotFound("primary menu bar screen")
         }
 
-        let bounds = Self.menuBarBounds(for: screen)
+        let bounds = GlobalScreenCoordinateGeometry.globalDisplayRect(
+            fromAppKit: Self.menuBarBounds(for: screen),
+            primaryScreenFrame: screen.frame)
         return ResolvedObservationTarget(
             kind: .menubar,
             bounds: bounds,
@@ -126,10 +128,11 @@ extension ObservationTargetResolver {
             // Some transient menu extras do not publish a stable CG window immediately after click; fall back to
             // the click-adjacent menu-bar area so OCR can still inspect the opened popover.
             if options.useClickLocationAreaFallback,
-               let preferredX = clickResult.payload.location?.x,
+               let location = clickResult.payload.location,
                let screens = self.screens?.listScreens(),
-               let bounds = ObservationMenuBarPopoverOCRSelector.popoverAreaRect(
-                   preferredX: preferredX,
+               let bounds = ObservationMenuBarPopoverOCRSelector.popoverCaptureRect(
+                   preferredX: location.x,
+                   clickY: location.y,
                    screens: screens)
             {
                 let context = WindowContext(
@@ -284,8 +287,7 @@ extension ObservationTargetResolver {
     }
 
     public nonisolated static func menuBarBounds(for screen: ScreenInfo) -> CGRect {
-        let calculatedHeight = max(0, screen.frame.maxY - screen.visibleFrame.maxY)
-        let menuBarHeight: CGFloat = calculatedHeight > 0 ? calculatedHeight : 24
+        let menuBarHeight = ObservationMenuBarWindowCatalog.menuBarHeight(for: screen)
         return CGRect(
             x: screen.frame.minX,
             y: screen.frame.maxY - menuBarHeight,

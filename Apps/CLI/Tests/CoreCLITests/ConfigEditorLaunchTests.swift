@@ -33,22 +33,106 @@ struct ConfigEditorLaunchTests {
         #expect(command.timeout == nil)
     }
 
-    @Test
-    func `CLI print-path does not create configuration or launch an editor`() async throws {
+    @Test(arguments: [false, true])
+    func `CLI print-path does not create configuration or launch an editor`(json: Bool) async throws {
         try await self.withTempConfigDir { dir in
-            let resolved = try CommanderRuntimeRouter.resolve(argv: [
+            let arguments = [
                 "peekaboo", "config", "edit", "--print-path",
                 "--editor", dir.appendingPathComponent("missing-editor").path,
-            ])
-            var command = try CommanderCLIBinder.instantiateCommand(
-                ofType: ConfigCommand.EditCommand.self,
-                parsedValues: resolved.parsedValues
-            )
-
-            #expect(command.printPath)
-            try await command.run(using: self.makeRuntime())
-            #expect(!FileManager.default.fileExists(atPath: PeekabooCore.ConfigurationManager.configPath))
+            ] + (json ? ["--json"] : [])
+            let output = try await captureStandardOutputBytes {
+                try await CommanderRuntimeExecutor.resolveAndRun(
+                    arguments: arguments,
+                    runtimeFactory: .init { _ in
+                        Issue.record("Path lookup must not start services or migrate configuration")
+                        throw ExitCode.failure
+                    }
+                )
+            }
+            let path = dir.appendingPathComponent("config.json").path
+            if json {
+                let response = try JSONDecoder().decode(ResultEnvelope<[String: String]>.self, from: output)
+                #expect(response.success)
+                #expect(response.data["path"] == path)
+            } else {
+                #expect(String(data: output, encoding: .utf8) == path + "\n")
+            }
+            #expect(try FileManager.default.contentsOfDirectory(atPath: dir.path).isEmpty)
         }
+    }
+
+    @Test
+    func `First edit returns one JSON success after the editor exits`() async throws {
+        try await self.withTempConfigDir { dir in
+            let editor = try self.makeEditor(in: dir, script: "test -s \"$1\" || exit 2")
+            var command = ConfigCommand.EditCommand()
+            command.editor = editor
+            let output = try await captureStandardOutputBytes {
+                try await command.run(using: self.makeRuntime(jsonOutput: true))
+            }
+            let response = try JSONDecoder().decode(ResultEnvelope<[String: String]>.self, from: output)
+            #expect(response.success)
+            #expect(response.data["path"] == dir.appendingPathComponent("config.json").path)
+            #expect(response.data["editor"] == editor)
+            #expect(response.data["message"] == "Configuration edited successfully")
+        }
+    }
+
+    @Test
+    func `First edit returns only the editor failure in JSON`() async throws {
+        try await self.withTempConfigDir { dir in
+            let editor = try self.makeEditor(in: dir, script: "exit 7")
+            let response = try await self.failedEdit(editor: editor)
+            #expect(response.error?.code == "EDITOR_FAILED")
+            #expect(response.error?.message.contains("status 7") == true)
+        }
+    }
+
+    @Test
+    func `Invalid edits fail even when the editor exits successfully`() async throws {
+        try await self.withTempConfigDir { dir in
+            let config = dir.appendingPathComponent("config.json")
+            try Data("{}".utf8).write(to: config)
+            let editor = try self.makeEditor(in: dir, script: "printf '{' > \"$1\"")
+            let response = try await self.failedEdit(editor: editor)
+            #expect(response.error?.code == "VALIDATION_ERROR")
+            #expect(try Data(contentsOf: config) == Data("{".utf8))
+        }
+    }
+
+    @Test
+    func `Editor stdout cannot contaminate JSON for an existing configuration`() async throws {
+        try await self.withTempConfigDir { dir in
+            try Data("{}".utf8).write(to: dir.appendingPathComponent("config.json"))
+            var command = ConfigCommand.EditCommand()
+            command.editor = try self.makeEditor(in: dir, script: "echo editing")
+            let output = try await captureStandardOutputBytes {
+                try await command.run(using: self.makeRuntime(jsonOutput: true))
+            }
+            let response = try JSONDecoder().decode(JSONResponse.self, from: output)
+            #expect(response.success)
+        }
+    }
+
+    private func makeEditor(in directory: URL, script: String) throws -> String {
+        let editor = directory.appendingPathComponent("editor")
+        try ("#!/bin/sh\n" + script + "\n").write(to: editor, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: editor.path)
+        return editor.path
+    }
+
+    private func failedEdit(editor: String) async throws -> JSONResponse {
+        var command = ConfigCommand.EditCommand()
+        command.editor = editor
+        let output = try await captureStandardOutputBytes {
+            let exit = await #expect(throws: ExitCode.self) {
+                try await command.run(using: self.makeRuntime(jsonOutput: true))
+            }
+            #expect(exit == .failure)
+        }
+        let response = try JSONDecoder().decode(JSONResponse.self, from: output)
+        #expect(!response.success)
+        return response
     }
 
     @Test
@@ -90,9 +174,9 @@ struct ConfigEditorLaunchTests {
         }
     }
 
-    private func makeRuntime() -> CommandRuntime {
+    private func makeRuntime(jsonOutput: Bool = false) -> CommandRuntime {
         CommandRuntime(
-            configuration: .init(verbose: false, jsonOutput: false, logLevel: nil),
+            configuration: .init(verbose: false, jsonOutput: jsonOutput, logLevel: nil),
             services: PeekabooServices()
         )
     }

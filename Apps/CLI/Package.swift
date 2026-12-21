@@ -19,6 +19,10 @@ let swiftTestingSettings = cliConcurrencySettings + [
 ]
 
 let includeAutomationTests = ProcessInfo.processInfo.environment["PEEKABOO_INCLUDE_AUTOMATION_TESTS"] == "true"
+var automationTestSettings = swiftTestingSettings
+if ProcessInfo.processInfo.environment["PEEKABOO_SKIP_AUTOMATION"] == "1" {
+    automationTestSettings.append(.define("PEEKABOO_SKIP_AUTOMATION"))
+}
 
 var targets: [Target] = [
     .target(
@@ -83,7 +87,7 @@ var targets: [Target] = [
             .product(name: "Subprocess", package: "swift-subprocess"),
         ],
         path: "Tests/CLIRuntimeTests",
-        swiftSettings: swiftTestingSettings),
+        swiftSettings: automationTestSettings),
 ]
 
 if includeAutomationTests {
@@ -105,7 +109,7 @@ if includeAutomationTests {
             resources: [
                 .process("__snapshots__"),
             ],
-            swiftSettings: swiftTestingSettings)
+            swiftSettings: automationTestSettings)
     )
 }
 
