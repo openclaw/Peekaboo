@@ -253,7 +253,7 @@ extension ConfigCommand {
     }
 
     /// Open configuration in an editor.
-    struct EditCommand: ConfigRuntimeCommand {
+    struct EditCommand: ConfigRuntimeCommand, RuntimeBackedCommand {
         static let commandDescription = CommandDescription(
             commandName: "edit",
             abstract: "Open configuration file in your default editor"
@@ -268,33 +268,31 @@ extension ConfigCommand {
         var timeout: CLIDuration?
         @Flag(name: .customLong("print-path"), help: "Print the configuration path and exit without opening an editor")
         var printPath: Bool = false
+        var runtimeOptions = CommandRuntimeOptions()
         @RuntimeStorage var runtime: CommandRuntime?
 
         static func editorProcessArguments(editor: String, configPath: String) -> [String] {
             ["--", editor, configPath]
         }
 
+        func runWithoutRuntimeIfPossible() -> Bool {
+            guard self.printPath else { return false }
+            if self.jsonOutput {
+                outputJSONCodable(ResultEnvelope(success: true, data: ["path": self.configPath]), logger: .shared)
+            } else {
+                print(self.configPath)
+            }
+            return true
+        }
+
         mutating func run(using runtime: CommandRuntime) async throws {
             self.prepare(using: runtime)
-
-            if self.printPath {
-                print(self.configPath)
+            if self.runWithoutRuntimeIfPossible() {
                 return
             }
 
-            // Create config if it doesn't exist
             if !FileManager.default.fileExists(atPath: self.configPath) {
-                if self.jsonOutput {
-                    let data: [String: Any] = [
-                        "message": "Creating default configuration file",
-                        "path": self.configPath,
-                    ]
-                    let successOutput = SuccessOutput(success: true, data: data)
-                    outputJSON(successOutput, logger: self.logger)
-                } else {
-                    print("No configuration file found. Creating default configuration...")
-                }
-
+                self.output.info(["No configuration file found. Creating default configuration..."])
                 try self.configManager.createDefaultConfiguration()
             }
 
@@ -303,6 +301,10 @@ extension ConfigCommand {
             let process = Process()
             process.executableURL = URL(fileURLWithPath: "/usr/bin/env")
             process.arguments = Self.editorProcessArguments(editor: editorCommand, configPath: self.configPath)
+
+            if self.jsonOutput {
+                process.standardOutput = FileHandle.standardError
+            }
 
             do {
                 try process.run()
@@ -327,24 +329,25 @@ extension ConfigCommand {
                     throw ExitCode.failure
                 }
 
-                if self.jsonOutput {
-                    let data: [String: Any] = [
-                        "message": "Configuration edited successfully",
-                        "editor": editorCommand,
-                        "path": self.configPath,
-                    ]
-                    let successOutput = SuccessOutput(success: true, data: data)
-                    outputJSON(successOutput, logger: self.logger)
-                } else {
-                    print("[ok] Configuration saved.")
-
-                    // Validate the edited configuration
-                    if self.configManager.loadConfiguration() != nil {
-                        print("[ok] Configuration is valid.")
-                    } else {
-                        print("[warn] Configuration may be invalid. Please check your changes.")
+                self.output.info(["[ok] Configuration saved."])
+                guard self.configManager.loadConfiguration() != nil else {
+                    if self.jsonOutput {
+                        self.output.error(
+                            code: "VALIDATION_ERROR",
+                            message: "The edited configuration could not be loaded. Please check your changes.",
+                            details: "Path: \(self.configPath)"
+                        )
+                        throw ExitCode.failure
                     }
+                    print("[warn] Configuration may be invalid. Please check your changes.")
+                    return
                 }
+
+                self.output.success(
+                    message: "Configuration edited successfully",
+                    data: ["editor": editorCommand, "path": self.configPath],
+                    textLines: ["[ok] Configuration is valid."]
+                )
             } catch ProcessWaitError.timedOut {
                 let seconds = Int((self.timeout?.seconds ?? 0).rounded(.up))
                 if self.jsonOutput {
