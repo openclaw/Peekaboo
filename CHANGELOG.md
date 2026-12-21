@@ -17,6 +17,7 @@
 - MCP window lists now report incomplete results and hidden windows accurately, include observation capabilities, and recommend `image` for pixel-only capture. #1265.
 - Resolve the app once for local `window list` and prevent a relaunched app's windows from appearing under the previous process ID. #1263.
 - Keep `scroll --on` bound to the selected app and window, require an exact element ID, and prevent OCR text from receiving scroll input. #1268.
+- Keep CLI and MCP settings intact when changing visualizer feedback in the Mac app, and preserve the element box preference when switching providers. #1266.
 
 ## 4.9.12 - 2026-12-13
 
