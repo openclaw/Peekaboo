@@ -444,6 +444,24 @@ extension PeekabooBridgeClient {
         }
     }
 
+    static func hotkeyRequestTimeout(
+        for request: PeekabooBridgeRequest,
+        defaultTimeoutSec: TimeInterval) -> TimeInterval?
+    {
+        let holdMilliseconds: Int
+        switch request {
+        case let .hotkey(payload): holdMilliseconds = payload.holdDuration
+        case let .targetedHotkey(payload): holdMilliseconds = payload.holdDuration
+        case let .exactWindowTargetedHotkey(payload): holdMilliseconds = payload.holdDuration
+        default: return nil
+        }
+
+        guard defaultTimeoutSec.isFinite, defaultTimeoutSec > 0,
+              holdMilliseconds > 0, UInt64(holdMilliseconds) <= UInt64.max / 1_000_000
+        else { return nil }
+        return max(defaultTimeoutSec, Double(holdMilliseconds) / 1000 + 3)
+    }
+
     func voidActionResult(
         for request: PeekabooBridgeRequest,
         expectedResponse: String,
@@ -456,7 +474,9 @@ extension PeekabooBridgeClient {
             for: request,
             expectedResponse: expectedResponse,
             requiresTargetIdentity: requiresTargetIdentity,
-            timeoutSec: timeoutSec,
+            timeoutSec: timeoutSec ?? Self.hotkeyRequestTimeout(
+                for: request,
+                defaultTimeoutSec: self.requestTimeoutSec),
             operationReceiptRequirement: operationReceiptRequirement)
         { response in
             guard case .ok = response else { return nil }
