@@ -1,6 +1,7 @@
 import Commander
 import PeekabooAgentRuntime
 import PeekabooAutomation
+import PeekabooAutomationKitTestSupport
 import PeekabooCore
 import Testing
 @testable import PeekabooCLI
@@ -18,6 +19,29 @@ struct DockCommandForegroundConsentTests {
         }
 
         #expect(dock.launchRequests.isEmpty)
+    }
+
+    @Test
+    func `dock launch cannot verify Safari from a similar running app`() async {
+        let dock = RecordingDockService()
+        dock.item = DockItem(index: 0, title: "Safari", itemType: .application)
+        let applications = FuzzyRunningApplications(applications: [
+            ServiceApplicationInfo(
+                processIdentifier: 42,
+                bundleIdentifier: "com.apple.SafariTechnologyPreview",
+                name: "Safari Technology Preview"
+            ),
+        ])
+        var command = DockCommand.LaunchSubcommand()
+        command.app = "Safari"
+        command.foreground = true
+        command.verify = true
+
+        await #expect(throws: ExitCode.self) {
+            try await command.run(using: self.makeRuntime(dock: dock, applications: applications))
+        }
+        #expect(dock.launchRequests == ["Safari"])
+        #expect(applications.probes.isEmpty)
     }
 
     @Test
@@ -80,10 +104,13 @@ struct DockCommandForegroundConsentTests {
         #expect(dock.showRequestCount == 1)
     }
 
-    private func makeRuntime(dock: RecordingDockService) -> CommandRuntime {
+    private func makeRuntime(
+        dock: RecordingDockService,
+        applications: any ApplicationServiceProtocol = ScriptedApplicationInventoryService()
+    ) -> CommandRuntime {
         CommandRuntime(
             configuration: .init(verbose: false, jsonOutput: false, logLevel: nil),
-            services: ServicesWithDockStub(dock: dock)
+            services: ServicesWithDockStub(dock: dock, applications: applications)
         )
     }
 }
@@ -96,7 +123,7 @@ private final class RecordingDockService: DockServiceProtocol {
     private(set) var showRequestCount = 0
 
     func listDockItems(includeAll _: Bool) async throws -> [DockItem] {
-        [self.finderItem]
+        [self.item]
     }
 
     func launchFromDock(appName: String) async throws {
@@ -123,19 +150,27 @@ private final class RecordingDockService: DockServiceProtocol {
     }
 
     func findDockItem(name _: String) async throws -> DockItem {
-        self.finderItem
+        self.item
     }
 
-    private var finderItem: DockItem {
-        DockItem(
-            index: 0,
-            title: "Finder",
-            itemType: .application,
-            isRunning: true,
-            bundleIdentifier: "com.apple.finder",
-            position: nil,
-            size: nil
-        )
+    var item = DockItem(
+        index: 0,
+        title: "Finder",
+        itemType: .application,
+        isRunning: true,
+        bundleIdentifier: "com.apple.finder",
+        position: nil,
+        size: nil
+    )
+}
+
+@MainActor
+private final class FuzzyRunningApplications: ScriptedApplicationInventoryService {
+    private(set) var probes: [String] = []
+
+    override func isApplicationRunning(identifier: String) async throws -> Bool {
+        self.probes.append(identifier)
+        return self.applications.contains { $0.name.contains(identifier) || $0.bundleIdentifier == identifier }
     }
 }
 
@@ -144,7 +179,10 @@ private final class ServicesWithDockStub: ForwardingTestServices {
     let base = PeekabooServices()
     private let stubDock: any DockServiceProtocol
 
-    init(dock: any DockServiceProtocol) {
+    let applications: any ApplicationServiceProtocol
+
+    init(dock: any DockServiceProtocol, applications: any ApplicationServiceProtocol) {
+        self.applications = applications
         self.stubDock = dock
     }
 
