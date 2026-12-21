@@ -23,6 +23,7 @@
 - Keep configuration warnings and migration notices out of `--json` output, and reject unclosed comments or comments that split values before they can change saved settings. #1267.
 - Stop cancelled CLI typing, held chords, scrolls, drags, and moves at the next input boundary, even when typing with zero delay. #1278.
 - Keep `agent resume` on the session selected at startup even if another conversation becomes more recent before the first prompt. #1269.
+- Skip AI provider setup for audio transcription when running commands such as `peekaboo tools`. #1271.
 
 ## 4.9.12 - 2026-12-13
 
