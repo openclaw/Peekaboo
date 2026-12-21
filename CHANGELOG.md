@@ -4,7 +4,7 @@
 
 - Reduce CPU work and temporary memory when watch mode locates motion in changed frames.
 - Skip motion mask allocation and similarity scoring when consecutive watch frames have identical luma samples.
-- Show the signing guidance from a trusted Bridge host when it rejects the CLI before the handshake write completes, instead of reporting “Broken pipe”.
+- Show the signing guidance from a trusted Bridge host when it rejects the CLI before the handshake write completes, instead of reporting “Broken pipe”. #1258.
 
 ## 4.9.12 - 2026-12-13
 
