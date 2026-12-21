@@ -215,6 +215,9 @@ Screen captures keep a display-scoped raster and separate application-scoped Acc
 carries its own process generation; it does not make the screenshot an exact-window capture. Use an explicit
 `--window-id` observation when a follow-up coordinate action needs a window-bound capture receipt.
 
+For full-screen captures, `logical_bounds` uses the same top-left origin as `screen list`. A display directly
+above the primary has a negative Y origin. The bounds stay in logical points even with `--retina`.
+
 When `--json` is supplied, the CLI prints:
 
 - `snapshot_id` – producer-bound `ps1_` reference for subsequent `click --snapshot …` and `type --snapshot …`.

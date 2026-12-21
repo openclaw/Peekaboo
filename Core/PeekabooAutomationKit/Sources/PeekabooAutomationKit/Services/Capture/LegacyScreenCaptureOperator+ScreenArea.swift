@@ -14,7 +14,7 @@ extension LegacyScreenCaptureOperator {
         self.logger.debug("Using legacy CGWindowList API for screen capture", correlationId: correlationId)
 
         let screens = NSScreen.screens
-        guard !screens.isEmpty else {
+        guard let primaryScreen = screens.first else {
             throw OperationError.captureFailed(reason: "No displays available")
         }
 
@@ -26,7 +26,7 @@ extension LegacyScreenCaptureOperator {
             }
             targetScreen = screens[index]
         } else {
-            targetScreen = screens.first!
+            targetScreen = primaryScreen
         }
 
         let screenBounds = targetScreen.frame
@@ -35,6 +35,11 @@ extension LegacyScreenCaptureOperator {
             screenBackingScaleFactor: targetScreen.backingScaleFactor,
             fallbackPixelWidth: Int(screenBounds.width * targetScreen.backingScaleFactor),
             frameWidth: screenBounds.width)
+        let displayInfo = Self.screenDisplayInfo(
+            index: displayIndex ?? 0,
+            appKitFrame: screenBounds,
+            primaryScreenFrame: primaryScreen.frame,
+            scaleFactor: scalePlan.outputScale)
         let raster: LegacyCapturedRaster
         do {
             raster = try await self.captureScreenWithSystemScreencapture(
@@ -72,11 +77,7 @@ extension LegacyScreenCaptureOperator {
         let metadata = CaptureMetadata(
             size: CGSize(width: scaledImage.width, height: scaledImage.height),
             mode: .screen,
-            displayInfo: DisplayInfo(
-                index: displayIndex ?? 0,
-                name: "Display \(displayIndex ?? 0)",
-                bounds: screenBounds,
-                scaleFactor: scalePlan.outputScale),
+            displayInfo: displayInfo,
             diagnostics: ScreenCaptureScaleResolver.diagnostics(
                 plan: scalePlan,
                 finalPixelSize: CGSize(width: scaledImage.width, height: scaledImage.height)))
@@ -84,6 +85,21 @@ extension LegacyScreenCaptureOperator {
         return CaptureResult(
             imageData: imageData,
             metadata: metadata)
+    }
+
+    nonisolated static func screenDisplayInfo(
+        index: Int,
+        appKitFrame: CGRect,
+        primaryScreenFrame: CGRect,
+        scaleFactor: CGFloat) -> DisplayInfo
+    {
+        DisplayInfo(
+            index: index,
+            name: "Display \(index)",
+            bounds: GlobalScreenCoordinateGeometry.globalDisplayRect(
+                fromAppKit: appKitFrame,
+                primaryScreenFrame: primaryScreenFrame),
+            scaleFactor: scaleFactor)
     }
 
     func captureArea(
