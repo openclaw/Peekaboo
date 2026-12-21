@@ -486,6 +486,169 @@ struct InMemorySnapshotManagerTests {
     }
 
     @Test
+    func `overflow and clean all preserve siblings in a shared snapshot directory`() async throws {
+        let manager = InMemorySnapshotManager(options: .init(maxSnapshots: 2))
+        let first = try await manager.createSnapshot()
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("peekaboo-see/\(first)", isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let raw = directory.appendingPathComponent("raw.jpg")
+        let borrowed = directory.appendingPathComponent("second.png")
+        let sentinel = directory.appendingPathComponent("sentinel.png")
+        for file in [raw, borrowed, sentinel] {
+            try Data(file.lastPathComponent.utf8).write(to: file)
+        }
+        try await manager.storeScreenshot(Self.screenshotRequest(snapshotId: first, path: raw.path))
+        try await Task.sleep(for: .milliseconds(1))
+        let second = try await manager.createSnapshot()
+        try await manager.storeScreenshot(Self.screenshotRequest(snapshotId: second, path: borrowed.path))
+
+        _ = try await manager.createSnapshot()
+        #expect(try await manager.ownsSnapshot(snapshotId: first) == false)
+        #expect(!FileManager.default.fileExists(atPath: raw.path))
+        #expect(FileManager.default.fileExists(atPath: borrowed.path))
+        #expect(FileManager.default.fileExists(atPath: sentinel.path))
+
+        #expect(try await manager.cleanAllSnapshots() == 2)
+        #expect(try Data(contentsOf: borrowed) == Data("second.png".utf8))
+        #expect(try Data(contentsOf: sentinel) == Data("sentinel.png".utf8))
+    }
+
+    @Test
+    func `clean all leaves borrowed files under the temporary screenshot root alone`() async throws {
+        let manager = InMemorySnapshotManager()
+        let snapshotId = try await manager.createSnapshot()
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("peekaboo-see/host-snapshot-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let raw = directory.appendingPathComponent("raw.png")
+        try Data("borrowed".utf8).write(to: raw)
+        try await manager.storeScreenshot(Self.screenshotRequest(snapshotId: snapshotId, path: raw.path))
+
+        #expect(try await manager.cleanAllSnapshots() == 1)
+        #expect(try Data(contentsOf: raw) == Data("borrowed".utf8))
+    }
+
+    @Test
+    func `replacement and cleanup remove only owned copies and empty parents`() async throws {
+        let source = try Self.createTemporaryArtifact(named: "source.png")
+        defer { try? FileManager.default.removeItem(at: source.deletingLastPathComponent()) }
+        let manager = InMemorySnapshotManager(options: .init(copyArtifactsOnStore: true))
+        let snapshotId = try await manager.createSnapshot()
+        let request = Self.screenshotRequest(snapshotId: snapshotId, path: source.path)
+        try await manager.storeObservationSnapshot(SnapshotObservationPublicationRequest(
+            screenshot: request,
+            detectionResult: nil,
+            annotatedScreenshotPath: source.path))
+        let original = try #require(try await manager.getUIAutomationSnapshot(snapshotId: snapshotId))
+        let raw = try URL(fileURLWithPath: #require(original.screenshotPath))
+        let annotated = try URL(fileURLWithPath: #require(original.annotatedPath))
+        let directory = raw.deletingLastPathComponent()
+        let sibling = directory.appendingPathComponent("other.png")
+        try Data("other".utf8).write(to: sibling)
+        defer {
+            try? FileManager.default.removeItem(at: sibling)
+            rmdir(directory.path)
+        }
+
+        try await manager.storeScreenshot(request)
+        #expect(!FileManager.default.fileExists(atPath: raw.path))
+        #expect(!FileManager.default.fileExists(atPath: annotated.deletingLastPathComponent().path))
+        #expect(try Data(contentsOf: sibling) == Data("other".utf8))
+
+        let updated = try #require(try await manager.getUIAutomationSnapshot(snapshotId: snapshotId))
+        let replacement = try URL(fileURLWithPath: #require(updated.screenshotPath))
+        #expect(try Data(contentsOf: replacement) == Data("artifact".utf8))
+        #expect(try await manager.cleanAllSnapshots() == 1)
+        #expect(!FileManager.default.fileExists(atPath: replacement.deletingLastPathComponent().path))
+        #expect(try Data(contentsOf: source) == Data("artifact".utf8))
+    }
+
+    @Test(arguments: [false, true])
+    func `snapshot cleanup does not follow a substituted temporary directory`(deleteExternal: Bool) async throws {
+        let manager = InMemorySnapshotManager(options: .init(deleteArtifactsOnCleanup: deleteExternal))
+        let snapshotId = try await manager.createSnapshot()
+        let name = deleteExternal ? UUID().uuidString : snapshotId
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("peekaboo-see/\(name)", isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let filename = deleteExternal ? "\u{0301}image.png" : "raw.png"
+        let raw = directory.appendingPathComponent(filename)
+        try Data("original".utf8).write(to: raw)
+        let alias = FileManager.default.temporaryDirectory.appendingPathComponent("PEEKABOO-SEE/\(name)/\(filename)")
+        let path = deleteExternal && FileManager.default.fileExists(atPath: alias.path) ? alias.path : raw.path
+        try await manager.storeScreenshot(Self.screenshotRequest(snapshotId: snapshotId, path: path))
+
+        let external = try Self.createTemporaryArtifact(named: filename)
+        defer { try? FileManager.default.removeItem(at: external.deletingLastPathComponent()) }
+        try FileManager.default.removeItem(at: directory)
+        try FileManager.default.createSymbolicLink(
+            at: directory,
+            withDestinationURL: external.deletingLastPathComponent())
+        try await manager.cleanSnapshot(snapshotId: snapshotId)
+
+        #expect(try Data(contentsOf: external) == Data("artifact".utf8))
+    }
+
+    @Test
+    func `cleanup remembers superseded implicit files without deleting reused images`() async throws {
+        let manager = InMemorySnapshotManager()
+        let snapshotId = try await manager.createSnapshot()
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("peekaboo-see/\(snapshotId)", isDirectory: true)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let original = directory.appendingPathComponent("raw.png")
+        let replacement = directory.appendingPathComponent("raw.jpg")
+        let annotated = directory.appendingPathComponent("raw_annotated.png")
+        let sibling = directory.appendingPathComponent("other.png")
+        for file in [original, replacement, annotated, sibling] {
+            try Data(file.lastPathComponent.utf8).write(to: file)
+        }
+        try await manager.storeScreenshot(Self.screenshotRequest(snapshotId: snapshotId, path: original.path))
+        let alias = directory.appendingPathComponent("raw.PNG")
+        if !FileManager.default.fileExists(atPath: alias.path) {
+            try FileManager.default.createSymbolicLink(at: alias, withDestinationURL: original)
+        }
+        try await manager.storeScreenshot(Self.screenshotRequest(snapshotId: snapshotId, path: alias.path))
+        #expect(try Data(contentsOf: alias) == Data("raw.png".utf8))
+        try await manager.storeAnnotatedScreenshot(snapshotId: snapshotId, annotatedScreenshotPath: annotated.path)
+        let request = Self.screenshotRequest(snapshotId: snapshotId, path: replacement.path)
+        try await manager.storeObservationSnapshot(SnapshotObservationPublicationRequest(
+            screenshot: request,
+            detectionResult: nil,
+            annotatedScreenshotPath: annotated.path))
+        #expect(FileManager.default.fileExists(atPath: annotated.path))
+        try await manager.storeScreenshot(request)
+        #expect(try Data(contentsOf: replacement) == Data("raw.jpg".utf8))
+
+        try await manager.cleanSnapshot(snapshotId: snapshotId)
+        for file in [original, replacement, annotated] {
+            #expect(!FileManager.default.fileExists(atPath: file.path))
+        }
+        #expect(try Data(contentsOf: sibling) == Data("other.png".utf8))
+    }
+
+    @Test
+    func `managed copies refuse a symlinked temporary root`() throws {
+        let fixture = FileManager.default.temporaryDirectory
+            .appendingPathComponent(UUID().uuidString, isDirectory: true)
+        let target = fixture.appendingPathComponent("target", isDirectory: true)
+        let root = fixture.appendingPathComponent("peekaboo-see", isDirectory: true)
+        try FileManager.default.createDirectory(at: target, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: fixture) }
+        try FileManager.default.createSymbolicLink(at: root, withDestinationURL: target)
+
+        #expect(throws: (any Error).self) {
+            try InMemorySnapshotManager.createArtifactDirectory(in: root)
+        }
+        #expect(try FileManager.default.contentsOfDirectory(atPath: target.path).isEmpty)
+    }
+
+    @Test
     func `producer-bound references own only explicitly created snapshots`() async throws {
         let storageURL = FileManager.default.temporaryDirectory
             .appendingPathComponent("peekaboo-owned-snapshots-\(UUID().uuidString)", isDirectory: true)

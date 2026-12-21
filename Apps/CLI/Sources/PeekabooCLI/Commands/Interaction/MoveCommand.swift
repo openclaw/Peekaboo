@@ -44,14 +44,8 @@ struct MoveCommand: ActionOutputFormattable, ErrorHandlingCommand, OutputFormatt
             )
         }
 
-        if let coordString = self.at {
-            let parts = coordString.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }
-            guard parts.count == 2,
-                  let x = Double(parts[0]), x.isFinite,
-                  let y = Double(parts[1]), y.isFinite
-            else {
-                throw ValidationError("Invalid coordinates format. Use: x,y")
-            }
+        if let coordString = self.at, CoordinatePair.parse(coordString) == nil {
+            throw ValidationError("Invalid coordinates format. Use: x,y")
         }
 
         if let profileName = self.profile?.lowercased(),
@@ -162,10 +156,11 @@ struct MoveCommand: ActionOutputFormattable, ErrorHandlingCommand, OutputFormatt
     private func resolveTarget() async throws -> MoveExecutionTargetResolution {
         if let coordString = self.at {
             let focusResult = try await self.focusForCoordinateTarget()
-            let parts = coordString.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }
-            let x = Double(parts[0])!
-            let y = Double(parts[1])!
-            let inputPoint = CGPoint(x: x, y: y)
+            guard let inputPoint = CoordinatePair.parse(coordString) else {
+                throw ValidationError("Invalid coordinates format. Use: x,y")
+            }
+            let x = inputPoint.x
+            let y = inputPoint.y
             let resolution = try await withPreservedActionResultOnFailure(
                 focusResult,
                 targetIdentity: focusResult.targetIdentity,

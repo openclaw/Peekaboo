@@ -766,6 +766,10 @@ enum ApplicationServiceBridge {
     }
 }
 
+protocol WindowListOwnerProviding: ApplicationServiceProtocol {}
+
+extension ApplicationService: WindowListOwnerProviding {}
+
 enum WindowServiceBridge {
     @discardableResult
     static func closeWindow(
@@ -988,13 +992,41 @@ enum WindowServiceBridge {
         }.value
     }
 
-    static func mutationInventory(
+    static func presentationInventory(
+        applications: any ApplicationServiceProtocol,
         windows: any WindowManagementServiceProtocol,
-        target: WindowTarget
-    ) async throws -> DesktopTargetPlanning.Inventory<ServiceWindowInfo> {
-        try await Task { @MainActor in
-            try await windows.mutationInventory(target: target)
-        }.value
+        identifier: String
+    ) async throws -> (ServiceApplicationInfo, DesktopTargetPlanning.Inventory<ServiceWindowInfo>) {
+        let application: ServiceApplicationInfo
+        let inventory: DesktopTargetPlanning.Inventory<ServiceWindowInfo>
+        if windows is WindowManagementService, applications is any WindowListOwnerProviding {
+            let output = try await applications.listWindows(for: identifier, timeout: nil)
+            guard let owner = output.data.targetApplication, owner.processIdentity != nil else {
+                throw PeekabooError.snapshotStale("Window listing has no stable application owner")
+            }
+            application = owner
+            inventory = .windowOutput(output)
+        } else {
+            application = try await applications.findApplication(identifier: identifier)
+            inventory = try await windows.mutationInventory(
+                target: .application("PID:\(application.processIdentifier)")
+            )
+        }
+
+        var expectedOwner = application.processIdentity
+        for window in inventory.items {
+            guard let receipt = window.mutationIdentity else { continue }
+            let owner = receipt.processIdentity
+            guard owner.processIdentifier == application.processIdentifier,
+                  expectedOwner == nil || expectedOwner == owner
+            else {
+                throw PeekabooError.snapshotStale(
+                    "Window \(window.windowID) belongs to a different process generation. Run window list again."
+                )
+            }
+            expectedOwner = owner
+        }
+        return (application, inventory)
     }
 
     static func getFocusedWindow(windows: any WindowManagementServiceProtocol) async throws -> ServiceWindowInfo? {
