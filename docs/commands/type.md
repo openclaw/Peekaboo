@@ -20,6 +20,10 @@ and exact keyboard window. Losing focus before the first write refuses safely; l
 text edit stops before selection or further input, retaining the retry-unsafe accepted prefix.
 Value confirmation checks the same receiver again after fetching its value; focus or window drift cannot be
 confirmed using the earlier receiver metadata.
+Background Accessibility edits use the field's exact UTF-16 selection. Both endpoints must fall on Unicode
+scalar boundaries in the current text. An explicit selection can cover part of a composed character, but
+arrow and delete keys need a character boundary to step from a collapsed caret. Invalid ranges stop the edit
+without keyboard fallback. If the field provides no selection, insertion still appends at the end.
 Text edits and cursor changes also recheck their source text and selection immediately before mutation. If either
 changes during asynchronous preflight, the unit stops without recomputing or replaying it. These checks do not make
 macOS Accessibility reads and writes an atomic transaction.

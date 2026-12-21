@@ -33,6 +33,7 @@
 - Reduce CPU work for large MCP stdio messages and avoid waiting at shutdown for cancelled requests in mixed batches. #1282.
 - Honor an explicit file type in MCP `clipboard` set requests and reject conflicting payloads or invalid file types before writing. #1285.
 - Require a positive PID for conditional daemon stops and honor subsecond `daemon stop --wait` deadlines across shutdown checks. #1281.
+- Fix background typing at UTF-16 selections inside accented text and emoji. Invalid ranges now stop the edit instead of appending text or moving the caret to the wrong place. #1284.
 
 ## 4.9.12 - 2026-12-13
 
