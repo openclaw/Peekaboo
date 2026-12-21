@@ -20,7 +20,7 @@ enum BrowserMCPProviderBootstrap {
     }
     if (!root) throw new Error('Peekaboo: pinned Chrome DevTools MCP package missing');
     const metadata = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
-    if (metadata.name !== 'chrome-devtools-mcp' || metadata.version !== '1.16.0') {
+    if (metadata.name !== 'chrome-devtools-mcp' || metadata.version !== '1.17.0') {
       throw new Error('Peekaboo: unexpected Chrome DevTools MCP package');
     }
     // Ambient provider configuration must never change the owner's audited options or filesystem boundary.
@@ -44,7 +44,7 @@ enum BrowserMCPProviderBootstrap {
         if (url === dependenciesTarget) {
           const source = Buffer.from(result.source);
           if (createHash('sha256').update(source).digest('hex') !==
-              'd701e58ca421bfdcc219fbd3e5e27af8a6fe533cba81858c1595f03fcc7c2062') {
+              '867d414079d90db33a816805be052e5009727e35773e0a13a8bd76511e16db16') {
             throw new Error('Peekaboo: unaudited Chrome DevTools MCP dependencies');
           }
           return result;
@@ -52,19 +52,18 @@ enum BrowserMCPProviderBootstrap {
         if (url === transportTarget) {
           const source = Buffer.from(result.source);
           if (createHash('sha256').update(source).digest('hex') !==
-              '3bea07664a15b6bf2adc69353bae817818f4ba8b0615207e1c18d1702171131e') {
+              '9b3e05839e5bd55afddf8aceb34094d8092d396dabb1bd283b501eba7a055188') {
             throw new Error('Peekaboo: unaudited Chrome DevTools MCP browser dependencies');
           }
-          let patched = replaceOnce(source.toString('utf8'),
-            'let a=new gQ(e,[],{followRedirects:!0,',
-            'let a=new gQ(e,[],{followRedirects:!1,');
-          patched = replaceOnce(patched, 'handshakeTimeout:o.handshakeTimeout,', 'handshakeTimeout:60000,');
+          const patched = replaceOnce(source.toString('utf8'),
+            'let a=new D3(e,[],{followRedirects:!0,',
+            'let a=new D3(e,[],{followRedirects:!1,');
           return {...result, source: patched};
         }
         if (url === browserTarget) {
           const source = Buffer.from(result.source);
           if (createHash('sha256').update(source).digest('hex') !==
-              '3b6badbef24b3ea5f25e1fb7117bd794209bf0793ec9fb1bb939c0b983c124f4') {
+              '855e96a273521dca6f7e6ee99669144a6ca06afb82c4757482e080025f03b23c') {
             throw new Error('Peekaboo: unaudited Chrome DevTools MCP browser transport');
           }
           const before = 'const connectOptions = {';
@@ -80,7 +79,7 @@ enum BrowserMCPProviderBootstrap {
         if (url !== target) return result;
         const source = Buffer.from(result.source);
         if (createHash('sha256').update(source).digest('hex') !==
-            'd1831145d9356f58c84b3ad98e1004e87c28ef57c884bc681399956d5b90a943') {
+            '1cf66b94fda0166dfb16304b8fd64d81878c68a7aef274b007f0f9379ae9ca7d') {
           throw new Error('Peekaboo: unaudited Chrome DevTools MCP ToolHandler');
         }
         const before = 'const devToolsData = await context.getDevToolsData(page);\\n' +

@@ -16,6 +16,23 @@ async function provider(endpoint) {
   return {manager, server, verify: server.server._registeredTools.peekaboo_browser_connect.handler};
 }
 
+test('an expired connection deadline never starts a handshake', {timeout: 15_000}, async () => {
+  const fixture = await devtoolsFixture();
+  let owner;
+  try {
+    owner = await provider(fixture.endpoint);
+    await assert.rejects(owner.manager.ensureBrowser(0), error => {
+      assert.match(error.cause?.message, /timed out before starting the WebSocket handshake/);
+      return true;
+    });
+    await assert.rejects(owner.manager.ensureBrowser(), /reconnect explicitly/);
+    assert.equal(fixture.attaches, 0);
+  } finally {
+    await owner?.server.close();
+    await fixture.close();
+  }
+});
+
 test('transient upgrade failures never retry inside one provider owner', {timeout: 15_000}, async () => {
   const fixture = await devtoolsFixture({reset: true});
   let server;
