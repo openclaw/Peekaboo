@@ -121,6 +121,75 @@ struct MCPObservedElementTableTests {
 
     @Test
     @MainActor
+    func `large see summary keeps actionable IDs and complete wire rows`() async throws {
+        let value = String(repeating: "x", count: 1024)
+        let rows = (0..<1000).map { index in
+            DetectedElement(
+                id: "row_\(index)", type: .staticText, label: "Line", value: value, bounds: .zero,
+                attributes: ["role": "AXStaticText"])
+        } + [Self.field]
+        let snapshotID = "ps1_0123456789abcdef0123456789abcdef"
+        let snapshot = UISnapshot(id: snapshotID)
+        let path = "/synthetic/fixture.png"
+        let capture = CaptureMetadata(
+            size: CGSize(width: 640, height: 480), mode: .window,
+            applicationInfo: ServiceApplicationInfo(processIdentifier: 42, bundleIdentifier: nil, name: "Editor"),
+            windowInfo: ServiceWindowInfo(windowID: 7, title: "Notes", bounds: .zero))
+        await snapshot.setScreenshot(path: path, metadata: capture)
+        let elements = DetectedElementSnapshotConverter.convert(rows)
+        await snapshot.setUIElements(elements)
+        let truncation = DetectionTruncationInfo(maxElementCountReached: true)
+        let summary = await SeeSummaryBuilder(
+            snapshot: snapshot,
+            elements: elements,
+            screenshotPath: path,
+            truncationInfo: truncation,
+            traversalBudget: nil,
+            selectionSummaries: ObservedTextSelectionSummary.lines(for: rows)).build()
+
+        let wire = PeekabooMCPServer.callToolResult(from: .text(summary), toolName: "see")
+        let bytes = try JSONEncoder().encode(wire).count
+        #expect(summary.utf8.count <= 32 * 1024)
+        #expect(bytes < 36 * 1024)
+        #expect(summary.contains("Snapshot ID: \(snapshotID)\nApplication: Editor\nWindow: Notes"))
+        #expect(summary.contains("Screenshot: \(path)\nElements found: 1001"))
+        #expect(summary.contains("Text selection elem_2: UTF-16 location 1, length 2"))
+        #expect(summary.contains(truncation.automationToolRemediationMessage(budget: nil)))
+        #expect(summary.contains("  elem_2 - \"Username\""))
+        #expect(summary.hasSuffix(SeeElementTextFormatter.interactionHint))
+        let shown = summary.components(separatedBy: "  row_").count - 1
+        #expect(shown > 0 && shown < 1000)
+        #expect(summary.contains("\(1000 - shown) additional elements omitted from text output"))
+        #expect(!summary.contains(value))
+        let stored = await snapshot.uiElements
+        #expect(stored.count == rows.count)
+        #expect(stored.dropLast().allSatisfy { $0.value == value })
+
+        let detection = ElementDetectionResult(
+            snapshotId: snapshotID,
+            screenshotPath: path,
+            elements: DetectedElements(other: rows),
+            metadata: DetectionMetadata(
+                detectionTime: 0.01, elementCount: rows.count, method: "AXorcist", truncationInfo: truncation))
+        let observation = DesktopObservationResult(
+            target: ResolvedObservationTarget(kind: .appWindow),
+            capture: CaptureResult(imageData: Data(), metadata: capture),
+            elements: detection)
+        let metadata = try SeeTool(context: Self.makeContext(detection: detection)).makeMetadata(
+            snapshot: snapshot,
+            elements: elements,
+            observation: observation,
+            actionResult: UIAutomationActionResult(payload: observation, outcome: nil),
+            includeElements: true)
+        let fields = try Self.wireMetadata(.text(summary, meta: metadata), toolName: "see")
+        let decoded = try Self.rows(in: fields["ui_elements"])
+        #expect(decoded.count == rows.count)
+        #expect(decoded.dropLast().allSatisfy { $0.value == value })
+        #expect(decoded.last?.selected_text_range == TextSelectionRange(location: 1, length: 2))
+    }
+
+    @Test
+    @MainActor
     func `See metadata carries the element table only when requested`() throws {
         let context = Self.makeContext(detection: Self.detection())
         let observation = Self.observation(viewport: nil)
