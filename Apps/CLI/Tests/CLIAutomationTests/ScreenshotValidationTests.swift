@@ -105,7 +105,7 @@ struct ScreenshotValidationTests {
 
     // MARK: - Multi-Display Tests
 
-    @Test(.tags(.multiDisplay))
+    @Test(.tags(.multiDisplay), .enabled(if: CLITestEnvironment.runDisplayCapture))
     func `Capture from multiple displays`() async throws {
         let screens = NSScreen.screens
         print("Found \(screens.count) display(s)")
