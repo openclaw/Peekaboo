@@ -10,24 +10,28 @@ import TachikomaMCP
 public struct ClickTool: MCPTool {
     private let logger = os.Logger(subsystem: "boo.peekaboo.mcp", category: "ClickTool")
     private let context: MCPToolContext
+    private let offersDispatchAcceptance: Bool
 
     public let name = "click"
 
     public var description: String {
-        """
+        let acceptanceGuidance = self.offersDispatchAcceptance
+            ? "\nAn accepted but unverified click without modifiers is an error unless accept_dispatched is true."
+            : ""
+        return """
         Clicks on UI elements or coordinates.
         Supports element queries, specific IDs from `see` or `inspect_ui`, or raw coordinates.
         Choose exactly one of on, query, or coords, and at most one of double, triple, right, or middle.
         Background delivery is the default. Background coordinates require a nonempty snapshot or coordinate_reference
         from a fresh exact-window `see`; pid alone is never a safe coordinate target. Set `foreground` to true only for
-        intentional shared-pointer input, which may omit the capture reference.
+        intentional shared-pointer input, which may omit the capture reference.\(acceptanceGuidance)
         \(PeekabooMCPVersion.banner) using openai/gpt-5.6, anthropic/claude-opus-5
         """
     }
 
     public var inputSchema: Value {
         SchemaBuilder.object(
-            properties: [
+            properties: self.addingDispatchAcceptance(to: [
                 "query": SchemaBuilder.string(
                     description: """
                     Element text or query to click. Exclusive with on and coords; may use the latest UI snapshot.
@@ -101,19 +105,26 @@ public struct ClickTool: MCPTool {
                 "modifiers": SchemaBuilder.array(
                     items: SchemaBuilder.string(enum: ["cmd", "shift", "option"]),
                     description: "Foreground-only modifier keys. Requires foreground=true and a fresh exact snapshot."),
-            ],
+            ]),
             required: [])
     }
 
     public init(context: MCPToolContext = .shared) {
+        self.init(context: context, offersDispatchAcceptance: false)
+    }
+
+    init(context: MCPToolContext, offersDispatchAcceptance: Bool) {
         self.context = context
+        self.offersDispatchAcceptance = offersDispatchAcceptance
     }
 
     @MainActor
     public func execute(arguments: ToolArguments) async throws -> ToolResponse {
         let request: ClickRequest
         do {
-            request = try ClickRequest(arguments: arguments)
+            request = try ClickRequest(
+                arguments: arguments,
+                offersDispatchAcceptance: self.offersDispatchAcceptance)
         } catch is CancellationError {
             throw CancellationError()
         } catch let error as ClickToolError {
@@ -167,7 +178,9 @@ public struct ClickTool: MCPTool {
             }
             actionTargetIdentity = actionResult.targetIdentity
             let outcome = actionResult.outcome
-            if request.modifiers.isEmpty {
+            if request.modifiers.isEmpty,
+               !(request.acceptsDispatched && outcome?.state == .dispatchedUnverified)
+            {
                 try DesktopActionFailure.requireConfirmedIfReported(
                     outcome,
                     operation: "Click")
@@ -524,7 +537,7 @@ public struct ClickTool: MCPTool {
         if let element = resolution.elementDescription {
             message += " on \(element)"
         }
-        message += " at (\(Int(resolution.location.x)), \(Int(resolution.location.y)))"
+        message += " at (\(Self.coordinateText(resolution.location.x)), \(Self.coordinateText(resolution.location.y)))"
         message += " in \(String(format: "%.2f", execution.executionTime))s"
 
         var metaDict: [String: Value] = [
@@ -580,21 +593,16 @@ public struct ClickTool: MCPTool {
             meta: metaValue)
     }
 
-    private func parseCoordinates(_ raw: String) throws -> CGPoint {
-        let parts = raw.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }
-        guard parts.count == 2,
-              let x = Double(parts[0]),
-              let y = Double(parts[1]),
-              x.isFinite,
-              y.isFinite
-        else {
-            throw ClickToolError("Invalid coordinates format. Use 'x,y' (e.g., '100,200').")
-        }
-        return CGPoint(x: x, y: y)
+    private static func coordinateText(_ value: CGFloat) -> String {
+        let number = Double(value)
+        guard let whole = Int(exactly: number.rounded(.towardZero)) else { return "\(number)" }
+        return "\(whole)"
     }
 
     private func resolveCoordinates(_ raw: String, request: ClickRequest) async throws -> ClickResolution {
-        let point = try self.parseCoordinates(raw)
+        guard let point = CoordinatePair.parse(raw) else {
+            throw ClickToolError("Invalid coordinates format. Use 'x,y' (e.g., '100,200').")
+        }
         let referenceID = request.coordinateReference ?? request.snapshotId
         guard let referenceID else {
             guard request.deliveryMode == .foreground else {
@@ -960,6 +968,28 @@ extension ClickTool {
     }
 }
 
+extension ClickTool: MCPToolArgumentSemanticValidating {
+    func validateArgumentSemantics(_ arguments: ToolArguments) throws {
+        do {
+            _ = try ClickRequest.parseDispatchAcceptance(arguments, offered: self.offersDispatchAcceptance)
+        } catch let error as ClickToolError {
+            throw PeekabooError.invalidInput(error.message)
+        }
+    }
+
+    private func addingDispatchAcceptance(to properties: [String: Value]) -> [String: Value] {
+        guard self.offersDispatchAcceptance else { return properties }
+        let acceptance = SchemaBuilder.boolean(
+            description: """
+            Return dispatched_unverified as a normal response, including when an action is still running.
+            The effect remains unknown. Observe the target before any further input. Refused, partial and
+            indeterminate delivery remain errors. Modifier clicks already accept dispatch.
+            """,
+            default: false)
+        return properties.merging(["accept_dispatched": acceptance]) { _, new in new }
+    }
+}
+
 // MARK: - Supporting Types
 
 private struct ClickRequest {
@@ -972,8 +1002,9 @@ private struct ClickRequest {
     let coordinateReference: String?
     let modifiers: [PointerModifier]
     let waitForMilliseconds: Int
+    let acceptsDispatched: Bool
 
-    init(arguments: ToolArguments) throws {
+    init(arguments: ToolArguments, offersDispatchAcceptance: Bool) throws {
         let rawCoordinateSpace = Self.nonEmptyString(arguments.getString("coordinate_space"))
         let coordinateSpace = try rawCoordinateSpace.map { value in
             guard let space = CaptureCoordinateSpace(rawValue: value) else {
@@ -1022,6 +1053,7 @@ private struct ClickRequest {
         self.coordinateReference = coordinateReference
         self.waitForMilliseconds = try Self.waitForMilliseconds(arguments)
         self.modifiers = try Self.parseModifiers(arguments)
+        self.acceptsDispatched = try Self.parseDispatchAcceptance(arguments, offered: offersDispatchAcceptance)
         let isDouble = arguments.getBool("double") ?? false
         let isRight = arguments.getBool("right") ?? false
         let isMiddle = arguments.getBool("middle") ?? false
@@ -1073,6 +1105,13 @@ private struct ClickRequest {
                 throw ClickToolError("modifier-click cannot use Control or right-click contextual input")
             }
         }
+    }
+
+    static func parseDispatchAcceptance(_ arguments: ToolArguments, offered: Bool) throws -> Bool {
+        guard let value = arguments.getValue(for: "accept_dispatched") else { return false }
+        guard offered else { throw ClickToolError("accept_dispatched is not offered by this click tool") }
+        guard case let .bool(accepts) = value else { throw ClickToolError("accept_dispatched must be a boolean") }
+        return accepts
     }
 
     private static func parseModifiers(_ arguments: ToolArguments) throws -> [PointerModifier] {

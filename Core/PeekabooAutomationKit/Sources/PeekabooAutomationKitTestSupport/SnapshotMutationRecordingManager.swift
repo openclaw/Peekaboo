@@ -24,6 +24,7 @@ public final class SnapshotMutationRecordingManager: SnapshotManagerProtocol {
     public private(set) var storeDetectionResultCalls: [String] = []
     public var failFinish = false
     public var ownsSnapshotError: (any Error)?
+    public private(set) var getDetectionResultCalls: [String] = []
     public var getDetectionResultError: (any Error)?
     /// Suspends after real acquisition, before the caller receives the lease.
     public var afterBeginSnapshotMutation: (@MainActor (SnapshotMutationLease) async -> Void)?
@@ -113,6 +114,7 @@ public final class SnapshotMutationRecordingManager: SnapshotManagerProtocol {
     }
 
     public func getDetectionResult(snapshotId: String) async throws -> ElementDetectionResult? {
+        self.getDetectionResultCalls.append(snapshotId)
         if let getDetectionResultError {
             throw getDetectionResultError
         }

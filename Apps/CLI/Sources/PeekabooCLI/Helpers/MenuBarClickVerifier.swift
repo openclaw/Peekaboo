@@ -11,14 +11,7 @@ struct MenuBarClickVerifier {
         let frontmost = try await self.services.applications.getFrontmostApplication()
         let focused = try await WindowServiceBridge.getFocusedWindow(windows: self.services.windows)
 
-        return MenuBarFocusSnapshot(
-            appPID: frontmost.processIdentifier,
-            appName: frontmost.name,
-            bundleIdentifier: frontmost.bundleIdentifier,
-            windowId: focused?.windowID,
-            windowTitle: focused?.title,
-            windowBounds: focused?.bounds
-        )
+        return MenuBarFocusSnapshot(appPID: frontmost.processIdentifier, windowId: focused?.windowID)
     }
 
     func verifyClick(
@@ -28,6 +21,27 @@ struct MenuBarClickVerifier {
         timeout: TimeInterval = 1.5
     ) async throws -> MenuBarClickVerification {
         try Task.checkCancellation()
+        let resolution = try await self.resolveClick(
+            target: target, preFocus: preFocus, clickLocation: clickLocation, timeout: timeout
+        )
+        if let ownerPID = target.ownerPID, let expected = target.ownerStartIdentity,
+           SystemIdentityResolver.processStartIdentity(ownerPID) != expected {
+            throw PeekabooError
+                .operationError(message: "Menu bar verification failed: owner process changed or unavailable")
+        }
+        return MenuBarClickVerification(
+            verified: true,
+            method: resolution.reason.rawValue,
+            windowId: resolution.windowId
+        )
+    }
+
+    private func resolveClick(
+        target: MenuBarVerifyTarget,
+        preFocus: MenuBarFocusSnapshot?,
+        clickLocation: CGPoint?,
+        timeout: TimeInterval
+    ) async throws -> MenuBarPopoverResolution {
         let preferredX = clickLocation?.x ?? target.preferredX
         let context = MenuBarPopoverResolverContext.build(
             appHint: target.title ?? target.ownerName,
@@ -38,16 +52,12 @@ struct MenuBarClickVerifier {
         )
 
         if let resolution = try await self.waitForPopoverResolution(
+            target: target,
             context: context,
             timeout: timeout,
-            allowOCR: false,
-            allowAreaFallback: false
+            allowOCR: false
         ) {
-            return MenuBarClickVerification(
-                verified: true,
-                method: resolution.reason.rawValue,
-                windowId: resolution.windowId
-            )
+            return resolution
         }
 
         if let focusResolution = try await self.waitForFocusedWindowChange(
@@ -55,57 +65,31 @@ struct MenuBarClickVerifier {
             preFocus: preFocus,
             timeout: timeout
         ) {
-            return MenuBarClickVerification(
-                verified: true,
-                method: focusResolution.reason.rawValue,
-                windowId: focusResolution.windowId
-            )
+            return focusResolution
         }
 
         if let ownerWindowResolution = try await self.waitForOwnerWindow(
-            ownerPID: target.ownerPID,
-            expectedTitle: target.title,
+            target: target,
             timeout: timeout
         ) {
-            return MenuBarClickVerification(
-                verified: true,
-                method: ownerWindowResolution.reason.rawValue,
-                windowId: ownerWindowResolution.windowId
+            return ownerWindowResolution
+        }
+
+        if let ownerPID = target.ownerPID, ownerPID > 0,
+           let expectedTitle = target.title ?? target.ownerName, !expectedTitle.isEmpty,
+           ProcessInfo.processInfo.environment["PEEKABOO_MENUBAR_AX_VERIFY"] == "1",
+           try await self.waitForMenuExtraMenuOpen(expectedTitle: expectedTitle, ownerPID: ownerPID, timeout: timeout) {
+            return MenuBarPopoverResolution(
+                windowId: nil, bounds: nil, confidence: 1, reason: .axMenu, captureResult: nil
             )
         }
 
-        let expectedTitle = target.title ?? target.ownerName
-        if let expectedTitle, !expectedTitle.isEmpty {
-            if ProcessInfo.processInfo.environment["PEEKABOO_MENUBAR_AX_VERIFY"] == "1" {
-                if try await self.waitForMenuExtraMenuOpen(
-                    expectedTitle: expectedTitle,
-                    ownerPID: target.ownerPID,
-                    timeout: timeout
-                ) {
-                    return MenuBarClickVerification(
-                        verified: true,
-                        method: MenuBarPopoverResolution.Reason.axMenu.rawValue,
-                        windowId: nil
-                    )
-                }
-            }
-        }
-
         let ocrEnabled = ProcessInfo.processInfo.environment["PEEKABOO_MENUBAR_OCR_VERIFY"] != "0"
-        let allowOCR = ocrEnabled && !context.ocrHints.isEmpty
-        if allowOCR {
-            if let resolution = try await self.waitForPopoverResolution(
-                context: context,
-                timeout: timeout,
-                allowOCR: true,
-                allowAreaFallback: true
-            ) {
-                return MenuBarClickVerification(
-                    verified: true,
-                    method: resolution.reason.rawValue,
-                    windowId: resolution.windowId
-                )
-            }
+        if ocrEnabled, !context.ocrHints.isEmpty,
+           let resolution = try await self.waitForPopoverResolution(
+               target: target, context: context, timeout: timeout, allowOCR: true
+           ) {
+            return resolution
         }
 
         throw PeekabooError.operationError(message: "Menu bar verification failed: popover not detected")
@@ -119,101 +103,84 @@ struct MenuBarClickVerifier {
         let deadline = Date().addingTimeInterval(timeout)
         while Date() < deadline {
             try Task.checkCancellation()
-            let frontmost: ServiceApplicationInfo
             do {
-                frontmost = try await self.services.applications.getFrontmostApplication()
+                let frontmost = try await self.services.applications.getFrontmostApplication()
+                if Self.frontmostMatchesTarget(
+                    frontmost: frontmost,
+                    ownerPID: target.ownerPID,
+                    ownerName: target.ownerName,
+                    bundleIdentifier: target.bundleIdentifier,
+                    ownerStartIdentity: target.ownerStartIdentity
+                ) {
+                    let focused = try await WindowServiceBridge.getFocusedWindow(windows: self.services.windows)
+                    if Self.focusDidChange(
+                        preFocus: preFocus, frontmost: frontmost, focused: focused,
+                        statusWindowID: target.statusWindowID
+                    ) {
+                        return MenuBarPopoverResolution(
+                            windowId: focused?.windowID,
+                            bounds: focused?.bounds,
+                            confidence: 0.7,
+                            reason: .focusedWindow,
+                            captureResult: nil
+                        )
+                    }
+                }
             } catch is CancellationError {
                 throw CancellationError()
             } catch {
-                try await Task.sleep(for: .milliseconds(120), clock: .suspending)
-                continue
+                try Task.checkCancellation()
             }
-
-            if !Self.frontmostMatchesTarget(
-                frontmost: frontmost,
-                ownerPID: target.ownerPID,
-                ownerName: target.ownerName,
-                bundleIdentifier: target.bundleIdentifier
-            ) {
-                try await Task.sleep(for: .milliseconds(120), clock: .suspending)
-                continue
-            }
-
-            let focused: ServiceWindowInfo?
-            do {
-                focused = try await WindowServiceBridge.getFocusedWindow(windows: self.services.windows)
-            } catch is CancellationError {
-                throw CancellationError()
-            } catch {
-                focused = nil
-            }
-            if self.focusDidChange(preFocus: preFocus, frontmost: frontmost, focused: focused) {
-                return MenuBarPopoverResolution(
-                    windowId: focused?.windowID,
-                    bounds: focused?.bounds,
-                    confidence: 0.7,
-                    reason: .focusedWindow,
-                    captureResult: nil
-                )
-            }
-
             try await Task.sleep(for: .milliseconds(120), clock: .suspending)
         }
 
         return nil
     }
 
-    private func focusDidChange(
+    static func focusDidChange(
         preFocus: MenuBarFocusSnapshot?,
         frontmost: ServiceApplicationInfo,
-        focused: ServiceWindowInfo?
+        focused: ServiceWindowInfo?,
+        statusWindowID: Int?
     ) -> Bool {
-        guard let preFocus else { return true }
-
+        guard let preFocus else { return false }
+        if let focused {
+            guard focused.windowID > 0, focused.windowID != statusWindowID,
+                  focused.isOnScreen, !focused.isOffScreen, !focused.isMinimized, focused.alpha >= 0.05
+            else { return false }
+            if let identity = focused.mutationIdentity,
+               identity.windowID != focused.windowID || identity.processIdentity != frontmost.processIdentity {
+                return false
+            }
+        }
         if preFocus.appPID != frontmost.processIdentifier {
             return true
         }
-
-        let currentWindowId = focused?.windowID
-        if preFocus.windowId != currentWindowId {
-            return true
-        }
-
-        let currentTitle = focused?.title
-        if preFocus.windowTitle != currentTitle {
-            return true
-        }
-
-        return false
+        guard let focused, let previousID = preFocus.windowId else { return false }
+        return previousID > 0 && previousID != focused.windowID
     }
 
     static func frontmostMatchesTarget(
         frontmost: ServiceApplicationInfo,
         ownerPID: pid_t?,
         ownerName: String?,
-        bundleIdentifier: String?
+        bundleIdentifier: String?,
+        ownerStartIdentity: UInt64? = nil
     ) -> Bool {
-        if let ownerPID, frontmost.processIdentifier == ownerPID {
-            return true
+        if let ownerPID {
+            return ownerPID > 0 && frontmost.processIdentifier == ownerPID &&
+                (ownerStartIdentity == nil || frontmost.processStartIdentity == ownerStartIdentity)
         }
-
-        if let bundleIdentifier,
-           let frontBundle = frontmost.bundleIdentifier,
-           frontBundle == bundleIdentifier {
-            return true
+        if let bundleIdentifier {
+            return frontmost.bundleIdentifier == bundleIdentifier
         }
-
-        if let ownerName,
-           frontmost.name.compare(ownerName, options: .caseInsensitive) == .orderedSame {
-            return true
-        }
-
-        return false
+        guard let ownerName, !ownerName.isEmpty else { return false }
+        return frontmost.name.caseInsensitiveCompare(ownerName) == .orderedSame
     }
 
     private func waitForMenuExtraMenuOpen(
         expectedTitle: String,
-        ownerPID: pid_t?,
+        ownerPID: pid_t,
         timeout: TimeInterval
     ) async throws -> Bool {
         let deadline = Date().addingTimeInterval(timeout)
@@ -238,39 +205,22 @@ struct MenuBarClickVerifier {
     }
 
     private func waitForOwnerWindow(
-        ownerPID: pid_t?,
-        expectedTitle: String?,
+        target: MenuBarVerifyTarget,
         timeout: TimeInterval
     ) async throws -> MenuBarPopoverResolution? {
+        guard let ownerPID = target.ownerPID, ownerPID > 0 else { return nil }
         let deadline = Date().addingTimeInterval(timeout)
         while Date() < deadline {
             try Task.checkCancellation()
-            if let ownerPID {
-                let windowIds = ObservationMenuBarWindowCatalog.currentWindowIDs(ownerPID: ownerPID)
-                if let windowId = windowIds.first {
-                    return MenuBarPopoverResolution(
-                        windowId: windowId,
-                        bounds: nil,
-                        confidence: 0.6,
-                        reason: .ownerWindow,
-                        captureResult: nil
-                    )
-                }
-            }
-
-            if let expectedTitle, !expectedTitle.isEmpty {
-                let windowIds = ObservationMenuBarWindowCatalog.currentWindowIDs(
-                    matchingOwnerNameOrTitle: expectedTitle
+            let windows = SystemIdentityResolver.windowIdentities(ownerProcessIdentifier: ownerPID)
+            if let window = windows.first(where: { target.matchesOwnerWindow($0) }) {
+                return MenuBarPopoverResolution(
+                    windowId: Int(window.windowID),
+                    bounds: window.bounds,
+                    confidence: 0.6,
+                    reason: .ownerWindow,
+                    captureResult: nil
                 )
-                if let windowId = windowIds.first {
-                    return MenuBarPopoverResolution(
-                        windowId: windowId,
-                        bounds: nil,
-                        confidence: 0.6,
-                        reason: .ownerWindow,
-                        captureResult: nil
-                    )
-                }
             }
             try await Task.sleep(for: .milliseconds(100), clock: .suspending)
         }
@@ -278,10 +228,10 @@ struct MenuBarClickVerifier {
     }
 
     private func waitForPopoverResolution(
+        target: MenuBarVerifyTarget,
         context: MenuBarPopoverResolverContext,
         timeout: TimeInterval,
-        allowOCR: Bool,
-        allowAreaFallback: Bool
+        allowOCR: Bool
     ) async throws -> MenuBarPopoverResolution? {
         let deadline = Date().addingTimeInterval(timeout)
         let captureTimeout = min(timeout / 2.0, 0.6)
@@ -315,6 +265,7 @@ struct MenuBarClickVerifier {
             nil
         }
 
+        let allowAreaFallback = allowOCR && !target.hasOwner
         let areaOCR: MenuBarPopoverResolver.AreaOCR? = if allowAreaFallback {
             { preferredX, hints in
                 do {
@@ -340,11 +291,10 @@ struct MenuBarClickVerifier {
             try Task.checkCancellation()
             let snapshot = ObservationMenuBarWindowCatalog.currentPopoverSnapshot(
                 screens: self.services.screens.listScreens(),
-                ownerPID: context.ownerPID,
-                includeOffscreen: true
+                ownerPID: context.ownerPID
             )
 
-            let candidates = snapshot.candidates
+            let candidates = snapshot.candidates.filter { target.matchesPopover($0) }
             if candidates.isEmpty {
                 try await Task.sleep(for: .milliseconds(100), clock: .suspending)
                 continue
@@ -361,7 +311,7 @@ struct MenuBarClickVerifier {
                 windowInfoById: snapshot.windowInfoByID,
                 context: context,
                 options: options
-            ) {
+            ), target.hasOwner || resolution.reason == .ocr || resolution.reason == .ocrArea {
                 return resolution
             }
 

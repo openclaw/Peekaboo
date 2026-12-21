@@ -13,7 +13,10 @@ extension ConfigurationManager {
             do {
                 let data = try Data(contentsOf: URL(fileURLWithPath: configPath))
                 let jsonString = String(data: data, encoding: .utf8) ?? ""
-                let cleanedJSON = self.stripJSONComments(from: jsonString)
+                guard let cleanedJSON = JSONCommentStripper.strip(jsonString) else {
+                    self.printWarning("Unclosed block comment in configuration")
+                    return nil
+                }
                 let expandedJSON = self.expandEnvironmentVariables(
                     in: cleanedJSON, preservingKeys: ["apiKey"], escapingJSONStringContents: true)
 
@@ -34,8 +37,7 @@ extension ConfigurationManager {
 
     /// Strip comments from JSONC content
     public func stripJSONComments(from json: String) -> String {
-        var stripper = JSONCommentStripper(json: json)
-        return stripper.strip()
+        JSONCommentStripper.strip(json) ?? json
     }
 
     /// Expand environment variables in the format `${VAR_NAME}`.
@@ -152,7 +154,7 @@ extension ConfigurationManager {
     }
 
     private func printWarning(_ message: String) {
-        print("Warning: \(message)")
+        self.emitDiagnostic("Warning: \(message)")
     }
 
     private func codingPathDescription(_ context: DecodingError.Context) -> String {
@@ -160,121 +162,54 @@ extension ConfigurationManager {
     }
 }
 
-private struct JSONCommentStripper {
-    private let scalars: [Unicode.Scalar]
-    private var index: Int = 0
-    private var result = ""
-    private var inString = false
-    private var escapeNext = false
-    private var singleLineComment = false
-    private var multiLineComment = false
-
-    init(json: String) {
-        self.scalars = Array(json.unicodeScalars)
+private enum JSONCommentStripper {
+    private enum State {
+        case json, string, escape, lineComment, blockComment
     }
 
-    mutating func strip() -> String {
-        while self.index < self.scalars.count {
-            let char = self.scalars[self.index]
-            let next = self.peek()
+    static func strip(_ json: String) -> String? {
+        var scalars = json.unicodeScalars[...]
+        var result = String.UnicodeScalarView()
+        var state = State.json
 
-            if self.handleEscape(char) {
-                continue
+        while let scalar = scalars.popFirst() {
+            switch state {
+            case .json:
+                if scalar == "/", let next = scalars.first, next == "/" || next == "*" {
+                    scalars.removeFirst()
+                    result.append(" ")
+                    state = next == "/" ? .lineComment : .blockComment
+                } else {
+                    result.append(scalar)
+                    if scalar == "\"" {
+                        state = .string
+                    }
+                }
+            case .string:
+                result.append(scalar)
+                if scalar == "\\" {
+                    state = .escape
+                } else if scalar == "\"" {
+                    state = .json
+                }
+            case .escape:
+                result.append(scalar)
+                state = .string
+            case .lineComment:
+                if scalar == "\r" || scalar == "\n" {
+                    result.append(scalar)
+                    state = .json
+                }
+            case .blockComment:
+                if scalar == "*", scalars.first == "/" {
+                    scalars.removeFirst()
+                    state = .json
+                } else if scalar == "\r" || scalar == "\n" {
+                    result.append(scalar)
+                }
             }
-            if self.handleQuote(char) {
-                continue
-            }
-            if self.inString {
-                self.append(char)
-                self.advance()
-                continue
-            }
-            if self.handleCommentStart(char, next) {
-                continue
-            }
-            if self.handleCommentEnd(char, next) {
-                continue
-            }
-            self.appendIfNeeded(char)
-            self.advance()
         }
 
-        return self.result
-    }
-
-    private mutating func handleEscape(_ char: Unicode.Scalar) -> Bool {
-        if self.escapeNext {
-            self.append(char)
-            self.escapeNext = false
-            self.advance()
-            return true
-        }
-
-        if char == "\\", self.inString {
-            self.escapeNext = true
-            self.append(char)
-            self.advance()
-            return true
-        }
-
-        return false
-    }
-
-    private mutating func handleQuote(_ char: Unicode.Scalar) -> Bool {
-        guard char == "\"", !self.singleLineComment, !self.multiLineComment else { return false }
-        self.inString.toggle()
-        self.append(char)
-        self.advance()
-        return true
-    }
-
-    private mutating func handleCommentStart(_ char: Unicode.Scalar, _ next: Unicode.Scalar?) -> Bool {
-        if char == "/", next == "/", !self.multiLineComment {
-            self.singleLineComment = true
-            self.advance(by: 2)
-            return true
-        }
-
-        if char == "/", next == "*", !self.singleLineComment {
-            self.multiLineComment = true
-            self.advance(by: 2)
-            return true
-        }
-
-        return false
-    }
-
-    private mutating func handleCommentEnd(_ char: Unicode.Scalar, _ next: Unicode.Scalar?) -> Bool {
-        if char == "\n", self.singleLineComment {
-            self.singleLineComment = false
-            self.append(char)
-            self.advance()
-            return true
-        }
-
-        if char == "*", next == "/", self.multiLineComment {
-            self.multiLineComment = false
-            self.advance(by: 2)
-            return true
-        }
-
-        return false
-    }
-
-    private mutating func appendIfNeeded(_ char: Unicode.Scalar) {
-        guard !self.singleLineComment, !self.multiLineComment else { return }
-        self.append(char)
-    }
-
-    private mutating func append(_ char: Unicode.Scalar) {
-        self.result.unicodeScalars.append(char)
-    }
-
-    private mutating func advance(by value: Int = 1) {
-        self.index += value
-    }
-
-    private func peek() -> Unicode.Scalar? {
-        (self.index + 1) < self.scalars.count ? self.scalars[self.index + 1] : nil
+        return state == .blockComment ? nil : String(result)
     }
 }

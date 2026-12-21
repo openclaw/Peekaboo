@@ -447,21 +447,14 @@ public final class ScrollService {
         else {
             throw ActionInputError.unsupported(.actionUnsupported)
         }
-        if let detected = detectionResult.elements.findById(target) ??
-            Self.findDetectedElement(matching: target, in: detectionResult)
-        {
-            guard !detected.isOCRSemanticEvidence else {
-                throw PeekabooError.invalidInput(OCRSemanticEvidencePolicy.interactionRefusalMessage)
-            }
-            guard let element = self.automationElementResolver.resolve(
-                detectedElement: detected,
-                windowContext: detectionResult.metadata.windowContext)
-            else {
-                throw ActionInputError.unsupported(.missingElement)
-            }
-            return (detected, element)
+        let detected = try Self.snapshotElement(matching: target, in: detectionResult, foreground: false)
+        guard let element = self.automationElementResolver.resolve(
+            detectedElement: detected,
+            windowContext: detectionResult.metadata.windowContext)
+        else {
+            throw ActionInputError.unsupported(.missingElement)
         }
-        throw NotFoundError.element(target)
+        return (detected, element)
     }
 
     nonisolated static func actionScrollPages(amount: Int, strategy: UIInputStrategy) -> Int {
@@ -483,24 +476,34 @@ public final class ScrollService {
             unitCount: unitCount)
     }
 
-    private static func findDetectedElement(matching query: String, in detectionResult: ElementDetectionResult)
-        -> DetectedElement?
+    private static func snapshotElement(
+        matching target: String,
+        in detectionResult: ElementDetectionResult,
+        foreground: Bool) throws -> DetectedElement
     {
-        let query = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        guard !query.isEmpty else { return nil }
-
-        return detectionResult.elements.all.first { element in
-            guard !element.isOCRSemanticEvidence else { return false }
-            return [
-                element.label,
-                element.value,
-                element.attributes["title"],
-                element.attributes["description"],
-                element.attributes["identifier"],
-                element.attributes["placeholder"],
-            ].compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
-                .contains { $0 == query || $0.contains(query) }
+        let elements = detectionResult.elements.all
+        if let exact = elements.first(where: { $0.id == target }) {
+            guard !exact.isOCRSemanticEvidence else {
+                throw PeekabooError.invalidInput(OCRSemanticEvidencePolicy.interactionRefusalMessage)
+            }
+            return exact
         }
+
+        let query = target.lowercased()
+        guard !query.isEmpty, let match = elements.first(where: { element in
+            guard !element.isOCRSemanticEvidence else { return false }
+            if [element.label, element.value, element.attributes["identifier"]].contains(where: {
+                $0?.lowercased().contains(query) == true
+            }) {
+                return true
+            }
+            return !foreground && ["title", "description", "placeholder"].contains {
+                element.attributes[$0]?.lowercased().contains(query) == true
+            }
+        }) else {
+            throw NotFoundError.element(target)
+        }
+        return match
     }
 
     private func performSyntheticScroll(_ request: ScrollRequest) async throws -> Int {
@@ -535,37 +538,24 @@ public final class ScrollService {
             return location
         }
 
-        if let sessionPoint = try await self.lookupElementCenter(target: target, snapshotId: request.snapshotId) {
-            try await self.moveMouseToPoint(sessionPoint)
-            return sessionPoint
+        let point: CGPoint
+        if let snapshotId = request.snapshotId {
+            guard let detection = try? await self.snapshotManager.getDetectionResult(snapshotId: snapshotId) else {
+                throw ActionInputError.staleElement
+            }
+            let element = try Self.snapshotElement(matching: target, in: detection, foreground: true)
+            point = try await WindowMovementTracking.adjustPoint(
+                CGPoint(x: element.bounds.midX, y: element.bounds.midY),
+                snapshotId: snapshotId,
+                snapshots: self.snapshotManager)
+        } else {
+            guard let frame = self.findScrollableElement(matching: target)?.frame() else {
+                throw NotFoundError.element(target)
+            }
+            point = CGPoint(x: frame.midX, y: frame.midY)
         }
-
-        guard let frame = try await self.findElementFrame(query: target, snapshotId: request.snapshotId) else {
-            throw NotFoundError.element(target)
-        }
-
-        let point = CGPoint(x: frame.midX, y: frame.midY)
         try await self.moveMouseToPoint(point)
-        self.logger.debug(
-            "Scrolling on element at (\(point.x, privacy: .public), \(point.y, privacy: .public))")
         return point
-    }
-
-    private func lookupElementCenter(target: String, snapshotId: String?) async throws -> CGPoint? {
-        guard let snapshotId else { return nil }
-        guard let detectionResult = try? await self.snapshotManager.getDetectionResult(snapshotId: snapshotId) else {
-            throw ActionInputError.staleElement
-        }
-        guard let element = detectionResult.elements.findById(target) else { return nil }
-        guard !element.isOCRSemanticEvidence else {
-            throw PeekabooError.invalidInput(OCRSemanticEvidencePolicy.interactionRefusalMessage)
-        }
-
-        let point = CGPoint(x: element.bounds.midX, y: element.bounds.midY)
-        return try await WindowMovementTracking.adjustPoint(
-            point,
-            snapshotId: snapshotId,
-            snapshots: self.snapshotManager)
     }
 
     private func performScroll(_ context: ScrollExecutionContext) async throws -> Int {
@@ -615,34 +605,6 @@ public final class ScrollService {
         case .right:
             (-5, 0)
         }
-    }
-
-    @MainActor
-    private func findElementFrame(query: String, snapshotId: String?) async throws -> CGRect? {
-        if let snapshotId {
-            guard let detectionResult = try? await snapshotManager.getDetectionResult(snapshotId: snapshotId) else {
-                throw ActionInputError.staleElement
-            }
-            let queryLower = query.lowercased()
-
-            for element in detectionResult.elements.all {
-                let identifierMatch = element.attributes["identifier"]?.lowercased().contains(queryLower) ?? false
-                let matches = element.label?.lowercased().contains(queryLower) ?? false ||
-                    element.value?.lowercased().contains(queryLower) ?? false ||
-                    identifierMatch
-
-                if matches {
-                    return element.bounds
-                }
-            }
-            return nil
-        }
-
-        if let element = findScrollableElement(matching: query) {
-            return element.frame()
-        }
-
-        return nil
     }
 
     @MainActor

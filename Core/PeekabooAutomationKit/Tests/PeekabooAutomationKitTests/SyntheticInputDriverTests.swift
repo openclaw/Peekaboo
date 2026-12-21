@@ -4,6 +4,7 @@ import Foundation
 import struct PeekabooFoundation.DesktopActionFailure
 import struct PeekabooFoundation.DesktopActionOutcome
 import enum PeekabooFoundation.PeekabooError
+import enum PeekabooFoundation.TypeAction
 import Testing
 @testable import PeekabooAutomationKit
 
@@ -220,6 +221,105 @@ struct SyntheticInputDriverTests {
             .type("a", delayPerCharacter: 0),
             .type("b", delayPerCharacter: 0),
         ])
+    }
+
+    @Test(arguments: [[TypeAction.text("ab")], [.text("a"), .key(.tab)], [.text("a"), .clear]])
+    func `zero delay typing stops before the next stroke`(actions: [TypeAction]) async throws {
+        let synthetic = RecordingSyntheticInputDriver()
+        synthetic.onType = { withUnsafeCurrentTask { $0?.cancel() } }
+        var posted: [CGEventType] = []
+        let service = TypeService(
+            snapshotManager: InMemorySnapshotManager(),
+            syntheticInputDriver: synthetic,
+            randomSource: SystemTypingCadenceRandomSource(),
+            focusedElementSecurityProbe: { _ in false },
+            foregroundKeyEventPoster: { posted.append($0.type) })
+        let operation = Task {
+            try await service.typeActions(actions, cadence: .fixed(milliseconds: 0), snapshotId: nil)
+        }
+
+        let error = await #expect(throws: InputDeliveryIndeterminateError.self) {
+            _ = try await operation.value
+        }
+        #expect(error?.emittedUnitCount == 1)
+        #expect(error?.delivery?.mechanism == .globalEvents)
+        #expect(error?.retrySafe == false)
+        #expect(synthetic.events == [.type("a", delayPerCharacter: 0)])
+        #expect(posted.isEmpty)
+    }
+
+    @Test
+    func `cancellation during a foreground key finishes key up and stops typing`() async throws {
+        let synthetic = RecordingSyntheticInputDriver()
+        var posted: [CGEventType] = []
+        let service = TypeService(
+            snapshotManager: InMemorySnapshotManager(),
+            syntheticInputDriver: synthetic,
+            randomSource: SystemTypingCadenceRandomSource(),
+            focusedElementSecurityProbe: { _ in false },
+            foregroundKeyEventPoster: { event in
+                posted.append(event.type)
+                if event.type == .keyDown {
+                    withUnsafeCurrentTask { $0?.cancel() }
+                }
+            })
+        let operation = Task {
+            try await service.typeActions([.key(.tab), .text("b")], cadence: .fixed(milliseconds: 0), snapshotId: nil)
+        }
+
+        let error = await #expect(throws: InputDeliveryIndeterminateError.self) {
+            _ = try await operation.value
+        }
+        #expect(error?.emittedUnitCount == 1)
+        #expect(posted == [.keyDown, .keyUp])
+        #expect(synthetic.events.isEmpty)
+    }
+
+    @Test
+    func `cancellation before the first foreground stroke posts nothing`() async throws {
+        let synthetic = RecordingSyntheticInputDriver()
+        let service = TypeService(
+            snapshotManager: InMemorySnapshotManager(),
+            syntheticInputDriver: synthetic,
+            randomSource: SystemTypingCadenceRandomSource(),
+            focusedElementSecurityProbe: { _ in
+                withUnsafeCurrentTask { $0?.cancel() }
+                return false
+            })
+        let operation = Task {
+            try await service.typeActions([.text("a")], cadence: .fixed(milliseconds: 0), snapshotId: nil)
+        }
+
+        await #expect(throws: CancellationError.self) {
+            _ = try await operation.value
+        }
+        #expect(synthetic.events.isEmpty)
+    }
+
+    @Test(arguments: [false, true])
+    func `legacy zero delay typing preserves the accepted prefix on cancellation`(clear: Bool) async throws {
+        let synthetic = RecordingSyntheticInputDriver()
+        synthetic.onType = { withUnsafeCurrentTask { $0?.cancel() } }
+        let service = TypeService(
+            snapshotManager: InMemorySnapshotManager(),
+            inputPolicy: UIInputPolicy(defaultStrategy: .synthOnly),
+            syntheticInputDriver: synthetic,
+            randomSource: SystemTypingCadenceRandomSource(),
+            focusedElementSecurityProbe: { _ in false })
+        let operation = Task {
+            try await service.type(text: "ab", target: nil, clearExisting: clear, typingDelay: 0, snapshotId: nil)
+        }
+
+        let error = await #expect(throws: InputDeliveryIndeterminateError.self) {
+            _ = try await operation.value
+        }
+        #expect(error?.emittedUnitCount == (clear ? 3 : 1))
+        #expect(error?.retrySafe == false)
+        let prefix: [RecordingSyntheticInputDriver.Event] = clear ? [
+            .hotkey(keys: ["cmd", "a"], holdDuration: 0.1),
+            .tapKey(.delete, modifiers: []),
+        ] : []
+        #expect(synthetic.events == prefix + [.type("a", delayPerCharacter: 0)])
     }
 
     @Test(arguments: [60000, 9_007_199_254_740_992, Int.max])

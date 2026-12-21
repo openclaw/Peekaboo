@@ -215,6 +215,9 @@ Screen captures keep a display-scoped raster and separate application-scoped Acc
 carries its own process generation; it does not make the screenshot an exact-window capture. Use an explicit
 `--window-id` observation when a follow-up coordinate action needs a window-bound capture receipt.
 
+For full-screen captures, `logical_bounds` uses the same top-left origin as `screen list`. A display directly
+above the primary has a negative Y origin. The bounds stay in logical points even with `--retina`.
+
 When `--json` is supplied, the CLI prints:
 
 - `snapshot_id` – producer-bound `ps1_` reference for subsequent `click --snapshot …` and `type --snapshot …`.
@@ -282,7 +285,7 @@ caller-visible image. Valid-raster `ACCESSIBILITY_INCOMPLETE` failures retain th
 - `ACCESSIBILITY_INCOMPLETE` means the exact target exists but an AX-only or combined screenshot+AX observation returned no usable Accessibility elements. This includes legacy Bridge responses that omit the incomplete-read marker: an empty exact-window map is not clean success. Combined failure preserves a valid raster at an explicitly requested `--path` but does not publish the unusable element snapshot. A read-only `--tree --no-screenshot` request can instead return nonempty `application_partial` semantics when the exact WindowServer window still belongs to the requested process but has no AX-window counterpart. That result is explicitly incomplete, has no reusable snapshot or mutation authority, and never claims its elements came from the requested window. Retry the same exact observation once for fresh evidence; if it persists, use `--no-elements` for explicit screenshot-only evidence or add OCR. This code never means the element is absent and never substitutes for `TIMEOUT`; useful nonempty partial evidence remains successful with its warning.
 - Missing text fields after an explicit `--web-focus` retry usually means the page is shielding its inputs from AX entirely. For Chrome targets, use the `browser` tool (`status` → `connect` → `snapshot`/`fill`/`click`) after enabling Chrome remote debugging; otherwise rely on image-based hit tests.
 - For repeatable local tests, run `pnpm run test:automation:local`; the runner builds the real external CLI, exports its exact `PEEKABOO_CLI_PATH`, launches one owned Playground instance with current v4 syntax, and cleans it up by process-generation receipt. Set `PEEKABOO_PLAYGROUND_APP=/absolute/path/Playground.app` when LaunchServices cannot resolve the signed fixture by name.
-- Rapid repeated `see` calls for the same window reuse a short-lived AX cache (~1.5s); wait a beat if you need a fully fresh traversal.
+- Repeated `see` calls can reuse a short-lived AX tree (~1.5s) while the window bounds and menu-bar collection policy match. Moving or resizing the window forces a new traversal. Use `--fresh` to bypass the cache.
 
 ## Smart label placement (`--annotate`)
 

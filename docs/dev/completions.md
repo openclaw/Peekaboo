@@ -37,6 +37,12 @@ subcommands, option groups, aliases, and injected runtime flags.
 
 Every shell renderer consumes that same document.
 
+The CLI caches immutable descriptors by command type on the main actor. Root
+help uses command definitions and version requests skip descriptors entirely.
+Routing and detailed help build only the selected root and its descendants.
+Completions and `learn` fill in the remaining roots in registry order, reusing
+the descriptors built while parsing their own arguments.
+
 ## Renderer design
 
 The current production flow is:
