@@ -220,13 +220,17 @@ public final class ElementDetectionService {
         let detectedElements: [DetectedElement]
         let usedCache: Bool
         let truncationInfo: DetectionTruncationInfo?
+        let cacheBounds = resolvedWindowMutationIdentity == nil && windowContext?.windowBounds != nil
+            ? nil : resolvedWindowBounds
+        let appIsActive = targetApp.isActive
         let cacheKey = canReuseAXTree
             ? self.axTreeCache.key(
                 windowID: resolvedWindowID,
                 processID: processIdentifier,
                 processStartIdentity: resolvedWindowMutationIdentity?.ownerProcessStartIdentity ?? 0,
                 allowWebFocus: allowWebFocus,
-                includeMenuBarElements: includeMenuBarElements)
+                includeMenuBarElements: includeMenuBarElements,
+                appIsActive: appIsActive)
             : nil
         // Snapshot storage and the short-lived AX tree use separate caches. Tie them to the same
         // mutation boundary so a fresh screenshot cannot be paired with pre-mutation element values.
@@ -234,6 +238,7 @@ public final class ElementDetectionService {
         if let cacheKey,
            let cached = self.axTreeCache.result(
                for: cacheKey,
+               windowBounds: cacheBounds,
                invalidatedThrough: invalidatedThrough)
         {
             self.logger.debug("Using cached AX tree for window \(cacheKey.windowID)")
@@ -245,7 +250,7 @@ public final class ElementDetectionService {
                 ElementCollectionTimeoutRequest(
                     window: windowResolution.window,
                     appElement: windowResolution.appElement,
-                    appIsActive: targetApp.isActive,
+                    appIsActive: appIsActive,
                     allowWebFocus: allowWebFocus,
                     includeMenuBarElements: includeMenuBarElements,
                     budget: budget,
@@ -259,7 +264,8 @@ public final class ElementDetectionService {
                     detectedElements,
                     truncationInfo: collection.truncationInfo,
                     isDialog: windowResolution.isDialog,
-                    for: cacheKey)
+                    for: cacheKey,
+                    windowBounds: cacheBounds)
             }
             usedCache = false
         }
@@ -302,6 +308,7 @@ public final class ElementDetectionService {
         if let cacheKey,
            let cached = self.axTreeCache.result(
                for: cacheKey,
+               windowBounds: cachedContext.windowBounds,
                invalidatedThrough: invalidatedThrough)
         {
             return DetachedAXObservationOutcome(
@@ -323,7 +330,9 @@ public final class ElementDetectionService {
                 detachedResult.elements,
                 truncationInfo: detachedResult.truncationInfo,
                 isDialog: detachedResult.isDialog,
-                for: cacheKey)
+                for: cacheKey,
+                windowBounds: detachedResult.windowBounds == cachedContext.windowBounds
+                    ? detachedResult.windowBounds : nil)
         }
         return DetachedAXObservationOutcome(
             processStartIdentity: cachedContext.processStartIdentity,
@@ -399,13 +408,15 @@ public final class ElementDetectionService {
             return gameBridgeResult
         }
 
+        let appIsActive = targetApp.isActive
         let cacheKey = canReuseAXTree
             ? self.axTreeCache.key(
                 windowID: context?.windowID,
                 processID: processIdentifier,
                 processStartIdentity: processStartIdentity,
                 allowWebFocus: false,
-                includeMenuBarElements: includeMenuBarElements)
+                includeMenuBarElements: includeMenuBarElements,
+                appIsActive: appIsActive)
             : nil
         let invalidatedThrough = self.snapshotManager?.effectiveImplicitLatestInvalidationWatermark
         let timeoutSeconds = Self.normalizedAccessibilityTimeout(context?.accessibilityTimeoutSeconds)
@@ -432,7 +443,7 @@ public final class ElementDetectionService {
                 expectedWindowBounds: context?.windowBounds,
                 windowMutationIdentity: context?.windowMutationIdentity,
                 includeMenuBarElements: includeMenuBarElements,
-                appIsActive: targetApp.isActive,
+                appIsActive: appIsActive,
                 traversalBudget: budget,
                 timing: DetachedAXObservationTiming(hardTimeoutSeconds: timeoutSeconds),
                 allowApplicationScopedFallback: allowApplicationScopedFallback)
@@ -815,7 +826,7 @@ extension ElementDetectionService {
             truncationInfo: truncationInfo)
     }
 
-    static func shouldCollectMenuBarElements(requested: Bool, appIsActive: Bool) -> Bool {
+    nonisolated static func shouldCollectMenuBarElements(requested: Bool, appIsActive: Bool) -> Bool {
         requested && appIsActive
     }
 }
