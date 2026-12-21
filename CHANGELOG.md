@@ -30,6 +30,7 @@
 - Read Dock items in fewer Accessibility calls and keep similarly named apps separate in Dock listings and `dock launch --verify`. #1273.
 - Hide the nested MCP `agent` tool outside background-only sessions and mark both `image_path` and `question` as required for `analyze`. #1286.
 - Reduce CPU work for large MCP stdio messages and avoid waiting at shutdown for cancelled requests in mixed batches. #1282.
+- Honor an explicit file type in MCP `clipboard` set requests and reject conflicting payloads or invalid file types before writing. #1285.
 
 ## 4.9.12 - 2026-12-13
 
