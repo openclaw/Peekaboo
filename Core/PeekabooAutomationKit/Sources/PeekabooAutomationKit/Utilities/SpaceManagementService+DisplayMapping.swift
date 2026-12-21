@@ -10,13 +10,13 @@ struct SpaceDisplayMapping {
 
     let activeSpace: CGSSpaceID
     private var order: [CGSSpaceID] = []
-    private var destinations: [CGSSpaceID: (route: Route, info: SpaceInfo)] = [:]
+    private var destinations: [CGSSpaceID: (route: Route?, info: SpaceInfo)] = [:]
 
     var spacesByDisplay: [CGDirectDisplayID: [SpaceInfo]] {
         var groups: [CGDirectDisplayID: [SpaceInfo]] = [:]
         for id in self.order {
-            guard let destination = self.destinations[id] else { continue }
-            groups[destination.route.displayID, default: []].append(destination.info)
+            guard let info = self.destinations[id]?.info, let displayID = info.displayID else { continue }
+            groups[displayID, default: []].append(info)
         }
         return groups
     }
@@ -54,13 +54,12 @@ struct SpaceDisplayMapping {
                     self.destinations[id] = nil
                     continue
                 }
-                guard let route else { continue }
                 self.order.append(id)
                 self.destinations[id] = (route, SpaceInfo(
                     id: id,
                     type: Self.spaceType(fields["type"] as? Int ?? kCGSSpaceUser),
                     isActive: id == current,
-                    displayID: route.displayID,
+                    displayID: route?.displayID,
                     name: fields["name"] as? String ?? fields["Name"] as? String,
                     ownerPIDs: fields["ownerPIDs"] as? [Int] ?? fields["Owners"] as? [Int] ?? []))
             }
@@ -92,7 +91,7 @@ struct SpaceDisplayMapping {
                 id: id,
                 type: Self.spaceType(details.type),
                 isActive: self.isActive(id),
-                displayID: self.destinations[id]?.route.displayID,
+                displayID: self.destinations[id]?.info.displayID,
                 name: details.name,
                 ownerPIDs: details.ownerPIDs)
         }

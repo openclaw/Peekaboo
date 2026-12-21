@@ -68,6 +68,7 @@ struct SpaceDisplayMappingTests {
         #expect(try mapping.route(for: 11) == .init(displayID: 101, identifier: "Main"))
         let spaces = mapping.spaces(for: [33, 11]) { _ in (0, nil, []) }
         #expect(spaces.map(\.displayID) == [nil, 101])
+        #expect(spaces.filter(\.isActive).map(\.id) == [33, 11])
         #expect(throws: DesktopActionFailure.self) { try mapping.route(for: 33) }
     }
 
