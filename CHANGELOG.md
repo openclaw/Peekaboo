@@ -7,7 +7,7 @@
 - Skip motion mask allocation and similarity scoring when consecutive watch frames have identical luma samples.
 - Reject empty coordinate components such as `1,,2` in `peekaboo move --at` and in MCP `click`, `move` and `drag` instead of moving the pointer to a different point. MCP `move` now reports the coordinate format error. Thanks @SebTardif! #1244.
 - Keep `see` element coordinates and annotations aligned after a window moves or resizes, and stop showing the previous app’s menu bar after switching apps. #1254.
-- Keep streamed replies, tool results and errors in the Mac chat that started the task, and keep Retry in the right conversation after switching, duplicating or deleting chats.
+- Keep streamed replies, tool results and errors in the Mac chat that started the task, and keep Retry in the right conversation after switching, duplicating or deleting chats. #1291.
 
 ## 4.9.12 - 2026-12-13
 
