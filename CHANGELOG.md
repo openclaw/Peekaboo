@@ -24,6 +24,7 @@
 - Stop cancelled CLI typing, held chords, scrolls, drags, and moves at the next input boundary, even when typing with zero delay. #1278.
 - Keep `agent resume` on the session selected at startup even if another conversation becomes more recent before the first prompt. #1269.
 - Skip AI provider setup for audio transcription when running commands such as `peekaboo tools`. #1271.
+- Stop `menubar click --verify` from accepting the status item itself, hidden windows, failed focus reads or another instance of the same app. #1279.
 
 ## 4.9.12 - 2026-12-13
 
