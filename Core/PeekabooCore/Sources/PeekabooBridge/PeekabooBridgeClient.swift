@@ -860,7 +860,7 @@ public actor PeekabooBridgeClient {
     /// Validates the kernel-connected host before interpreting any trusted-socket handshake response, including
     /// errors that could otherwise trigger protocol fallback. Custom sockets without an explicit trust policy retain
     /// their intentionally unauthenticated protocol-1.28 compatibility behavior.
-    private func validateTrustedConnectedHost(
+    func validateTrustedConnectedHost(
         _ connectedHost: PeekabooBridgeConnectedHostIdentity?,
         hostKind: PeekabooBridgeHostKind?) throws -> PeekabooBridgeTrustMode?
     {

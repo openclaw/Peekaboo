@@ -83,6 +83,14 @@ without it, the client does not request that fallback, while ordinary `AXPress` 
 - Background AX clicks require Accessibility permission; routed background right/double/middle/triple clicks also require Event Synthesizing permission. Protocol 1.30 plus the `statelessClickVariants` host capability is required before middle/triple payloads are encoded, so protocol 1.29 and capability-missing hosts are refused before dispatch. Exact-window pinning rejects vanished/reused windows and points outside current bounds before native dispatch.
 - JSON output reports `clickedElement`, `clickType`, input coordinates, resolved screen coordinates, coordinate space, target window metadata, wait time, execution time, `verified`/`effect` for routed pointer delivery, and `targetPoint` diagnostics. Element/query `targetPoint` includes the original snapshot midpoint, the final resolved point, the snapshot ID, and whether a moved-window adjustment was applied.
 
+### Foreground element focus recovery
+
+When a caller passes an element ID or query directly to `ClickService`, a synthetic single click can recover
+focus for a verified editable field. If policy allows it, Peekaboo prefers a verified `AXFocused` write.
+For SwiftUI fields with offset frames, each additional click requires a hit on the original field in the same
+foreground window. Cancellation or a change of focus stops recovery. Coordinate clicks, including CLI targets
+already resolved to a screen point, skip this recovery.
+
 ## Examples
 ```bash
 # Click the "Send" button using an ID copied from current `see` output
