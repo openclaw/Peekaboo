@@ -42,15 +42,17 @@ final class WatchCaptureSessionStore {
     private func prepareRetention() throws {
         let managed = self.managedAutoclean && Self.isGeneratedSession(self.outputRoot)
         let url = managed ? self.outputRoot : self.outputRoot.resolvingSymlinksInPath()
-        guard let directory = CaptureDirectory(url) else { return }
+        guard let directory = CaptureDirectory(url) else {
+            throw PeekabooError.fileIOError("Could not inspect capture output directory for autoclean")
+        }
         if !managed {
-            guard directory.isMarked else { return }
+            guard try directory.isMarked else { return }
             guard directory.tryLock(), directory.removeMarker() else {
                 throw PeekabooError.fileIOError("Could not exclude capture output directory from autoclean")
             }
             return
         }
-        guard directory.tryLock() else {
+        guard directory.isOwned, directory.tryLock() else {
             throw PeekabooError.fileIOError("Could not lock capture output directory")
         }
         self.directoryLock = directory
@@ -73,7 +75,8 @@ final class WatchCaptureSessionStore {
             guard url.lastPathComponent != self.outputRoot.lastPathComponent,
                   Self.isGeneratedSession(url),
                   let directory = CaptureDirectory(url),
-                  directory.tryLock(), directory.hasMatchingMarker, directory.isOlder(than: deadline),
+                  directory.isOwned, directory.tryLock(), directory.hasMatchingMarker,
+                  directory.isOlder(than: deadline),
                   directory.removeArtifacts(at: url)
             else { continue }
             removed += 1
@@ -109,7 +112,7 @@ private final class CaptureDirectory {
         let descriptor = open(url.path, O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK)
         guard descriptor >= 0 else { return nil }
         var info = stat()
-        guard fstat(descriptor, &info) == 0, info.st_uid == geteuid() else {
+        guard fstat(descriptor, &info) == 0 else {
             close(descriptor)
             return nil
         }
@@ -130,8 +133,22 @@ private final class CaptureDirectory {
         _ = fsetxattr(self.descriptor, Self.marker, self.markerValue, self.markerValue.count, 0, XATTR_CREATE)
     }
 
+    var isOwned: Bool {
+        self.identity.st_uid == geteuid()
+    }
+
     var isMarked: Bool {
-        fgetxattr(self.descriptor, Self.marker, nil, 0, 0, 0) >= 0
+        get throws {
+            if fgetxattr(self.descriptor, Self.marker, nil, 0, 0, 0) >= 0 {
+                return true
+            }
+            switch errno {
+            case ENOATTR, ENOTSUP:
+                return false
+            default:
+                throw PeekabooError.fileIOError("Could not read capture output directory ownership marker")
+            }
+        }
     }
 
     var hasMatchingMarker: Bool {

@@ -557,6 +557,23 @@ struct WatchCaptureSessionTests {
         #expect(!FileManager.default.fileExists(atPath: output.path))
     }
 
+    @Test
+    func `Explicit output refuses a session whose ownership marker cannot be read`() throws {
+        let fixture = try AutocleanFixture()
+        defer { fixture.remove() }
+        let output = fixture.session()
+        try fixture.store(output).prepareOutputRoot()
+        let chmod = try Process.run(
+            URL(fileURLWithPath: "/bin/chmod"),
+            arguments: ["+a", "everyone deny readextattr", output.path])
+        chmod.waitUntilExit()
+        try #require(chmod.terminationStatus == 0)
+
+        #expect(throws: PeekabooError.self) {
+            try fixture.store(output, managed: false).prepareOutputRoot()
+        }
+    }
+
     private struct AutocleanFixture {
         let root = FileManager.default.temporaryDirectory
             .appendingPathComponent("peekaboo-autoclean-\(UUID().uuidString)", isDirectory: true)
