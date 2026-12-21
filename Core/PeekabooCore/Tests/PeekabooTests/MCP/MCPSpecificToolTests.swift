@@ -445,7 +445,7 @@ struct MCPSpecificToolTests {
     // MARK: - Analyze Tool Tests
 
     @Test
-    func `Analyze tool supports multiple input formats`() {
+    func `Analyze tool requires an image path and question`() throws {
         let tool = makeTestTool(AnalyzeTool.init)
 
         guard case let .object(schema) = tool.inputSchema,
@@ -456,16 +456,15 @@ struct MCPSpecificToolTests {
             return
         }
 
-        #expect(props["image_path"] != nil)
+        let pathHelp = try #require(props["image_path"]?.objectValue?["description"]?.stringValue)
+        for suffix in [".png", ".jpg", ".jpeg", ".webp"] {
+            #expect(pathHelp.contains(suffix))
+        }
         #expect(props["question"] != nil)
         #expect(props["provider_config"] != nil)
 
-        if let required = schema["required"],
-           case let .array(requiredArray) = required
-        {
-            #expect(requiredArray.contains(.string("question")))
-            #expect(requiredArray.count == 1) // Only question is required
-        }
+        let required = try #require(schema["required"]?.arrayValue)
+        #expect(Set(required) == [.string("image_path"), .string("question")])
     }
 
     @Test
@@ -663,8 +662,13 @@ struct MCPSpecificToolTests {
     }
 
     @Test
-    func `MCP Agent advertises background-only authority without shell`() {
-        let description = makeTestTool(MCPAgentTool.init).description
+    func `MCP Agent advertises background-only authority without shell`() throws {
+        let tool = makeTestTool(MCPAgentTool.init)
+        let properties = try #require(tool.inputSchema.objectValue?["properties"]?.objectValue)
+        let modelHelp = try #require(properties["model"]?.objectValue?["description"]?.stringValue)
+        #expect(modelHelp.contains("configured default"))
+        #expect(!modelHelp.contains("list_models"))
+        let description = tool.description
         #expect(description.contains("always background-only"))
         #expect(description.contains("raw `press` only with a fresh exact non-dialog snapshot receipt"))
         #expect(description.contains("typing requires an explicit fresh exact non-dialog snapshot receipt"))

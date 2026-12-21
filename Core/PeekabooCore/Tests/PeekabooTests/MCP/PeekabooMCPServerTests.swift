@@ -230,6 +230,26 @@ struct PeekabooMCPServerTests {
     private static let missingFactoryMessage =
         "MCPToolContext default factory not configured. Call configureDefaultContext(using:)."
 
+    @Test(arguments: [MCPToolExecutionPolicy.backgroundOnly, .foregroundAllowed, .unrestricted])
+    @MainActor
+    func `wire catalog advertises reachable agent and required analysis inputs`(
+        policy: MCPToolExecutionPolicy) async throws
+    {
+        let context = await MCPToolTestHelpers.makeContext(executionPolicy: policy)
+        let session = try await MCPWireSession.connect(context: context)
+        do {
+            let (tools, _) = try await session.client.listTools()
+            #expect(tools.contains { $0.name == "agent" } == (policy == .backgroundOnly))
+            let analyze = try #require(tools.first { $0.name == "analyze" })
+            let required = try #require(analyze.inputSchema.objectValue?["required"]?.arrayValue)
+            #expect(Set(required) == [.string("image_path"), .string("question")])
+        } catch {
+            await session.stop()
+            throw error
+        }
+        await session.stop()
+    }
+
     @Test
     func `server initializes with native MCP tool catalog`() async throws {
         let server = try await makeServer()
@@ -884,6 +904,7 @@ struct PeekabooMCPServerTests {
             (
                 "analyze",
                 [
+                    "image_path": .string("/tmp/chart.png"),
                     "question": .string("What is shown?"),
                     "provider_config": .object(["bogus": .bool(true)]),
                 ],

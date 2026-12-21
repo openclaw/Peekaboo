@@ -28,6 +28,7 @@
 - Prevent `menu click` from acting on the wrong document by requiring `--foreground` with automatic focus for window selectors. #1274.
 - Speed up CLI startup, help, and shell completions by loading command details only when needed and reusing them for `learn` and completions. #1270.
 - Read Dock items in fewer Accessibility calls and keep similarly named apps separate in Dock listings and `dock launch --verify`. #1273.
+- Hide the nested MCP `agent` tool outside background-only sessions and mark both `image_path` and `question` as required for `analyze`. #1286.
 
 ## 4.9.12 - 2026-12-13
 

@@ -4,6 +4,25 @@ import Testing
 @testable import PeekabooAgentRuntime
 
 struct MCPPolicyAwareCatalogTests {
+    @Test(arguments: [MCPToolExecutionPolicy.backgroundOnly, .foregroundAllowed, .unrestricted])
+    @MainActor
+    func `Nested agent requires background authority even when explicitly allowed`(
+        policy: MCPToolExecutionPolicy) async
+    {
+        let context = await MCPToolTestHelpers.makeContext(executionPolicy: policy)
+        let allowed = MCPToolCatalog.tools(
+            context: context,
+            inputPolicy: .currentBehavior,
+            filters: ToolFiltering.filters(config: nil, environment: ["PEEKABOO_ALLOW_TOOLS": "agent"]))
+        #expect(allowed.map(\.name) == (policy == .backgroundOnly ? ["agent"] : []))
+
+        let denied = MCPToolCatalog.tools(
+            context: context,
+            inputPolicy: .currentBehavior,
+            filters: ToolFiltering.filters(config: nil, environment: ["PEEKABOO_DISABLE_TOOLS": "agent"]))
+        #expect(!denied.contains { $0.name == "agent" })
+    }
+
     @Test
     func `app bulk quit requires foreground authority in both catalog and execution policy`() async throws {
         let background = await MCPToolTestHelpers.makeContext(executionPolicy: .backgroundOnly)
