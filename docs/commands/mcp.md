@@ -39,7 +39,7 @@ read_when:
   was visibly fronted.
   Authenticated sessions reject `PEEKABOO_BROWSER_MCP_ISOLATED=1` before provider startup because that child has no
   pinnable browser identity. For headless use, launch Chrome separately and pass its exact loopback `browser_url`.
-  This explicit authority never exposes Shell, and a nested Agent remains background-only. A background-only
+  A server started with `--allow-foreground` exposes neither Shell nor the nested `agent` tool. A background-only
   Bridge-backed opaque browser session can start connected only through `--browser-handoff <absolute-private-path>`
   together with exactly one matching `--bridge-socket`. The receipt must first be created by an explicit foreground
   `peekaboo browser connect --handoff-file` against that same socket. A current Bridge consumes the signed receipt once,

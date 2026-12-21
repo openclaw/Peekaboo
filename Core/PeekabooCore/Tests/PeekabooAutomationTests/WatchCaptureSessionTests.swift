@@ -443,50 +443,166 @@ struct WatchCaptureSessionTests {
     }
 
     @Test
-    func `Autoclean removes old default capture sessions`() throws {
-        let root = URL(fileURLWithPath: NSTemporaryDirectory(), isDirectory: true)
-            .appendingPathComponent("peekaboo-autoclean-\(UUID().uuidString)", isDirectory: true)
-            .appendingPathComponent("capture-sessions", isDirectory: true)
-        let oldSession = root.appendingPathComponent("capture-old", isDirectory: true)
-        let currentSession = root.appendingPathComponent("capture-current", isDirectory: true)
-        try FileManager.default.createDirectory(at: oldSession, withIntermediateDirectories: true)
-        try FileManager.default.createDirectory(at: currentSession, withIntermediateDirectories: true)
-        try FileManager.default.setAttributes(
-            [.modificationDate: Date().addingTimeInterval(-3600)],
-            ofItemAtPath: oldSession.path)
+    func `Autoclean removes only expired inactive managed capture directories`() throws {
+        let fixture = try AutocleanFixture()
+        defer { fixture.remove() }
+        let expired = fixture.session()
+        try fixture.store(expired).prepareOutputRoot()
+        try Data().write(to: expired.appendingPathComponent("metadata.json"))
+        let active = fixture.store(fixture.session())
+        try active.prepareOutputRoot()
+        defer { withExtendedLifetime(active) {} }
+        let current = fixture.store(fixture.session())
+        try current.prepareOutputRoot()
+        let recent = fixture.session()
+        try fixture.store(recent).prepareOutputRoot()
+        let explicit = fixture.session()
+        try fixture.store(explicit, managed: false).prepareOutputRoot()
+        let legacy = fixture.session()
+        try FileManager.default.createDirectory(at: legacy, withIntermediateDirectories: false)
+        let unrelated = fixture.root.appendingPathComponent("my-export")
+        try FileManager.default.createDirectory(at: unrelated, withIntermediateDirectories: false)
+        let sample = unrelated.appendingPathComponent("sample.txt")
+        try Data("keep".utf8).write(to: sample)
+        let file = fixture.session()
+        try Data("file".utf8).write(to: file)
+        let link = fixture.session()
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: unrelated)
+        for url in [expired, active.outputRoot, current.outputRoot, explicit, legacy, unrelated, file, link] {
+            try fixture.expire(url)
+        }
 
-        let store = WatchCaptureSessionStore(
-            outputRoot: currentSession,
-            autocleanMinutes: 1,
-            managedAutoclean: true,
-            sessionId: "capture-current")
-        let warning = store.performAutoclean()
+        let warning = current.performAutoclean()
 
         #expect(warning?.code == .autoclean)
-        #expect(!FileManager.default.fileExists(atPath: oldSession.path))
-        #expect(FileManager.default.fileExists(atPath: currentSession.path))
+        #expect(warning?.message == "Autoclean removed 1 old capture sessions")
+        #expect(!FileManager.default.fileExists(atPath: expired.path))
+        for url in [active.outputRoot, current.outputRoot, recent, explicit, legacy, unrelated, file, link] {
+            #expect(FileManager.default.fileExists(atPath: url.path))
+        }
+        #expect(try Data(contentsOf: sample) == Data("keep".utf8))
+        #expect(try FileManager.default.destinationOfSymbolicLink(atPath: link.path) == unrelated.path)
     }
 
     @Test
-    func `Autoclean ignores non-positive retention and keeps current session`() throws {
-        let root = URL(fileURLWithPath: NSTemporaryDirectory(), isDirectory: true)
-            .appendingPathComponent("peekaboo-autoclean-current-\(UUID().uuidString)", isDirectory: true)
+    func `Autoclean respects disabled retention, explicit output and current session`() throws {
+        let fixture = try AutocleanFixture()
+        defer { fixture.remove() }
+        let expired = fixture.session()
+        try fixture.store(expired).prepareOutputRoot()
+        try fixture.expire(expired)
+
+        #expect(fixture.store(fixture.session(), minutes: 0).performAutoclean() == nil)
+        #expect(fixture.store(fixture.session(), minutes: -1).performAutoclean() == nil)
+        #expect(fixture.store(fixture.session(), managed: false).performAutoclean() == nil)
+        #expect(fixture.store(expired).performAutoclean() == nil)
+        #expect(FileManager.default.fileExists(atPath: expired.path))
+    }
+
+    @Test
+    func `Autoclean skips copied, renamed, repurposed and explicitly reused sessions`() throws {
+        let fixture = try AutocleanFixture()
+        defer { fixture.remove() }
+        let original = fixture.session()
+        try fixture.store(original).prepareOutputRoot()
+        let copied = fixture.session()
+        try FileManager.default.copyItem(at: original, to: copied)
+        let renamed = fixture.root.appendingPathComponent("capture-old")
+        try FileManager.default.moveItem(at: original, to: renamed)
+        let reused = fixture.session()
+        try fixture.store(reused).prepareOutputRoot()
+        try fixture.store(reused, managed: false).prepareOutputRoot()
+        let repurposed = fixture.session()
+        try fixture.store(repurposed).prepareOutputRoot()
+        let sample = repurposed.appendingPathComponent("sample.txt")
+        try Data("keep".utf8).write(to: sample)
+        for url in [copied, renamed, reused, repurposed] {
+            try fixture.expire(url)
+        }
+
+        #expect(fixture.store(fixture.session()).performAutoclean() == nil)
+        for url in [copied, renamed, reused, sample] {
+            #expect(FileManager.default.fileExists(atPath: url.path))
+        }
+    }
+
+    @Test
+    @MainActor
+    func `Autoclean waits for the capture owner to finish publishing artifacts`() async throws {
+        let fixture = try AutocleanFixture()
+        defer { fixture.remove() }
+        let output = fixture.session()
+        let cleaner = fixture.store(fixture.session())
+        let size = CGSize(width: 20, height: 20)
+        do {
+            let session = WatchCaptureSession(
+                dependencies: WatchCaptureDependencies(
+                    screenCapture: StubScreenCaptureService(result: Self.makePNG(size: size), size: size),
+                    screenService: StubScreenService()),
+                configuration: WatchCaptureConfiguration(
+                    scope: CaptureScope(kind: .frontmost),
+                    options: Self.defaultWatchOptions(),
+                    outputRoot: output,
+                    autoclean: WatchAutocleanConfig(minutes: 1, managed: true)))
+            defer { withExtendedLifetime(session) {} }
+            let result = try await session.run()
+            try fixture.expire(output)
+            #expect(cleaner.performAutoclean() == nil)
+            try CaptureArtifactIntegrityValidator.validate(result)
+            try Data().write(to: output.appendingPathComponent("action.json"))
+        }
+
+        try fixture.expire(output)
+        #expect(cleaner.performAutoclean()?.code == .autoclean)
+        #expect(!FileManager.default.fileExists(atPath: output.path))
+    }
+
+    @Test
+    func `Explicit output refuses a session whose ownership marker cannot be read`() throws {
+        let fixture = try AutocleanFixture()
+        defer { fixture.remove() }
+        let output = fixture.session()
+        try fixture.store(output).prepareOutputRoot()
+        let chmod = try Process.run(
+            URL(fileURLWithPath: "/bin/chmod"),
+            arguments: ["+a", "everyone deny readextattr", output.path])
+        chmod.waitUntilExit()
+        try #require(chmod.terminationStatus == 0)
+
+        #expect(throws: PeekabooError.self) {
+            try fixture.store(output, managed: false).prepareOutputRoot()
+        }
+    }
+
+    private struct AutocleanFixture {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("peekaboo-autoclean-\(UUID().uuidString)", isDirectory: true)
             .appendingPathComponent("capture-sessions", isDirectory: true)
-        let currentSession = root.appendingPathComponent("capture-current", isDirectory: true)
-        try FileManager.default.createDirectory(at: currentSession, withIntermediateDirectories: true)
-        try FileManager.default.setAttributes(
-            [.modificationDate: Date().addingTimeInterval(-3600)],
-            ofItemAtPath: currentSession.path)
 
-        let store = WatchCaptureSessionStore(
-            outputRoot: currentSession,
-            autocleanMinutes: 0,
-            managedAutoclean: true,
-            sessionId: "capture-current")
-        let warning = store.performAutoclean()
+        init() throws {
+            try FileManager.default.createDirectory(at: self.root, withIntermediateDirectories: true)
+        }
 
-        #expect(warning == nil)
-        #expect(FileManager.default.fileExists(atPath: currentSession.path))
+        func session() -> URL {
+            self.root.appendingPathComponent("capture-\(UUID().uuidString)")
+        }
+
+        func store(_ url: URL, managed: Bool = true, minutes: Int = 1) -> WatchCaptureSessionStore {
+            WatchCaptureSessionStore(
+                outputRoot: url,
+                autocleanMinutes: minutes,
+                managedAutoclean: managed,
+                sessionId: url.lastPathComponent)
+        }
+
+        func expire(_ url: URL) throws {
+            let past = timespec(tv_sec: time(nil) - 3600, tv_nsec: 0)
+            try #require(utimensat(AT_FDCWD, url.path, [past, past], AT_SYMLINK_NOFOLLOW) == 0)
+        }
+
+        func remove() {
+            try? FileManager.default.removeItem(at: self.root.deletingLastPathComponent())
+        }
     }
 }
 

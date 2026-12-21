@@ -369,6 +369,7 @@ struct MCPToolExecutionTests {
     }
 
     @Test
+    @MainActor
     func `Window list returns IDs bounds and off-screen state`() async throws {
         let app = ServiceApplicationInfo(
             processIdentifier: 1,
@@ -387,11 +388,9 @@ struct MCPToolExecutionTests {
             bounds: CGRect(x: 30, y: 40, width: 900, height: 700),
             index: 1,
             observationCapability: .unknown(reason: .accessibilityEnumerationIncomplete))
-        let applications = await MainActor.run {
-            MockApplicationService(
-                applications: [app],
-                windowsByIdentifier: ["Finder": [window, incompleteWindow]])
-        }
+        let applications = MockApplicationService(
+            applications: [app],
+            windowsByIdentifier: ["Finder": [window, incompleteWindow]])
         let context = await MCPToolTestHelpers.makeContext(applications: applications)
         let response = try await WindowTool(context: context).execute(arguments: ToolArguments(raw: [
             "action": "list",
@@ -408,11 +407,18 @@ struct MCPToolExecutionTests {
         #expect(output.contains("OFF-SCREEN"))
         #expect(output.contains("Observation: pixels_only"))
         #expect(output.contains("no_matching_accessibility_window"))
-        #expect(output.contains("no_elements: true"))
+        #expect(!output.contains("no_elements"))
+        let fallback = #"{"window_id":42,"app_target":"PID:1"}"#
+        #expect(output.contains("use image with \(fallback)"))
+        let arguments = try ToolArguments(value: JSONDecoder().decode(Value.self, from: Data(fallback.utf8)))
+        let image = try #require(MCPToolCatalog.unfilteredTools(context: context).first { $0.name == "image" })
+        try MCPToolArgumentValidator.validateClosedProperties(tool: image, arguments: arguments)
+        #expect(try ImageRequest(arguments: arguments).target == .pid(1, window: .id(42)))
         #expect(output.contains("Observation: unknown"))
         #expect(output.contains("accessibility_enumeration_incomplete"))
 
-        let metadata = try #require(response.meta?.objectValue)
+        let result = PeekabooMCPServer.callToolResult(from: response, toolName: "window")
+        let metadata = try #require(result._meta?.fields)
         let rows = try #require(metadata["windows"]?.arrayValue)
         #expect(rows.count == 2)
         let row = try #require(rows.first?.objectValue)

@@ -1,4 +1,5 @@
 import Foundation
+import PeekabooCore
 import Tachikoma
 import Testing
 @testable import PeekabooAutomation
@@ -1032,6 +1033,60 @@ struct PeekabooAIServiceProviderTests {
 }
 
 extension PeekabooAIServiceProviderTests {
+    @Test
+    @MainActor
+    func `non agent startup defers provider setup until agent refresh`() throws {
+        let endpoint = "http://audio-startup.example:11434"
+        try self.withIsolatedEnvironment(["PEEKABOO_OLLAMA_BASE_URL": endpoint]) {
+            let original = TachikomaConfiguration.current.getBaseURL(for: .ollama)
+            let services = PeekabooServices(
+                snapshotManager: InMemorySnapshotManager(),
+                initializeAgentService: false)
+
+            #expect(services.agent == nil)
+            #expect(!services.audioInput.isRecording)
+            #expect(TachikomaConfiguration.current.getBaseURL(for: .ollama) == original)
+
+            services.refreshAgentService()
+            #expect(TachikomaConfiguration.current.getBaseURL(for: .ollama) == endpoint)
+        }
+    }
+
+    @Test
+    @MainActor
+    func `audio builds one AI service across recording and file transcription`() async throws {
+        try await self.withIsolatedEnvironment([:]) {
+            var constructions = 0
+            let service = AudioInputService(
+                makeAIService: {
+                    constructions += 1
+                    return PeekabooAIService()
+                },
+                credentialProvider: MockCredentialProvider(key: "test-key"),
+                recorder: MockAudioRecorder())
+            let file = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID()).wav")
+            await #expect(throws: AudioInputError.fileNotFound(file)) {
+                _ = try await service.transcribeAudioFile(file)
+            }
+            #expect(service.isAvailable)
+            try await service.startRecording()
+            #expect(constructions == 0)
+
+            let emptyAudio = AudioInputError.transcriptionFailed("Audio data is empty")
+            await #expect(throws: emptyAudio) {
+                _ = try await service.stopRecording()
+            }
+            #expect(constructions == 1)
+
+            try Data().write(to: file)
+            defer { try? FileManager.default.removeItem(at: file) }
+            await #expect(throws: emptyAudio) {
+                _ = try await service.transcribeAudioFile(file)
+            }
+            #expect(constructions == 1)
+        }
+    }
+
     @Test
     @MainActor
     func `Catalog-backed custom providers reject unknown model IDs`() throws {
