@@ -6,6 +6,13 @@ import PeekabooFoundation
         seconds: TimeInterval,
         operation: @escaping @MainActor @Sendable () async throws -> T) async throws -> T
     {
+        try await self.runWithDeadline(seconds: seconds) { _ in try await operation() }
+    }
+
+    static func runWithDeadline<T: Sendable>(
+        seconds: TimeInterval,
+        operation: @escaping @MainActor @Sendable (ContinuousClock.Instant) async throws -> T) async throws -> T
+    {
         let state = try ElementDetectionDeadline<T>(seconds: seconds)
         return try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { continuation in
@@ -14,7 +21,7 @@ import PeekabooFoundation
                 let workTask = Task { @MainActor in
                     guard state.claimWork() else { return }
                     do {
-                        let value = try await operation()
+                        let value = try await operation(state.deadline)
                         state.complete(with: .success(value))
                     } catch {
                         state.complete(with: .failure(error))

@@ -60,7 +60,7 @@ struct DaemonControlClient {
         }
     }
 
-    func stopDaemon(expectedPID: pid_t? = nil) async throws -> Bool {
+    func stopDaemon(expectedPID: pid_t?) async throws -> Bool {
         let client = PeekabooBridgeClient(socketPath: socketPath, requestTimeoutSec: self.requestTimeoutSec)
         _ = try await self.handshake(client: client)
         if let expectedPID {
@@ -113,21 +113,27 @@ struct DaemonControlClient {
     }
 
     static func supportsSafeMigration(_ status: PeekabooDaemonStatus) -> Bool {
-        status.supportsConditionalStop == true
+        status.supportsConditionalStop == true && (status.pid ?? 0) > 0
     }
 
     func stopAndWait(
-        waitSeconds: Int,
+        waitSeconds: TimeInterval,
         expectedPID: pid_t?,
         requireIdentityMatch: Bool = false,
         processHasTerminated: (pid_t) -> Bool = { Self.hasProcessTerminated($0) }
     ) async throws -> Bool {
+        if requireIdentityMatch, (expectedPID ?? 0) <= 0 {
+            throw Self.missingStopIdentity
+        }
+        try Task.checkCancellation()
         var requestError: (any Error)?
         var accepted = false
         do {
             accepted = try await self.stopDaemon(
                 expectedPID: requireIdentityMatch ? expectedPID : nil
             )
+        } catch is CancellationError {
+            throw CancellationError()
         } catch {
             requestError = error
         }
@@ -136,26 +142,29 @@ struct DaemonControlClient {
             return false
         }
 
-        let deadline = Date().addingTimeInterval(TimeInterval(waitSeconds))
+        let clock = ContinuousClock()
+        let deadline = clock.now.advanced(by: .seconds(waitSeconds))
         var probeError: (any Error)?
-        while Date() < deadline {
+        while clock.now < deadline {
             do {
-                if try await self.fetchControllableDaemonStatus() == nil {
-                    if let expectedPID {
-                        if processHasTerminated(expectedPID) {
-                            return true
-                        }
-                    } else if requestError == nil {
+                let status = try await self.shutdownStatus(until: deadline)
+                try Task.checkCancellation()
+                guard clock.now < deadline else { throw Self.shutdownProbeTimeout }
+                probeError = nil
+                if status == nil {
+                    let terminated = expectedPID.map(processHasTerminated) ?? (requestError == nil)
+                    if terminated, clock.now < deadline {
                         return true
                     }
                 }
-                probeError = nil
             } catch is CancellationError {
                 throw CancellationError()
+            } catch let error as POSIXError where error.code == .ETIMEDOUT && clock.now >= deadline {
+                probeError = Self.shutdownProbeTimeout
             } catch {
                 probeError = error
             }
-            try await Task.sleep(for: .milliseconds(200), clock: .suspending)
+            try await clock.sleep(until: min(deadline, clock.now.advanced(by: .milliseconds(200))))
         }
 
         if let requestError {
@@ -164,10 +173,38 @@ struct DaemonControlClient {
         if let probeError {
             throw probeError
         }
+        let seconds = Int(exactly: waitSeconds).map(String.init) ?? String(waitSeconds)
         throw PeekabooBridgeErrorEnvelope(
             code: .timeout,
-            message: "Daemon accepted stop request, but shutdown was not confirmed within \(waitSeconds) seconds"
+            message: "Daemon accepted stop request, but shutdown was not confirmed within \(seconds) seconds"
         )
+    }
+
+    static let missingStopIdentity = PeekabooBridgeErrorEnvelope(
+        code: .invalidRequest,
+        message: "Cannot safely stop daemon without a positive PID"
+    )
+
+    private nonisolated static let shutdownProbeTimeout = PeekabooBridgeErrorEnvelope(
+        code: .timeout,
+        message: "Daemon status probe exceeded the remaining shutdown wait"
+    )
+
+    private func shutdownStatus(until deadline: ContinuousClock.Instant) async throws -> PeekabooDaemonStatus? {
+        let remaining = ContinuousClock.now.duration(to: deadline).components
+        let seconds = Double(remaining.seconds) + Double(remaining.attoseconds) / 1e18
+        guard seconds > 0 else { throw Self.shutdownProbeTimeout }
+        let client = DaemonControlClient(
+            socketPath: self.socketPath,
+            requestTimeoutSec: min(self.requestTimeoutSec, seconds)
+        )
+        return try await withMainActorCommandTimeout(
+            seconds: seconds,
+            operationName: "Daemon shutdown probe",
+            timeoutError: { Self.shutdownProbeTimeout }
+        ) {
+            try await client.fetchControllableDaemonStatus()
+        }
     }
 
     private func fallbackStatus(handshake: PeekabooBridgeHandshakeResponse) -> PeekabooDaemonStatus {
@@ -383,7 +420,6 @@ enum DaemonControlResolver {
         guard status.running,
               DaemonControlClient.isReusableDaemonStatus(status),
               DaemonControlClient.supportsSafeMigration(status),
-              status.pid.map({ $0 > 0 }) == true,
               let bridge = status.bridge,
               bridge.hostKind == .onDemand,
               standardizedSocketPath(bridge.socketPath) == standardizedSocketPath(socketPath)

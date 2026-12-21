@@ -89,7 +89,7 @@ enum DetachedAXPostChildStopReason: Equatable {
 /// It creates every AX reference inside the worker lane and returns only immutable Sendable values.
 enum DetachedAXObservationWorker {
     private static let maximumPerCallTimeout = 0.2
-    private static let childAttributeNames = [
+    static let childAttributeNames = [
         kAXChildrenAttribute,
         "AXVisibleChildren",
         "AXWebAreaChildren",
@@ -530,7 +530,7 @@ enum DetachedAXObservationWorker {
         return first
     }
 
-    private static func process(
+    static func process(
         _ element: AXUIElement,
         request: TraversalRequest,
         state: inout TraversalState)
@@ -550,8 +550,7 @@ enum DetachedAXObservationWorker {
         guard !state.visited.contains(where: { CFEqual($0, element) }) else { return }
         state.visited.append(element)
 
-        self.prepare(element, deadline: request.deadline)
-        let descriptorRead = self.descriptor(of: element, node: state.visited.count)
+        let descriptorRead = state.readDescriptor(element, state.visited.count, request.deadline)
         switch self.nodeTraversalDisposition(
             descriptorAvailable: descriptorRead.descriptor != nil,
             readIncomplete: descriptorRead.isIncomplete)
@@ -588,13 +587,9 @@ enum DetachedAXObservationWorker {
             resolvedType: elementType)
         let exposesAction = self.actionableRoles.contains(normalizedRole) ||
             (self.actionLookupRoles.contains(normalizedRole) &&
-                self.actions(of: element, node: state.visited.count).contains(kAXPressAction))
-        let isValueSettable = self.valueSettable(
-            of: element,
-            role: descriptor.role,
-            recoveredType: elementType,
-            node: state.visited.count,
-            deadline: request.deadline)
+                state.readActions(element, state.visited.count).contains(kAXPressAction))
+        let isValueSettable = state.readValueSettable(
+            element, descriptor.role, elementType, state.visited.count, request.deadline)
         let isActionable = exposesAction || isValueSettable == true
         let elementID = request.source == nil ?
             "elem_\(state.elements.count)" : "menuitem_\(state.elements.count)"
@@ -633,21 +628,39 @@ enum DetachedAXObservationWorker {
             attributes["source"] = source
         }
 
-        state.elements.append(DetectedElement(
-            id: elementID,
-            type: elementType,
-            label: self.label(for: descriptor),
-            value: descriptor.value,
-            bounds: descriptor.frame,
-            isEnabled: descriptor.isEnabled ?? false,
-            isSelected: descriptor.isSelected,
-            attributes: attributes))
+        let info = descriptor.labelInfo
+        func detectedElement(childTexts: [String]) -> DetectedElement {
+            DetectedElement(
+                id: elementID,
+                type: elementType,
+                label: ElementLabelResolver.resolve(
+                    info: info,
+                    childTexts: childTexts,
+                    identifierCleaner: self.cleanedIdentifier),
+                value: descriptor.value,
+                bounds: descriptor.frame,
+                isEnabled: descriptor.isEnabled ?? false,
+                isSelected: descriptor.isSelected,
+                attributes: attributes)
+        }
 
+        let index = state.elements.count
+        state.elements.append(detectedElement(childTexts: []))
         if descriptor.isFocused == true, request.source != DetectedElementRootPolicy.applicationMenuBarSource {
             state.focusedReferences[elementID] = element
         }
 
+        state.recordText(descriptor, role: normalizedRole, depth: request.depth)
+        guard ElementLabelResolver.needsChildTexts(info: info) else {
+            self.processChildren(of: element, request: request, state: &state)
+            return
+        }
+
+        state.pendingButtons.append((depth: request.depth, text: nil))
         self.processChildren(of: element, request: request, state: &state)
+        if let text = state.pendingButtons.removeLast().text {
+            state.elements[index] = detectedElement(childTexts: [text])
+        }
     }
 
     private static func processChildren(
@@ -655,7 +668,7 @@ enum DetachedAXObservationWorker {
         request: TraversalRequest,
         state: inout TraversalState)
     {
-        let childrenRead = self.children(of: element, node: state.visited.count)
+        let childrenRead = state.readChildren(element, state.visited.count)
         state.incompleteAccessibilityRead = state.incompleteAccessibilityRead || childrenRead.isIncomplete
         let children = childrenRead.elements
         if children.count > request.budget.maxChildrenPerNode {
@@ -748,6 +761,7 @@ extension DetachedAXObservationWorker {
             title: self.stringValue(valuesByName[kAXTitleAttribute]),
             label: self.stringValue(valuesByName["AXLabel"]),
             value: AXDescriptorReader.displayValue(valuesByName[kAXValueAttribute]),
+            valueIsString: valuesByName[kAXValueAttribute] is String,
             description: self.stringValue(valuesByName[kAXDescriptionAttribute]),
             help: self.stringValue(valuesByName[kAXHelpAttribute]),
             roleDescription: self.stringValue(valuesByName[kAXRoleDescriptionAttribute]),
@@ -951,22 +965,9 @@ extension DetachedAXObservationWorker {
         }
     }
 
-    private static func label(for descriptor: Descriptor) -> String? {
-        ElementLabelResolver.resolve(
-            info: ElementLabelInfo(
-                role: descriptor.role,
-                label: descriptor.label,
-                title: descriptor.title,
-                value: descriptor.value,
-                roleDescription: descriptor.roleDescription,
-                description: descriptor.description,
-                identifier: descriptor.identifier,
-                placeholder: descriptor.placeholder),
-            childTexts: [],
-            identifierCleaner: {
-                $0.replacingOccurrences(of: "-button", with: "")
-                    .replacingOccurrences(of: "-", with: " ")
-            })
+    private static func cleanedIdentifier(_ identifier: String) -> String {
+        identifier.replacingOccurrences(of: "-button", with: "")
+            .replacingOccurrences(of: "-", with: " ")
     }
 
     private static func isFileDialogTitle(_ title: String) -> Bool {
@@ -1073,54 +1074,6 @@ extension DetachedAXObservationWorker {
     }
 }
 
-private struct TraversalRequest {
-    let depth: Int
-    let deadline: ContinuousClock.Instant
-    let budget: AXTraversalBudget
-    let source: String?
-}
-
-private struct Descriptor {
-    let frame: CGRect
-    let role: String
-    let title: String?
-    let label: String?
-    let value: String?
-    let description: String?
-    let help: String?
-    let roleDescription: String?
-    let identifier: String?
-    let isEnabled: Bool?
-    let isSelected: Bool?
-    let isFocused: Bool?
-    let placeholder: String?
-    let isEditable: Bool
-    let keyboardShortcut: String?
-}
-
-private enum DescriptorReadResult {
-    case value(Descriptor)
-    case absent
-    case incomplete
-
-    var descriptor: Descriptor? {
-        guard case let .value(descriptor) = self else { return nil }
-        return descriptor
-    }
-
-    var isIncomplete: Bool {
-        if case .incomplete = self {
-            return true
-        }
-        return false
-    }
-}
-
-private struct ChildrenReadResult {
-    let elements: [AXUIElement]
-    let isIncomplete: Bool
-}
-
 private struct AXAttributeReadResult {
     let error: AXError
     let value: CFTypeRef?
@@ -1130,27 +1083,119 @@ private struct AXAttributeReadResult {
     }
 }
 
-private struct TraversalState {
-    var elements: [DetectedElement] = []
-    var visited: [AXUIElement] = []
-    var focusedReferences: [String: AXUIElement] = [:]
-    var maxDepthReached = false
-    var maxElementCountReached = false
-    var maxChildrenPerNodeReached = false
-    var deadlineReached = false
-    var incompleteAccessibilityRead = false
+extension DetachedAXObservationWorker {
+    struct TraversalRequest {
+        let depth: Int
+        let deadline: ContinuousClock.Instant
+        let budget: AXTraversalBudget
+        let source: String?
+    }
 
-    var truncationInfo: DetectionTruncationInfo? {
-        guard self.maxDepthReached || self.maxElementCountReached || self.maxChildrenPerNodeReached ||
-            self.deadlineReached || self.incompleteAccessibilityRead
-        else {
-            return nil
+    struct Descriptor {
+        let frame: CGRect
+        let role: String
+        let title: String?
+        let label: String?
+        let value: String?
+        let valueIsString: Bool
+        let description: String?
+        let help: String?
+        let roleDescription: String?
+        let identifier: String?
+        let isEnabled: Bool?
+        let isSelected: Bool?
+        let isFocused: Bool?
+        let placeholder: String?
+        let isEditable: Bool
+        let keyboardShortcut: String?
+
+        var labelInfo: ElementLabelInfo {
+            ElementLabelInfo(
+                role: self.role,
+                label: self.label,
+                title: self.title,
+                value: self.value,
+                roleDescription: self.roleDescription,
+                description: self.description,
+                identifier: self.identifier,
+                placeholder: self.placeholder)
         }
-        return DetectionTruncationInfo(
-            maxDepthReached: self.maxDepthReached,
-            maxElementCountReached: self.maxElementCountReached,
-            maxChildrenPerNodeReached: self.maxChildrenPerNodeReached,
-            deadlineReached: self.deadlineReached,
-            incompleteAccessibilityRead: self.incompleteAccessibilityRead)
+    }
+
+    enum DescriptorReadResult {
+        case value(Descriptor)
+        case absent
+        case incomplete
+
+        var descriptor: Descriptor? {
+            guard case let .value(descriptor) = self else { return nil }
+            return descriptor
+        }
+
+        var isIncomplete: Bool {
+            if case .incomplete = self {
+                return true
+            }
+            return false
+        }
+    }
+
+    struct ChildrenReadResult {
+        let elements: [AXUIElement]
+        let isIncomplete: Bool
+    }
+
+    struct TraversalState {
+        var readDescriptor: (AXUIElement, Int, ContinuousClock.Instant)
+            -> DescriptorReadResult = { element, node, deadline in
+                DetachedAXObservationWorker.prepare(element, deadline: deadline)
+                return DetachedAXObservationWorker.descriptor(of: element, node: node)
+            }
+
+        var readChildren: (AXUIElement, Int) -> ChildrenReadResult = DetachedAXObservationWorker.children
+        var readActions = DetachedAXObservationWorker.actions
+        var readValueSettable = DetachedAXObservationWorker.valueSettable
+
+        var pendingButtons: [(depth: Int, text: String?)] = []
+        var elements: [DetectedElement] = []
+        var visited: [AXUIElement] = []
+        var focusedReferences: [String: AXUIElement] = [:]
+        var maxDepthReached = false
+        var maxElementCountReached = false
+        var maxChildrenPerNodeReached = false
+        var deadlineReached = false
+        var incompleteAccessibilityRead = false
+
+        mutating func recordText(_ descriptor: Descriptor, role: String, depth: Int) {
+            var text: String?
+            for index in self.pendingButtons.indices.reversed() {
+                guard depth - self.pendingButtons[index].depth <= ElementLabelResolver.descendantDepth else { break }
+                guard self.pendingButtons[index].text == nil else { continue }
+                if text == nil {
+                    guard ElementLabelResolver.textualRoles.contains(role) else { return }
+                    text = ElementLabelResolver.descendantText(
+                        title: descriptor.title,
+                        label: descriptor.label,
+                        stringValue: descriptor.valueIsString ? descriptor.value : nil,
+                        description: descriptor.description)
+                    guard text != nil else { return }
+                }
+                self.pendingButtons[index].text = text
+            }
+        }
+
+        var truncationInfo: DetectionTruncationInfo? {
+            guard self.maxDepthReached || self.maxElementCountReached || self.maxChildrenPerNodeReached ||
+                self.deadlineReached || self.incompleteAccessibilityRead
+            else {
+                return nil
+            }
+            return DetectionTruncationInfo(
+                maxDepthReached: self.maxDepthReached,
+                maxElementCountReached: self.maxElementCountReached,
+                maxChildrenPerNodeReached: self.maxChildrenPerNodeReached,
+                deadlineReached: self.deadlineReached,
+                incompleteAccessibilityRead: self.incompleteAccessibilityRead)
+        }
     }
 }

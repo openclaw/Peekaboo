@@ -7,7 +7,7 @@ read_when:
 
 # `peekaboo menu`
 
-`menu` controls classic macOS application menus. Application menu listing and clicking use Accessibility in the background by default, so inspecting or choosing a menu does not activate the target app. Add `--foreground` only for an app whose menu is unavailable until its window is focused. Status items belong to `peekaboo menubar`.
+`menu` controls classic macOS application menus. Application menu listing and clicking use Accessibility in the background by default, so inspecting or choosing a menu does not activate the target app. Use `--foreground` when a menu requires focus or a click targets a specific window. Status items belong to `peekaboo menubar`.
 
 ## Subcommands
 | Subcommand | Purpose | Key options |
@@ -16,9 +16,11 @@ read_when:
 | `list` | Dump the menu tree for a specific app (optionally showing disabled items). | Same target flags as `click`, plus `--include-disabled`; remains background unless `--foreground` is explicit. |
 
 ## Implementation notes
-- `click`/`list` accept the same target flags as other interaction commands (`--app`/`--pid` plus optional `--window-id`/`--window-title`/`--window-index`) without changing focus. A background click refuses before menu lookup unless `--app` or `--pid` is explicit. Foreground click/list targets must be an exact app name, exact bundle ID, or PID rather than a fuzzy partial name; background read-only list keeps fuzzy discovery compatibility.
-- `--foreground` plans one process generation and exact preferred window before focus, then retains that authority through click or menu listing. Apps with no eligible window use generation-pinned activation. If a later list fails or returns a replacement process, the result preserves the prior focus mutation and exact receipt instead of claiming a retry-safe read failure. Focus options without `--foreground` are rejected.
+- Background clicks require `--app` or `--pid`. Clicks and foreground lists require an exact app name, exact bundle ID, or PID when specifying an app. Background read-only lists also accept partial names.
+- Menu actions such as File > Close can affect the active document. To target a window with `--window-id`, `--window-title`, or `--window-index`, use `menu click --foreground` and leave automatic focus enabled. Background clicks and clicks with `--no-auto-focus` reject window selectors before dispatch. The JSON error reports `mutation_dispatched: false` and `retry_safe: true`.
+- With automatic focus enabled, `--foreground` plans one process generation and exact preferred window before focus, then retains that authority through click or menu listing. Apps with no eligible window use generation-pinned activation only when no window selector was supplied. If a later list fails or returns a replacement process, the result preserves the prior focus mutation and exact receipt instead of claiming a retry-safe read failure. Focus options without `--foreground` are rejected.
 - Any `--item` string that already contains `'>'` is automatically interpreted as a `--path` so agents don’t have to rewrite their inputs. The command even prints a note when this normalization occurs.
+- `list` batches Accessibility reads for each menu node and falls back to individual reads when an app cannot return a complete batch. Disabled items are filtered after traversal unless you pass `--include-disabled`.
 - Menu items without `AXTitle` can use plain or attributed text from `AXValue`; numeric and Boolean values are not treated as labels. Listing keeps an available title, while path matching also accepts the textual value. Duplicate matches still require a more specific, unambiguous target.
 - Errors bubble up as typed `MenuError`s; JSON mode maps them to specific error codes (`MENU_ITEM_NOT_FOUND`, `MENU_BAR_NOT_FOUND`, etc.) so CI can distinguish between missing apps vs. absent menu items.
 

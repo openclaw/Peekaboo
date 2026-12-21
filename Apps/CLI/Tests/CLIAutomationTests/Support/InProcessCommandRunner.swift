@@ -237,21 +237,18 @@ enum InProcessCommandRunner {
         standardInput: String? = nil,
         _ body: () async throws -> Int32
     ) async throws -> (Int32, Data, Data) {
-        // Commands can replay more than a pipe buffer before returning to this runner.
-        let stdoutFile = try self.makeOutputFile()
-        defer { try? stdoutFile.close() }
-        let stderrFile = try self.makeOutputFile()
-        defer { try? stderrFile.close() }
+        let output = try CommandOutputFiles()
+        defer { output.close() }
 
         let originalStdout = dup(STDOUT_FILENO)
-        guard originalStdout >= 0 else { throw self.currentPOSIXError() }
+        guard originalStdout >= 0 else { throw currentPOSIXError() }
         defer {
             fflush(stdout)
             _ = dup2(originalStdout, STDOUT_FILENO)
             close(originalStdout)
         }
         let originalStderr = dup(STDERR_FILENO)
-        guard originalStderr >= 0 else { throw self.currentPOSIXError() }
+        guard originalStderr >= 0 else { throw currentPOSIXError() }
         defer {
             fflush(stderr)
             _ = dup2(originalStderr, STDERR_FILENO)
@@ -284,13 +281,13 @@ enum InProcessCommandRunner {
             let inputFile = pathTemplate.withUnsafeMutableBufferPointer { buffer in
                 mkstemp(buffer.baseAddress!)
             }
-            guard inputFile >= 0 else { throw self.currentPOSIXError() }
+            guard inputFile >= 0 else { throw currentPOSIXError() }
 
             let inputPath = pathTemplate.withUnsafeBufferPointer { buffer in
                 String(cString: buffer.baseAddress!)
             }
             guard unlink(inputPath) == 0 else {
-                let error = self.currentPOSIXError()
+                let error = currentPOSIXError()
                 close(inputFile)
                 throw error
             }
@@ -308,7 +305,7 @@ enum InProcessCommandRunner {
                             continue
                         }
                         guard bytesWritten > 0 else {
-                            throw self.currentPOSIXError()
+                            throw currentPOSIXError()
                         }
                         offset += bytesWritten
                     }
@@ -316,7 +313,7 @@ enum InProcessCommandRunner {
                 guard lseek(inputFile, 0, SEEK_SET) >= 0,
                       dup2(inputFile, STDIN_FILENO) >= 0
                 else {
-                    throw self.currentPOSIXError()
+                    throw currentPOSIXError()
                 }
             } catch {
                 close(inputFile)
@@ -328,35 +325,55 @@ enum InProcessCommandRunner {
 
         fflush(stdout)
         fflush(stderr)
-        guard dup2(stdoutFile.fileDescriptor, STDOUT_FILENO) >= 0,
-              dup2(stderrFile.fileDescriptor, STDERR_FILENO) >= 0
-        else { throw self.currentPOSIXError() }
+        guard dup2(output.stdout.fileDescriptor, STDOUT_FILENO) >= 0,
+              dup2(output.stderr.fileDescriptor, STDERR_FILENO) >= 0
+        else { throw currentPOSIXError() }
 
         let exitStatus = try await body()
         fflush(stdout)
         fflush(stderr)
-        try stdoutFile.seek(toOffset: 0)
-        try stderrFile.seek(toOffset: 0)
-        return try (exitStatus, stdoutFile.readToEnd() ?? Data(), stderrFile.readToEnd() ?? Data())
+        let data = try output.read()
+        return (exitStatus, data.stdout, data.stderr)
+    }
+}
+
+private struct CommandOutputFiles {
+    let stdout: FileHandle
+    let stderr: FileHandle
+
+    init() throws {
+        self.stdout = try Self.makeOutputFile()
+        self.stderr = try Self.makeOutputFile()
+    }
+
+    func read() throws -> (stdout: Data, stderr: Data) {
+        try self.stdout.seek(toOffset: 0)
+        try self.stderr.seek(toOffset: 0)
+        return try (self.stdout.readToEnd() ?? Data(), self.stderr.readToEnd() ?? Data())
+    }
+
+    func close() {
+        try? self.stdout.close()
+        try? self.stderr.close()
     }
 
     private static func makeOutputFile() throws -> FileHandle {
         var template = FileManager.default.temporaryDirectory
             .appendingPathComponent("peekaboo-cli-output.XXXXXX").path.utf8CString
         let descriptor = template.withUnsafeMutableBufferPointer { mkstemp($0.baseAddress!) }
-        guard descriptor >= 0 else { throw self.currentPOSIXError() }
+        guard descriptor >= 0 else { throw currentPOSIXError() }
         let path = template.withUnsafeBufferPointer { String(cString: $0.baseAddress!) }
         guard unlink(path) == 0 else {
-            let error = self.currentPOSIXError()
-            close(descriptor)
+            let error = currentPOSIXError()
+            Darwin.close(descriptor)
             throw error
         }
         return FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)
     }
+}
 
-    private static func currentPOSIXError() -> NSError {
-        NSError(domain: NSPOSIXErrorDomain, code: Int(errno))
-    }
+private func currentPOSIXError() -> NSError {
+    NSError(domain: NSPOSIXErrorDomain, code: Int(errno))
 }
 
 enum ExternalCommandRunner {
@@ -398,22 +415,18 @@ enum ExternalCommandRunner {
         process.environment?["PEEKABOO_DESKTOP_LANE_ROOT_FOR_TESTS"] =
             ProcessInfo.processInfo.environment["PEEKABOO_DESKTOP_LANE_ROOT_FOR_TESTS"]
 
-        let stdoutPipe = Pipe()
-        let stderrPipe = Pipe()
-        process.standardOutput = stdoutPipe
-        process.standardError = stderrPipe
+        let output = try CommandOutputFiles()
+        defer { output.close() }
+        process.standardOutput = output.stdout
+        process.standardError = output.stderr
 
         try process.run()
         process.waitUntilExit()
 
-        let stdoutData = stdoutPipe.fileHandleForReading.readDataToEndOfFile()
-        let stderrData = stderrPipe.fileHandleForReading.readDataToEndOfFile()
-        let stdout = String(data: stdoutData, encoding: .utf8) ?? ""
-        let stderr = String(data: stderrData, encoding: .utf8) ?? ""
-
+        let data = try output.read()
         let result = CommandRunResult(
-            stdout: stdout,
-            stderr: stderr,
+            stdout: String(data: data.stdout, encoding: .utf8) ?? "",
+            stderr: String(data: data.stderr, encoding: .utf8) ?? "",
             exitStatus: process.terminationStatus
         )
         try result.validateExitStatus(

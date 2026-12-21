@@ -59,7 +59,7 @@ public final class DockService: DockServiceProtocol, DockServiceActionResultProv
     }
 
     public func listDockItems(includeAll: Bool = false) async throws -> [DockItem] {
-        try await self.listDockItemsImpl(includeAll: includeAll)
+        try self.listDockItemsImpl(includeAll: includeAll)
     }
 
     public func launchFromDock(appName: String) async throws {
@@ -68,7 +68,7 @@ public final class DockService: DockServiceProtocol, DockServiceActionResultProv
 
     public func launchFromDockActionResult(appName: String) async throws -> UIAutomationActionResult<Void> {
         try await self.operationLaneCoordinator.run(scope: .global, access: .write) {
-            let target = try self.resolveDockElement(appName: appName)
+            let target = try self.resolveDockElement(appName: appName, forLaunch: true)
             let selectedLeafEvidence = try await Self.withDockFailureAttribution(
                 processIdentity: target.identity,
                 selectedLeafEvidence: [target.evidence])

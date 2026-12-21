@@ -35,11 +35,17 @@ final class AcceleratedTextDetector {
     }
 
     func analyzeRegion(_ rect: NSRect, in image: NSImage) -> EdgeDensityResult {
-        if let quickResult = performQuickCheck(rect, in: image) {
+        guard let bitmap = self.getBitmapRep(from: image),
+              let pixels = self.pixelRect(for: rect, imageSize: image.size, bitmap: bitmap)
+        else {
+            return EdgeDensityResult(density: 0, hasText: false)
+        }
+
+        if let quickResult = self.performQuickCheck(pixels, in: bitmap) {
             return quickResult
         }
 
-        guard let buffer = extractRegionAsBuffer(rect, from: image) else {
+        guard let buffer = self.extractRegionAsBuffer(pixels, from: bitmap) else {
             return EdgeDensityResult(density: 0, hasText: false)
         }
 
@@ -67,20 +73,30 @@ final class AcceleratedTextDetector {
         return exp(-result.density * 100.0)
     }
 
-    private func performQuickCheck(_ rect: NSRect, in image: NSImage) -> EdgeDensityResult? {
+    private func pixelRect(for rect: NSRect, imageSize: NSSize, bitmap: NSBitmapImageRep) -> NSRect? {
+        guard imageSize.width > 0, imageSize.height > 0, !rect.isEmpty else { return nil }
+
+        // The placer already converted drawing coordinates to top-left image points.
+        let bounds = NSRect(x: 0, y: 0, width: bitmap.pixelsWide, height: bitmap.pixelsHigh)
+        let scale = CGAffineTransform(scaleX: bounds.width / imageSize.width, y: bounds.height / imageSize.height)
+        let pixels = rect.applying(scale).integral.intersection(bounds)
+        return pixels.isEmpty ? nil : pixels
+    }
+
+    private func performQuickCheck(_ rect: NSRect, in bitmap: NSBitmapImageRep) -> EdgeDensityResult? {
+        let lastX = rect.maxX - 1
+        let lastY = rect.maxY - 1
         let points = [
             CGPoint(x: rect.minX, y: rect.minY),
-            CGPoint(x: rect.maxX, y: rect.minY),
+            CGPoint(x: lastX, y: rect.minY),
             CGPoint(x: rect.midX, y: rect.midY),
-            CGPoint(x: rect.minX, y: rect.maxY),
-            CGPoint(x: rect.maxX, y: rect.maxY),
+            CGPoint(x: rect.minX, y: lastY),
+            CGPoint(x: lastX, y: lastY),
         ]
-
-        guard let bitmap = getBitmapRep(from: image) else { return nil }
 
         var brightnesses: [Float] = []
         for point in points {
-            if let color = getPixelColor(at: point, from: bitmap) {
+            if let color = bitmap.colorAt(x: Int(point.x), y: Int(point.y)) {
                 brightnesses.append(self.calculateBrightness(color))
             }
         }
@@ -102,19 +118,11 @@ final class AcceleratedTextDetector {
         return nil
     }
 
-    private func extractRegionAsBuffer(_ rect: NSRect, from image: NSImage) -> vImage_Buffer? {
-        guard let bitmap = getBitmapRep(from: image) else { return nil }
-
-        let imageRect = NSRect(origin: .zero, size: image.size)
-        let clampedRect = rect.intersection(imageRect)
-
-        guard !clampedRect.isEmpty else { return nil }
-
-        let shouldDownsample = clampedRect.width > CGFloat(self.maxBufferWidth) ||
-            clampedRect.height > CGFloat(self.maxBufferHeight)
-
-        let targetWidth = shouldDownsample ? self.maxBufferWidth : Int(clampedRect.width)
-        let targetHeight = shouldDownsample ? self.maxBufferHeight : Int(clampedRect.height)
+    private func extractRegionAsBuffer(_ rect: NSRect, from bitmap: NSBitmapImageRep) -> vImage_Buffer? {
+        let width = Int(rect.width)
+        let height = Int(rect.height)
+        let targetWidth = min(width, self.maxBufferWidth)
+        let targetHeight = min(height, self.maxBufferHeight)
 
         let bufferSize = targetWidth * targetHeight
         guard let bufferData = malloc(bufferSize) else { return nil }
@@ -128,11 +136,11 @@ final class AcceleratedTextDetector {
         let pixelData = bufferData.assumingMemoryBound(to: UInt8.self)
 
         for y in 0..<targetHeight {
+            let sourceY = Int(rect.minY) + (y * height) / targetHeight
             for x in 0..<targetWidth {
-                let sourceX = Int(clampedRect.minX) + (x * Int(clampedRect.width)) / targetWidth
-                let sourceY = Int(clampedRect.minY) + (y * Int(clampedRect.height)) / targetHeight
+                let sourceX = Int(rect.minX) + (x * width) / targetWidth
 
-                if let color = bitmap.colorAt(x: sourceX, y: Int(image.size.height) - sourceY - 1) {
+                if let color = bitmap.colorAt(x: sourceX, y: sourceY) {
                     let brightness = self.calculateBrightness(color)
                     pixelData[y * targetWidth + x] = UInt8(brightness * 255)
                 } else {
@@ -177,19 +185,6 @@ final class AcceleratedTextDetector {
             return nil
         }
         return bitmap
-    }
-
-    private func getPixelColor(at point: CGPoint, from bitmap: NSBitmapImageRep) -> NSColor? {
-        let x = Int(point.x)
-        let y = Int(bitmap.size.height - point.y - 1) // Flip Y coordinate
-
-        guard x >= 0, x < bitmap.pixelsWide,
-              y >= 0, y < bitmap.pixelsHigh
-        else {
-            return nil
-        }
-
-        return bitmap.colorAt(x: x, y: y)
     }
 
     private func calculateBrightness(_ color: NSColor) -> Float {

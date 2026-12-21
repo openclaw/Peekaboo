@@ -138,15 +138,25 @@ struct SeeSummaryBuilder {
     func build() async -> String {
         var lines = self.headerLines()
         await lines.append(contentsOf: self.metadataLines())
-        lines.append("Screenshot: \(self.screenshotPath)")
+        let path = ObservationDisplayText.clipped(self.screenshotPath, maxCharacters: 1024)
+        lines.append("Screenshot: \(path)")
         lines.append("Elements found: \(self.elements.count)")
-        lines.append(contentsOf: self.selectionSummaries)
+        var selectionBytes = 2048
+        for selection in self.selectionSummaries {
+            selectionBytes -= selection.utf8.count + 1
+            guard selectionBytes >= 0 else {
+                lines.append("Additional text selections omitted from text output.")
+                break
+            }
+            lines.append(selection)
+        }
         lines.append(contentsOf: self.truncationWarningLines())
-        lines.append("")
-        lines.append(contentsOf: SeeElementTextFormatter.section(self.elements))
-        lines.append("")
-        lines.append(SeeElementTextFormatter.interactionHint)
-        return lines.joined(separator: "\n")
+
+        let header = lines.joined(separator: "\n") + "\n\n"
+        let footer = "\n\n" + SeeElementTextFormatter.interactionHint
+        let remaining = SeeElementTextFormatter.maxSummaryBytes - header.utf8.count - footer.utf8.count
+        let section = SeeElementTextFormatter.section(self.elements, byteBudget: remaining)
+        return header + section.joined(separator: "\n") + footer
     }
 
     private func headerLines() -> [String] {
@@ -160,10 +170,10 @@ struct SeeSummaryBuilder {
         guard let metadata = await self.snapshot.screenshotMetadata else { return [] }
         var lines: [String] = []
         if let appInfo = metadata.applicationInfo {
-            lines.append("Application: \(appInfo.name)")
+            lines.append("Application: \(ObservationDisplayText.clipped(appInfo.name))")
         }
         if let windowInfo = metadata.windowInfo {
-            lines.append("Window: \(windowInfo.title)")
+            lines.append("Window: \(ObservationDisplayText.clipped(windowInfo.title))")
         }
         return lines
     }

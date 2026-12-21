@@ -15,9 +15,9 @@ The default listener is `~/Library/Application Support/Peekaboo/daemon.sock`, se
 After upgrading from a version that used `bridge.sock` for the daemon, default `status`, `start`, and `stop`
 commands detect that legacy daemon by its daemon status. Peekaboo.app is never treated as a daemon.
 
-Normal automation commands migrate legacy auto or manual daemons that advertise atomic conditional stop. The daemon
-keeps its prior lifecycle mode, poll interval, and auto idle timeout, so a manually started daemon remains manual after
-migration. MCP sessions remain process-owned and are never migrated.
+Normal automation commands migrate legacy auto or manual daemons that advertise atomic conditional stop and report a
+positive PID. The daemon keeps its prior lifecycle mode, poll interval, and auto idle timeout, so a manually started
+daemon remains manual after migration. MCP sessions remain process-owned and are never migrated.
 When `bridge.sock` belongs to a healthy Peekaboo.app GUI host instead, commands outside the exact-build preference keep
 using that app-held TCC context and start the reusable daemon only if the app host is unavailable or lacks the required
 capability. Implicit commands that require screen capture, inspect the AX tree, use browser MCP, or consume/invalidate
@@ -81,7 +81,11 @@ peekaboo daemon stop
 ```
 Options:
 - `--bridge-socket <path>` override the default daemon socket path.
-- `--wait <duration>` how long to wait for shutdown (default `12s`, above the Bridge request deadline).
+- `--wait <duration>` how long to wait for shutdown confirmation per daemon (default `12s`, bare values are milliseconds).
+
+For a daemon that advertises conditional stop, Peekaboo requires a positive PID and sends it with the stop request.
+Only an explicit stop of a legacy daemon without that capability uses an unconditional request. After the request,
+all confirmation handshakes, status reads, and retry delays share the same deadline, including for waits such as `50ms`.
 
 Stop confirms that the daemon endpoint is absent and, when its PID is known, that the process is gone or the kernel
 identifies it as an exited zombie awaiting parent reaping. This also works when a script synchronously invokes `stop`

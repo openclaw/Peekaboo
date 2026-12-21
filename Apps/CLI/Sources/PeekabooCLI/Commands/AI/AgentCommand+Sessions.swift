@@ -6,6 +6,14 @@ import PeekabooFoundation
 import Tachikoma
 import TauTUI
 
+@MainActor
+protocol AgentSessionResolving {
+    func listSessions() async throws -> [SessionSummary]
+    func getSessionInfo(sessionId: String) async throws -> AgentSession?
+}
+
+extension PeekabooAgentService: AgentSessionResolving {}
+
 struct AgentSessionInfo: Codable {
     let id: String
     let task: String
@@ -42,92 +50,66 @@ extension AgentCommand {
         }
     }
 
-    func requireRequestedSession(_ agentService: PeekabooAgentService) async throws {
-        if let sessionId = self.resumeSession {
-            guard let session = try await agentService.getSessionInfo(sessionId: sessionId) else {
-                try self.failAgentCommand(
-                    message: "Session not found or expired: \(sessionId)",
-                    code: .SESSION_NOT_FOUND
-                )
-            }
-            try self.validateRequestedResumePolicy(session)
+    struct ResolvedSession {
+        let id: String
+        let modelSelection: String?
+    }
+
+    @MainActor
+    func requireRequestedSession(_ agentService: any AgentSessionResolving) async throws -> ResolvedSession? {
+        let sessionId: String
+        if let explicitId = self.resumeSession {
+            sessionId = explicitId
         } else if self.resume {
-            let sessions = try await agentService.listSessions()
-            guard let first = sessions.first else {
+            guard let first = try await agentService.listSessions().first else {
                 try self.failAgentCommand(
                     message: "No sessions found to resume",
                     code: .SESSION_NOT_FOUND,
                     hint: "Run 'peekaboo agent run \"<task>\"' to start a session."
                 )
             }
-            if let session = try await agentService.getSessionInfo(sessionId: first.id) {
-                try self.validateRequestedResumePolicy(session)
-            }
+            sessionId = first.id
+        } else {
+            return nil
         }
+
+        guard let session = try await agentService.getSessionInfo(sessionId: sessionId) else {
+            try self.failAgentCommand(
+                message: "Session not found or expired: \(sessionId)",
+                code: .SESSION_NOT_FOUND
+            )
+        }
+        try self.validateRequestedResumePolicy(session)
+        return ResolvedSession(id: sessionId, modelSelection: session.modelSelection)
     }
 
     func handleSessionResumption(
         _ agentService: PeekabooAgentService,
+        sessionId: String,
         requestedModel: LanguageModel?,
         maxSteps: Int,
         queueMode: QueueMode
-    ) async throws -> Bool {
-        if let sessionId = self.resumeSession {
-            guard let continuationTask = self.task else {
-                try self.failAgentCommand(
-                    message: "Task argument required when resuming session",
-                    code: .VALIDATION_ERROR,
-                    hint: "Usage: peekaboo agent resume <session-id>"
-                )
-            }
-            try await self.resumeAgentSession(
-                agentService,
-                request: ResumeAgentSessionRequest(
-                    sessionId: sessionId,
-                    task: continuationTask,
-                    requestedModel: requestedModel,
-                    maxSteps: maxSteps,
-                    queueMode: queueMode,
-                    requestedToolExecutionAuthority: self.toolExecutionAuthority
-                )
+    ) async throws {
+        guard let continuationTask = self.task else {
+            let explicit = self.resumeSession != nil
+            try self.failAgentCommand(
+                message: explicit ? "Task argument required when resuming session" :
+                    "Task argument required when resuming",
+                code: .VALIDATION_ERROR,
+                hint: explicit ? "Usage: peekaboo agent resume <session-id>" : "Usage: peekaboo agent resume"
             )
-            return true
         }
-
-        if self.resume {
-            guard let continuationTask = self.task else {
-                try self.failAgentCommand(
-                    message: "Task argument required when resuming",
-                    code: .VALIDATION_ERROR,
-                    hint: "Usage: peekaboo agent resume"
-                )
-            }
-
-            let sessions = try await agentService.listSessions()
-
-            if let mostRecent = sessions.first {
-                try await self.resumeAgentSession(
-                    agentService,
-                    request: ResumeAgentSessionRequest(
-                        sessionId: mostRecent.id,
-                        task: continuationTask,
-                        requestedModel: requestedModel,
-                        maxSteps: maxSteps,
-                        queueMode: queueMode,
-                        requestedToolExecutionAuthority: self.toolExecutionAuthority
-                    )
-                )
-            } else {
-                try self.failAgentCommand(
-                    message: "No sessions found to resume",
-                    code: .SESSION_NOT_FOUND,
-                    hint: "Run 'peekaboo agent run \"<task>\"' to start a session."
-                )
-            }
-            return true
-        }
-
-        return false
+        try await self.resumeAgentSession(
+            agentService,
+            request: ResumeAgentSessionRequest(
+                sessionId: sessionId,
+                task: continuationTask,
+                requestedModel: requestedModel,
+                maxSteps: maxSteps,
+                queueMode: queueMode,
+                requestedToolExecutionAuthority: self.toolExecutionAuthority
+            )
+        )
     }
 
     @MainActor
