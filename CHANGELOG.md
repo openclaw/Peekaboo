@@ -40,6 +40,7 @@
 - Keep streamed replies, tool results and errors in the Mac chat that started the task, and keep Retry in the right conversation after switching, duplicating or deleting chats. #1291.
 - Keep `see --web-focus` and MCP `web_focus` inside the selected window, limit focus to one press, and skip it after cancellation or timeout. #1298.
 - Prevent `see` from reusing stale element values when an action interrupts an accessibility read, and limit memory use when inspecting many windows. #1297.
+- Speed up CLI host selection by reusing the Bridge handshake and checking CLI signing once per resolution. Reject daemon status that conflicts with the selected host’s PID. #1300.
 
 ## 4.9.12 - 2026-12-13
 

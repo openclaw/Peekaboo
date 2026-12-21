@@ -30,6 +30,10 @@ Commands outside the exact-build preference below prefer the reusable daemon whe
 they use a healthy Peekaboo.app host with the required capability before auto-starting a daemon. If no remote host is
 usable, the command falls back to process-local services when that operation permits it.
 
+The CLI checks a reusable daemon's status through the Bridge client it will use for the command. If the status PID
+disagrees with the handshake, the CLI skips that candidate. After auto-start it negotiates again on the returned
+socket, even when the socket path is unchanged.
+
 A command carrying a concrete `ps1_` snapshot reference bypasses that preference order. It uses the unique
 authenticated producer across caller-local state and live daemon/GUI Bridge candidates, and refuses before dispatch
 when no single host can prove ownership. Explicit `--bridge-socket` checks only that listener; `--no-remote` checks
