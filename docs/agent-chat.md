@@ -27,7 +27,7 @@ This document captures the initial design for a dependency-free interactive chat
 ## Session Lifecycle
 
 1. `agent resume <id>` resumes an explicit session, `agent resume` resumes the most recent session, and `agent chat` creates a fresh one.
-2. The resolved session ID is reused for every turn so the agent maintains context.
+2. Resume selects the session once at startup. If another session becomes more recent before the first prompt or while TauTUI falls back to line chat, the prompt still goes to the original session. Each turn checks the requested permissions against that session’s saved maximum.
 3. Exiting the loop leaves the session in the cache so the standard `agent` command can resume it later.
 
 ## Control Flow

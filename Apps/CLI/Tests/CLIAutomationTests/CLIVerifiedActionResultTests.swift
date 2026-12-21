@@ -60,15 +60,20 @@ struct CLIVerifiedActionResultTests {
         try Self.expectProcessTarget(in: object)
     }
 
-    @Test
-    func `menu bar verification failure preserves dispatched outcome and target`() async throws {
-        let preFocusApp = ServiceApplicationInfo(
-            processIdentifier: 7,
-            processStartIdentity: 70,
-            bundleIdentifier: "com.apple.finder",
-            name: "Finder"
+    enum VerificationFailure: CaseIterable {
+        case unavailableFrontmost, otherInstance, unavailableWindow
+    }
+
+    @Test(arguments: VerificationFailure.allCases)
+    func `menu bar verification failure preserves dispatched outcome and target`(
+        failure: VerificationFailure
+    ) async throws {
+        let owner = ServiceApplicationInfo(
+            processIdentifier: 42, processStartIdentity: 420,
+            bundleIdentifier: "com.apple.controlcenter", name: "Control Center"
         )
-        let applications = VerificationFailureApplicationService(applications: [preFocusApp])
+        let applications = VerificationFailureApplicationService(applications: [owner])
+        let windows = VerificationFailureWindowService(windowsByApp: [:])
         let menu = OutcomeStubMenuService(menusByApp: [:])
         menu.actionOutcome = Self.dispatchedOutcome
         menu.actionTargetIdentity = try Self.processTarget()
@@ -83,9 +88,22 @@ struct CLIVerifiedActionResultTests {
             elementDescription: "Wi-Fi",
             location: CGPoint(x: 100, y: 10)
         )
-        menu.actionCompleted = { applications.failFrontmostLookup = true }
+        menu.actionCompleted = {
+            switch failure {
+            case .unavailableFrontmost:
+                applications.failFrontmostLookup = true
+            case .otherInstance:
+                applications.applications = [ServiceApplicationInfo(
+                    processIdentifier: 43, processStartIdentity: 430,
+                    bundleIdentifier: owner.bundleIdentifier, name: owner.name
+                )]
+            case .unavailableWindow:
+                windows.failFocusedLookup = true
+            }
+        }
         let services = TestServicesFactory.makePeekabooServices(
             applications: applications,
+            windows: windows,
             menu: menu
         )
 
@@ -244,6 +262,18 @@ private final class VerificationFailureApplicationService: StubApplicationServic
             throw CancellationError()
         }
         return try await super.getFrontmostApplication()
+    }
+}
+
+@MainActor
+private final class VerificationFailureWindowService: StubWindowService {
+    var failFocusedLookup = false
+
+    override func getFocusedWindow() async throws -> ServiceWindowInfo? {
+        if self.failFocusedLookup {
+            throw TestStubError.unimplemented(#function)
+        }
+        return ServiceWindowInfo(windowID: 7, title: "Before", bounds: CGRect(x: 0, y: 0, width: 200, height: 100))
     }
 }
 

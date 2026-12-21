@@ -56,6 +56,23 @@ struct PeekabooBridgeSocketIOTests {
     }
 
     @Test
+    func `queued bytes without EOF do not count as a complete response`() throws {
+        let sockets = try Self.socketPair()
+        defer {
+            close(sockets.reader)
+            close(sockets.writer)
+        }
+        try PeekabooBridgeSocketIO.configureConnectedSocket(sockets.reader)
+        let deadline = Date().addingTimeInterval(2)
+        try PeekabooBridgeSocketIO.writeAll(fd: sockets.writer, data: Data("{}".utf8), deadline: deadline)
+
+        #expect(throws: POSIXError(.EAGAIN)) {
+            try PeekabooBridgeSocketIO.readAll(
+                fd: sockets.reader, maxBytes: 1024, deadline: deadline, waitForData: false)
+        }
+    }
+
+    @Test
     func `write times out when peer does not drain its socket`() throws {
         let sockets = try Self.socketPair()
         defer {

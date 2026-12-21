@@ -1,5 +1,6 @@
 import CoreGraphics
 import Foundation
+import PeekabooAutomationKitTestSupport
 import PeekabooCore
 import PeekabooFoundation
 import Testing
@@ -132,6 +133,139 @@ struct ScrollCommandTests {
         #expect(payload.outcome == nil)
     }
 
+    @Test(arguments: [
+        (["--window-id", "4242"], DesktopObservationTargetRequest.windowID(4242)),
+        (["--pid", "42", "--snapshot", "latest"], .pid(42, window: nil)),
+        (["--app", "ScrollApp"], .app(identifier: "ScrollApp", window: nil)),
+    ])
+    @MainActor
+    func `targeted scroll refreshes even when the latest snapshot reuses the ID`(
+        selectors: [String], expected: DesktopObservationTargetRequest
+    ) async throws {
+        let fixture = try await self.scrollFixture(pid: 41, windowID: 4141)
+        let result = try await fixture.run(selectors)
+        #expect(result.exitStatus == 0, "\(result.combinedOutput)")
+        #expect(fixture.observation.requests.map(\.target) == [expected])
+        #expect(fixture.observation.requests.first?.detection.allowWebFocusFallback == false)
+        let request = try #require(fixture.context.automation.scrollCalls.first?.request)
+        #expect(request.snapshotId == fixture.observation.requests.first?.output.snapshotID)
+        #expect(request.snapshotId != fixture.snapshotID)
+        #expect(request.expectedWindow?.identity.windowID == 4242)
+        #expect(request.expectedWindow?.identity.ownerProcessIdentifier == 42)
+    }
+
+    @Test(arguments: [
+        ["--pid", "41"], ["--window-id", "4141"], ["--app", "OtherApp"],
+        ["--pid", "41", "--window-id", "4242"], ["--pid", "42", "--window-index", "1"],
+    ])
+    @MainActor
+    func `concrete scroll rejects conflicting selectors without refreshing`(selectors: [String]) async throws {
+        let fixture = try await self.scrollFixture()
+        let result = try await fixture.run(["--snapshot", fixture.snapshotID] + selectors)
+        try fixture.expectRefusal(result)
+        #expect(fixture.observation.requests.isEmpty)
+    }
+
+    @Test(arguments: [
+        ["--pid", "42", "--window-id", "4242"],
+        ["--app", "ScrollApp", "--window-title", "Scroll"],
+        ["--pid", "42", "--window-index", "0"],
+    ])
+    @MainActor
+    func `concrete scroll accepts matching selectors without refreshing`(selectors: [String]) async throws {
+        let fixture = try await self.scrollFixture()
+        let result = try await fixture.run(["--snapshot", fixture.snapshotID] + selectors)
+        #expect(result.exitStatus == 0)
+        #expect(fixture.observation.requests.isEmpty)
+        let request = try #require(fixture.context.automation.scrollCalls.first?.request)
+        #expect(request.snapshotId == fixture.snapshotID)
+        #expect(request.expectedWindow?.identity.windowID == 4242)
+    }
+
+    @Test(arguments: [true, false])
+    @MainActor
+    func `targeted foreground scroll pins focus to the observed window`(drift: Bool) async throws {
+        let fixture = try await self.scrollFixture()
+        if drift {
+            fixture.windows.windowsByApp = ["ScrollApp": [AutomationTestFixtures.window(
+                windowID: 4242, bounds: CGRect(x: 0, y: 0, width: 600, height: 400),
+                processIdentity: .init(processIdentifier: 42, processStartIdentity: 12)
+            )]]
+        }
+        let result = try await fixture.run(["--pid", "42", "--foreground"])
+        if drift {
+            try fixture.expectRefusal(result)
+            #expect(fixture.windows.pinnedFocusCalls.isEmpty)
+        } else {
+            #expect(result.exitStatus == 0, "\(result.combinedOutput)")
+            let focus = try #require(fixture.windows.pinnedFocusCalls.first)
+            #expect(focus.1.windowID == 4242)
+            #expect(focus.1.ownerProcessStartIdentity == 11)
+            let request = try #require(fixture.context.automation.scrollCalls.first?.request)
+            #expect(request.foreground)
+            #expect(request.expectedWindow == nil)
+            #expect(request.snapshotId == fixture.observation.requests.first?.output.snapshotID)
+        }
+    }
+
+    @Test
+    @MainActor
+    func `targeted foreground scroll still requires a unique title before focus`() async throws {
+        let fixture = try await self.scrollFixture()
+        fixture.windows.windowsByApp["ScrollApp"]?.append(AutomationTestFixtures.window(
+            windowID: 4243, title: "Scroll document",
+            processIdentity: .init(processIdentifier: 42, processStartIdentity: 11), index: 1
+        ))
+        let result = try await fixture.run(["--app", "ScrollApp", "--window-title", "Scroll", "--foreground"])
+        try fixture.expectRefusal(result)
+        #expect(fixture.windows.pinnedFocusCalls.isEmpty)
+    }
+
+    @Test
+    @MainActor
+    func `foreground scroll rejects a conflicting selector before setup focus`() async throws {
+        let fixture = try await self.scrollFixture()
+        let result = try await fixture.run(["--snapshot", fixture.snapshotID, "--pid", "41", "--foreground"])
+        try fixture.expectRefusal(result)
+        #expect(fixture.windows.pinnedFocusCalls.isEmpty)
+    }
+
+    @Test
+    @MainActor
+    func `foreground scroll refuses OCR evidence before setup focus`() async throws {
+        let fixture = try await self.scrollFixture()
+        fixture.observation.element = DetectedElement(
+            id: "S1", type: .staticText, label: "August", bounds: .zero, attributes: ["source": "ocr"]
+        )
+        try await fixture.storeLatest()
+        let result = try await fixture.run(["--snapshot", fixture.snapshotID, "--foreground"])
+        try fixture.expectRefusal(result)
+        #expect(fixture.windows.pinnedFocusCalls.isEmpty)
+    }
+
+    @Test(arguments: [true, false])
+    @MainActor
+    func `unusable or conflicting refresh never falls back to a matching latest ID`(failed: Bool) async throws {
+        let fixture = try await self.scrollFixture()
+        fixture.observation.fail = failed
+        let result = try await fixture.run(["--pid", failed ? "42" : "41", "--window-id", "4242"])
+        try fixture.expectRefusal(result)
+        #expect(fixture.observation.requests.count == 1)
+    }
+
+    @Test(arguments: [true, false])
+    @MainActor
+    func `scroll requires exact ID even when another label contains it`(explicit: Bool) async throws {
+        let fixture = try await self.scrollFixture()
+        fixture.observation.element = DetectedElement(
+            id: "S2", type: .group, label: "Results S1", bounds: CGRect(x: 0, y: 0, width: 100, height: 50)
+        )
+        try await fixture.storeLatest()
+        let result = try await fixture.run(explicit ? ["--snapshot", fixture.snapshotID] : [])
+        try fixture.expectRefusal(result)
+        #expect(fixture.observation.requests.count == (explicit ? 0 : 1))
+    }
+
     @Test
     func `Scroll without snapshot still executes`() async throws {
         let context = await self.makeContext()
@@ -166,7 +300,7 @@ struct ScrollCommandTests {
             base: TestServicesFactory.makePeekabooServices(windows: windows, automation: automation)
         )
 
-        let result = try await InProcessCommandRunner.run(
+        let result = try await InProcessCommandRunner.runWithOwnedRuntime(
             [
                 "scroll", "--direction", "down",
                 "--window-id", String(InputFocusFixtures.windowID),
@@ -240,7 +374,9 @@ struct ScrollCommandTests {
     @Test
     func `Targetless background scroll fails closed`() async throws {
         let context = await self.makeContext()
-        let result = try await self.runScroll(arguments: ["--direction", "down"], context: context)
+        let result = try await InProcessCommandRunner.run(
+            ["scroll", "--direction", "down"], services: context.services
+        )
 
         #expect(result.exitStatus != 0)
         #expect(self.output(from: result).contains("Background scroll requires --on"))
@@ -250,9 +386,9 @@ struct ScrollCommandTests {
     @Test
     func `Smooth background scroll requires foreground`() async throws {
         let context = await self.makeContext()
-        let result = try await self.runScroll(
-            arguments: ["--direction", "down", "--on", "S1", "--smooth"],
-            context: context
+        let result = try await InProcessCommandRunner.run(
+            ["scroll", "--direction", "down", "--on", "S1", "--smooth"],
+            services: context.services
         )
 
         #expect(result.exitStatus != 0)
@@ -435,11 +571,115 @@ struct ScrollCommandTests {
 
     // MARK: - Helpers
 
+    @MainActor
+    private func scrollFixture(pid: Int32 = 42, windowID: Int = 4242) async throws -> ScrollFixture {
+        let applications = StubApplicationService(applications: [
+            ServiceApplicationInfo(
+                processIdentifier: 42, processStartIdentity: 11, bundleIdentifier: "com.example.ScrollApp",
+                name: "ScrollApp"
+            ),
+            ServiceApplicationInfo(
+                processIdentifier: 41,
+                processStartIdentity: 10,
+                bundleIdentifier: nil,
+                name: "OtherApp"
+            ),
+        ])
+        let window = AutomationTestFixtures.window(
+            windowID: 4242, title: "Scroll", bounds: CGRect(x: 0, y: 0, width: 600, height: 400),
+            processIdentity: .init(processIdentifier: 42, processStartIdentity: 11)
+        )
+        let windows = InputFocusWindowService(focusOutcome: InputFocusFixtures.focusOutcome)
+        let sibling = AutomationTestFixtures.window(
+            windowID: 4141, title: "Other document",
+            processIdentity: .init(processIdentifier: 42, processStartIdentity: 11), index: 1
+        )
+        windows.windowsByApp = ["ScrollApp": [window, sibling]]
+        windows.returnedTargetIdentity = try DesktopTargetIdentity(exactWindow: .init(
+            identity: #require(window.mutationIdentity), bounds: window.bounds
+        ))
+        let context = TestServicesFactory.makeAutomationTestContext(applications: applications, windows: windows)
+        let fixture = try await ScrollFixture(
+            context: context,
+            windows: windows,
+            snapshotID: context.snapshots.createSnapshot(),
+            observation: ScrollObservation(snapshots: context.snapshots)
+        )
+        try await fixture.storeLatest(pid: pid, windowID: windowID)
+        return fixture
+    }
+
+    @MainActor
+    private struct ScrollFixture {
+        let context: TestServicesFactory.AutomationTestContext
+        let windows: InputFocusWindowService
+        let snapshotID: String
+        let observation: ScrollObservation
+
+        func storeLatest(pid: Int32 = 42, windowID: Int = 4242) async throws {
+            try await self.context.snapshots.storeDetectionResult(
+                snapshotId: self.snapshotID,
+                result: ScrollCommandTests.detectionResult(
+                    snapshotId: self.snapshotID, element: self.observation.element, pid: pid, windowID: windowID
+                )
+            )
+        }
+
+        func run(_ options: [String]) async throws -> CommandRunResult {
+            let services = InputExecutionHostServices(host: .remote, base: self.context.services)
+            services.desktopObservation = self.observation
+            return try await InProcessCommandRunner.runWithOwnedRuntime(
+                ["scroll", "--direction", "down", "--on", "S1", "--json"] + options, services: services
+            )
+        }
+
+        func expectRefusal(_ result: CommandRunResult) throws {
+            let response = try JSONDecoder().decode(JSONResponse.self, from: Data(result.stdout.utf8))
+            #expect(result.exitStatus == 1)
+            #expect(response.error?.retry_safe == true)
+            #expect(response.error?.mutation_dispatched == false)
+            #expect(response.outcome?.state == .refused)
+            #expect(response.outcome?.retrySafety == .safe)
+            #expect(response.outcome?.dispatchState == DesktopActionOutcome.DispatchState.none)
+            #expect(self.context.automation.scrollCalls.isEmpty)
+        }
+    }
+
+    @MainActor
+    private final class ScrollObservation: DesktopObservationServiceProtocol {
+        let snapshots: StubSnapshotManager
+        var element = ScrollCommandTests.buttonElement(id: "S1")
+        var requests: [DesktopObservationRequest] = []
+        var fail = false
+
+        init(snapshots: StubSnapshotManager) {
+            self.snapshots = snapshots
+        }
+
+        func observe(_ request: DesktopObservationRequest) async throws -> DesktopObservationResult {
+            self.requests.append(request)
+            if self.fail {
+                throw PeekabooError.snapshotNotAvailable("Targeted observation unavailable")
+            }
+            let id = try #require(request.output.snapshotID)
+            let result = ScrollCommandTests.detectionResult(snapshotId: id, element: self.element)
+            try await self.snapshots.storeDetectionResult(snapshotId: id, result: result)
+            return DesktopObservationResult(
+                target: ResolvedObservationTarget(kind: .windowID(4242)),
+                capture: CaptureResult(
+                    imageData: Data(), metadata: CaptureMetadata(size: CGSize(width: 1, height: 1), mode: .screen)
+                ),
+                elements: result,
+                diagnostics: DesktopObservationDiagnostics()
+            )
+        }
+    }
+
     private func runScroll(
         arguments: [String],
         context: TestServicesFactory.AutomationTestContext
     ) async throws -> CommandRunResult {
-        try await InProcessCommandRunner.run(["scroll"] + arguments, services: context.services)
+        try await InProcessCommandRunner.runWithOwnedRuntime(["scroll"] + arguments, services: context.services)
     }
 
     private func output(from result: CommandRunResult) -> String {
@@ -474,7 +714,9 @@ struct ScrollCommandTests {
         )
     }
 
-    private static func detectionResult(snapshotId: String, element: DetectedElement) -> ElementDetectionResult {
+    private static func detectionResult(
+        snapshotId: String, element: DetectedElement, pid: Int32 = 42, windowID: Int = 4242
+    ) -> ElementDetectionResult {
         let windowBounds = CGRect(x: 0, y: 0, width: 600, height: 400)
         return ElementDetectionResult(
             snapshotId: snapshotId,
@@ -486,12 +728,12 @@ struct ScrollCommandTests {
                 method: "stub",
                 windowContext: WindowContext(
                     applicationBundleId: "com.example.ScrollApp",
-                    applicationProcessId: 42,
-                    windowID: 4242,
+                    applicationProcessId: pid,
+                    windowID: windowID,
                     windowBounds: windowBounds,
                     windowMutationIdentity: WindowMutationIdentity(
-                        windowID: 4242,
-                        ownerProcessIdentifier: 42,
+                        windowID: windowID,
+                        ownerProcessIdentifier: pid,
                         ownerProcessStartIdentity: 11,
                         capturedBounds: windowBounds
                     )

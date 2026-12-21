@@ -22,6 +22,10 @@ extension MenuCommand {
         @OptionGroup var focusOptions: FocusCommandOptions
         @RuntimeStorage var runtime: CommandRuntime?
 
+        private var shouldFocus: Bool {
+            self.foreground && self.focusOptions.autoFocus
+        }
+
         @MainActor
         mutating func run(using runtime: CommandRuntime) async throws {
             self.runtime = runtime
@@ -45,7 +49,7 @@ extension MenuCommand {
                         services: self.services
                     )
                     let preparedTarget = try MenuForegroundTargetSupport.prepare(application: appInfo)
-                    if self.foreground, self.focusOptions.autoFocus {
+                    if self.shouldFocus {
                         let focusResult = try await MenuForegroundTargetSupport.focus(
                             target: preparedTarget,
                             selector: self.target,
@@ -216,6 +220,13 @@ extension MenuCommand {
         private func validateForegroundOptions() throws {
             guard self.foreground || !self.focusOptions.hasForegroundFocusOverrides else {
                 throw ValidationError("Menu focus options require --foreground")
+            }
+            guard !self.target.selector.hasWindowInput || self.shouldFocus else {
+                throw DesktopActionFailure.preDispatchRefusal(
+                    reason: self.foreground ? .invalidRequest : .foregroundConsentRequired,
+                    message: "Menu clicks with a window selector require automatic foreground focus.",
+                    hint: "Use --foreground without --no-auto-focus to focus the selected window before clicking."
+                )
             }
         }
 

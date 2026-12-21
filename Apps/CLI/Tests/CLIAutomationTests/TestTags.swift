@@ -41,29 +41,41 @@ extension Tag {
     @Tag static var requiresNetwork: Self
 }
 
-@preconcurrency
-enum CLITestEnvironment {
-    @preconcurrency
-    @inline(__always)
-    private nonisolated static func flag(_ key: String) -> Bool {
-        ProcessInfo.processInfo.environment[key]?.lowercased() == "true"
+nonisolated struct CLITestEnvironment {
+    let allowsRead: Bool
+    let allowsActions: Bool
+    let allowsDisplayCapture: Bool
+
+    init(environment: [String: String]) {
+        #if PEEKABOO_SKIP_AUTOMATION
+        self.allowsRead = false
+        self.allowsActions = false
+        #else
+        func flag(_ key: String) -> Bool {
+            environment[key]?.lowercased() == "true"
+        }
+
+        let all = flag("RUN_AUTOMATION_TESTS") || flag("RUN_LOCAL_TESTS")
+        self.allowsRead = all || flag("RUN_AUTOMATION_READ")
+        self.allowsActions = all || flag("RUN_AUTOMATION_ACTIONS")
+        #endif
+        self.allowsDisplayCapture = self.allowsActions && environment["PEEKABOO_INCLUDE_AMBIENT_STATE_TESTS"] == "true"
     }
 
-    @preconcurrency
-    private nonisolated(unsafe) static var runAutomationTests: Bool {
-        flag("RUN_AUTOMATION_TESTS")
+    private static var current: Self {
+        Self(environment: ProcessInfo.processInfo.environment)
     }
 
-    @preconcurrency nonisolated(unsafe) static var runAutomationRead: Bool {
-        runAutomationTests || flag("RUN_AUTOMATION_READ") || flag("RUN_LOCAL_TESTS")
+    static var runAutomationRead: Bool {
+        self.current.allowsRead
     }
 
-    @preconcurrency nonisolated(unsafe) static var runAutomationActions: Bool {
-        runAutomationTests || flag("RUN_AUTOMATION_ACTIONS") || flag("RUN_LOCAL_TESTS")
+    static var runAutomationActions: Bool {
+        self.current.allowsActions
     }
 
-    @preconcurrency nonisolated(unsafe) static var runAutomationScenarios: Bool {
-        runAutomationRead || runAutomationActions
+    static var runDisplayCapture: Bool {
+        self.current.allowsDisplayCapture
     }
 }
 
