@@ -43,7 +43,7 @@ enum BrowserMCPPageRoutingContract {
 
     typealias ActionSemantics = BrowserToolActionSemantics
 
-    static let dependencyVersion = "1.16.0"
+    static let dependencyVersion = "1.17.0"
 
     // CSS responses introduce nested element references that do not yet have an opaque-reference projection.
     // chrome-devtools-mcp-contract:unsupported-response-begin
@@ -60,6 +60,7 @@ enum BrowserMCPPageRoutingContract {
         "mock_network",
         "navigate",
         "open_devtools",
+        "performance_analyze_custom_track",
         "remove_network_mock",
         "resolve_devtools_comment",
         "reveal_in_devtools",
@@ -158,6 +159,7 @@ enum BrowserMCPPageRoutingContract {
         "mock_network",
         "navigate_page",
         "open_devtools",
+        "performance_analyze_custom_track",
         "performance_analyze_insight",
         "performance_start_trace",
         "performance_stop_trace",
@@ -259,6 +261,7 @@ enum BrowserMCPPageRoutingContract {
     static func unsupportedArgument(for toolName: String, arguments: [String: Any]) -> String? {
         switch toolName {
         case "evaluate_script" where arguments["sourcePath"] != nil: "sourcePath"
+        case "screencast_start" where arguments["browserWindow"] != nil: "browserWindow"
         case "take_snapshot" where arguments["selector"] != nil: "selector"
         default: nil
         }
