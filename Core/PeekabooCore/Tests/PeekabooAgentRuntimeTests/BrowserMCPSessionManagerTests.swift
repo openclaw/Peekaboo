@@ -2906,18 +2906,18 @@ struct BrowserMCPSessionManagerTests {
         }
 
         let first = Task { @MainActor in
-            try await agent.executeWithoutStreaming(
+            try await agent.executeSession(
                 context: context(generation: firstGeneration),
-                model: model)
+                model: model, streaming: false)
         }
         await openBarrier.waitUntilBlocked()
         #expect(agent.agentSessionBrowserExecutionGenerations[sessionID] == [firstGeneration])
 
         let cancelledPeer = Task { @MainActor in
             do {
-                _ = try await agent.executeWithoutStreaming(
+                _ = try await agent.executeSession(
                     context: context(generation: secondGeneration),
-                    model: model)
+                    model: model, streaming: false)
                 Issue.record("Expected the peer browser acquisition to be cancelled")
                 return false
             } catch is CancellationError {
@@ -3152,13 +3152,8 @@ struct BrowserMCPSessionManagerTests {
             toolExecutionAuthority: .backgroundOnly,
             provider: provider,
             executionGeneration: generation)
-        let result: AgentExecutionResult = if streaming {
-            try await agent.executeWithStreaming(
-                context: context, model: model, maxSteps: 2, enhancementOptions: .minimal)
-        } else {
-            try await agent.executeWithoutStreaming(
-                context: context, model: model, maxSteps: 2, enhancementOptions: .minimal)
-        }
+        let result = try await agent.executeSession(
+            context: context, model: model, streaming: streaming, maxSteps: 2, enhancementOptions: .minimal)
 
         #expect(provider.catalogRequests.count == 2)
         for request in provider.catalogRequests {
@@ -3222,13 +3217,8 @@ struct BrowserMCPSessionManagerTests {
             executionGeneration: generation)
 
         await #expect(throws: AgentCatalogProviderFailure.self) {
-            if streaming {
-                _ = try await agent.executeWithStreaming(
-                    context: context, model: model, maxSteps: 2, enhancementOptions: .minimal)
-            } else {
-                _ = try await agent.executeWithoutStreaming(
-                    context: context, model: model, maxSteps: 2, enhancementOptions: .minimal)
-            }
+            _ = try await agent.executeSession(
+                context: context, model: model, streaming: streaming, maxSteps: 2, enhancementOptions: .minimal)
         }
 
         #expect(provider.catalogRequests.count == 1)
@@ -3732,17 +3722,8 @@ struct BrowserMCPSessionManagerTests {
             executionGeneration: executionGeneration)
 
         await #expect(throws: PeekabooError.self) {
-            if streaming {
-                _ = try await agent.executeWithStreaming(
-                    context: context,
-                    model: .anthropic(.sonnet45),
-                    maxSteps: 0)
-            } else {
-                _ = try await agent.executeWithoutStreaming(
-                    context: context,
-                    model: .anthropic(.sonnet45),
-                    maxSteps: 0)
-            }
+            _ = try await agent.executeSession(
+                context: context, model: .anthropic(.sonnet45), streaming: streaming, maxSteps: 0)
         }
 
         #expect(agent.agentSessionExecutionGenerations[sessionID] == nil)
