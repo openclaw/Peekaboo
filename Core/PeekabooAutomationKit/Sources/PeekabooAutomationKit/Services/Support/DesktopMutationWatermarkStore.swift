@@ -39,6 +39,12 @@ public final class DesktopMutationWatermarkStore: @unchecked Sendable {
         var cutoff: Date {
             Date(timeIntervalSinceReferenceDate: self.cutoffReferenceDateSeconds)
         }
+
+        var shadow: LegacyShadow {
+            LegacyShadow(
+                cutoffReferenceDateSeconds: self.cutoffReferenceDateSeconds,
+                completionGeneration: self.completionGeneration ?? 0)
+        }
     }
 
     private struct PendingMutationRecord: Codable {
@@ -65,8 +71,14 @@ public final class DesktopMutationWatermarkStore: @unchecked Sendable {
     }
 
     private struct LegacyShadow: Codable, Equatable {
+        static let empty = LegacyShadow(cutoffReferenceDateSeconds: nil, completionGeneration: 0)
+
         let cutoffReferenceDateSeconds: TimeInterval?
         let completionGeneration: UInt64
+
+        var cutoff: Date? {
+            self.cutoffReferenceDateSeconds.map { Date(timeIntervalSinceReferenceDate: $0) }
+        }
     }
 
     private struct ScopedLedger: Codable {
@@ -83,7 +95,7 @@ public final class DesktopMutationWatermarkStore: @unchecked Sendable {
             globalExclusive: nil,
             processes: [:],
             windows: [:],
-            legacyShadow: LegacyShadow(cutoffReferenceDateSeconds: nil, completionGeneration: 0))
+            legacyShadow: .empty)
     }
 
     private enum PendingMutationResolution: Codable {
@@ -107,6 +119,7 @@ public final class DesktopMutationWatermarkStore: @unchecked Sendable {
     private let pendingDirectoryURL: URL
     let scopedLedgerURL: URL
     private let processStartIdentityProvider: @Sendable (pid_t) -> UInt64?
+    private let watermarkReader: @Sendable (URL) throws -> Data
     private let pendingRecordRemover: @Sendable (URL) throws -> Void
 
     public convenience init() {
@@ -120,12 +133,14 @@ public final class DesktopMutationWatermarkStore: @unchecked Sendable {
         self.pendingDirectoryURL = directoryURL.appendingPathComponent(Self.pendingDirectoryName, isDirectory: true)
         self.scopedLedgerURL = directoryURL.appendingPathComponent(Self.scopedLedgerFileName, isDirectory: false)
         self.processStartIdentityProvider = SystemIdentityResolver.processStartIdentity
+        self.watermarkReader = { try Data(contentsOf: $0) }
         self.pendingRecordRemover = { try FileManager.default.removeItem(at: $0) }
     }
 
     init(
         directoryURL: URL,
         processStartIdentityProvider: @escaping @Sendable (pid_t) -> UInt64?,
+        watermarkReader: @escaping @Sendable (URL) throws -> Data = { try Data(contentsOf: $0) },
         pendingRecordRemover: @escaping @Sendable (URL) throws -> Void = {
             try FileManager.default.removeItem(at: $0)
         })
@@ -136,6 +151,7 @@ public final class DesktopMutationWatermarkStore: @unchecked Sendable {
         self.pendingDirectoryURL = directoryURL.appendingPathComponent(Self.pendingDirectoryName, isDirectory: true)
         self.scopedLedgerURL = directoryURL.appendingPathComponent(Self.scopedLedgerFileName, isDirectory: false)
         self.processStartIdentityProvider = processStartIdentityProvider
+        self.watermarkReader = watermarkReader
         self.pendingRecordRemover = pendingRecordRemover
     }
 
@@ -160,7 +176,7 @@ public final class DesktopMutationWatermarkStore: @unchecked Sendable {
                 let hasPendingMutation = try self.hasPendingMutationUnlocked(
                     recoveredAt: now,
                     excluding: Self.visiblePendingMutationIDs)
-                let persisted = self.readUnlocked()
+                let persisted = self.currentLegacyShadowUnlocked().cutoff
                 return hasPendingMutation
                     ? max(persisted ?? now, now)
                     : persisted
@@ -186,7 +202,7 @@ public final class DesktopMutationWatermarkStore: @unchecked Sendable {
                     excluding: Self.visiblePendingMutationIDs,
                     relevantTo: target)
                 var ledger = self.readScopedLedgerUnlocked()
-                try self.reconcileForeignLegacyWriterUnlocked(ledger: &ledger)
+                try self.reconcileForeignLegacyWriterUnlocked(self.currentLegacyShadowUnlocked(), ledger: &ledger)
                 let persisted = self.relevantMark(in: ledger, for: target)?.cutoff
                 return hasPendingMutation
                     ? max(persisted ?? now, now)
@@ -208,7 +224,7 @@ public final class DesktopMutationWatermarkStore: @unchecked Sendable {
                     return false
                 }
                 var ledger = self.readScopedLedgerUnlocked()
-                try self.reconcileForeignLegacyWriterUnlocked(ledger: &ledger)
+                try self.reconcileForeignLegacyWriterUnlocked(self.currentLegacyShadowUnlocked(), ledger: &ledger)
                 return self.relevantGeneration(in: ledger, for: fence.target) == fence.relevantGeneration
             }
         } catch {
@@ -222,7 +238,7 @@ public final class DesktopMutationWatermarkStore: @unchecked Sendable {
     private func effectiveWatermarkLockless() -> Date? {
         let now = Date()
         let excludedMutationIDs = Self.visiblePendingMutationIDs
-        var effective = self.readUnlocked()
+        var effective = self.currentLegacyShadowUnlocked().cutoff
         // An absent pending directory means no in-flight mutations (matches the locked reader).
         guard FileManager.default.fileExists(atPath: self.pendingDirectoryURL.path) else {
             return effective
@@ -331,7 +347,7 @@ public final class DesktopMutationWatermarkStore: @unchecked Sendable {
             attributes: [.posixPermissions: NSNumber(value: S_IRWXU)])
         _ = try self.hasPendingMutationUnlocked(recoveredAt: Date())
         var ledger = self.readScopedLedgerUnlocked()
-        try self.reconcileForeignLegacyWriterUnlocked(ledger: &ledger)
+        try self.reconcileForeignLegacyWriterUnlocked(self.currentLegacyShadowUnlocked(), ledger: &ledger)
         let mutation = PendingMutation(
             id: UUID(),
             startedAt: startedAt,
@@ -365,7 +381,8 @@ public final class DesktopMutationWatermarkStore: @unchecked Sendable {
                 excluding: mutation,
                 relevantTo: mutation.target)
             var ledger = self.readScopedLedgerUnlocked()
-            try self.reconcileForeignLegacyWriterUnlocked(ledger: &ledger)
+            let legacy = self.currentLegacyShadowUnlocked()
+            try self.reconcileForeignLegacyWriterUnlocked(legacy, ledger: &ledger)
             let relevantGenerationBeforeCompletion = self.relevantGeneration(
                 in: ledger,
                 for: mutation.target)
@@ -373,13 +390,14 @@ public final class DesktopMutationWatermarkStore: @unchecked Sendable {
                 relevantGenerationBeforeCompletion == mutation.relevantGenerationAtStart &&
                 relevantGenerationBeforeCompletion < UInt64.max
             let url = self.pendingMutationURL(for: mutation)
-            let targetGeneration = self.nextCompletionGenerationUnlocked(ledger: ledger)
+            let targetGeneration = Self.nextCompletionGeneration(legacy: legacy, ledger: ledger)
             try self.writeResolvedPendingRecordUnlocked(
                 mutation,
                 resolution: .completed(
                     cutoffReferenceDateSeconds: cutoff.timeIntervalSinceReferenceDate,
                     completionGeneration: targetGeneration))
-            let next = try self.writeUnlocked(
+            let published = try self.writeUnlocked(
+                legacy: legacy,
                 through: cutoff,
                 minimumCompletionGeneration: targetGeneration)
             self.apply(
@@ -387,11 +405,11 @@ public final class DesktopMutationWatermarkStore: @unchecked Sendable {
                 cutoff: cutoff,
                 generation: targetGeneration,
                 to: &ledger)
-            ledger.legacyShadow = self.currentLegacyShadowUnlocked()
+            ledger.legacyShadow = published.shadow
             try self.writeScopedLedgerUnlocked(ledger)
             self.removeResolvedPendingRecordBestEffort(at: url)
             return MutationCompletion(
-                cutoff: next,
+                cutoff: published.cutoff,
                 allowsObservationPreservation: allowsObservationPreservation,
                 preservationFence: PreservationFence(
                     target: mutation.target,
@@ -417,30 +435,32 @@ public final class DesktopMutationWatermarkStore: @unchecked Sendable {
         try self.withLock(operation: LOCK_EX) {
             _ = try self.hasPendingMutationUnlocked(recoveredAt: Date())
             var ledger = self.readScopedLedgerUnlocked()
-            try self.reconcileForeignLegacyWriterUnlocked(ledger: &ledger)
+            let legacy = self.currentLegacyShadowUnlocked()
+            try self.reconcileForeignLegacyWriterUnlocked(legacy, ledger: &ledger)
             if let current = self.relevantMark(in: ledger, for: target)?.cutoff, cutoff <= current {
                 return current
             }
-            let generation = self.nextCompletionGenerationUnlocked(ledger: ledger)
-            let aggregate = try self.writeUnlocked(
+            let generation = Self.nextCompletionGeneration(legacy: legacy, ledger: ledger)
+            let published = try self.writeUnlocked(
+                legacy: legacy,
                 through: cutoff,
                 minimumCompletionGeneration: generation)
             self.apply(target: target, cutoff: cutoff, generation: generation, to: &ledger)
-            ledger.legacyShadow = self.currentLegacyShadowUnlocked()
+            ledger.legacyShadow = published.shadow
             try self.writeScopedLedgerUnlocked(ledger)
             return target == .global
-                ? aggregate
+                ? published.cutoff
                 : self.relevantMark(in: ledger, for: target)?.cutoff ?? cutoff
         }
     }
 
     private func writeUnlocked(
+        legacy: LegacyShadow,
         through cutoff: Date,
-        minimumCompletionGeneration: UInt64? = nil) throws -> Date
+        minimumCompletionGeneration: UInt64) throws -> Record
     {
-        let next = max(self.readUnlocked() ?? cutoff, cutoff)
-        let currentGeneration = self.readCompletionGenerationUnlocked()
-        let nextGeneration = max(currentGeneration, minimumCompletionGeneration ?? 0)
+        let next = max(legacy.cutoff ?? cutoff, cutoff)
+        let nextGeneration = max(legacy.completionGeneration, minimumCompletionGeneration)
         let record = Record(
             version: Self.currentVersion,
             cutoffReferenceDateSeconds: next.timeIntervalSinceReferenceDate,
@@ -450,13 +470,11 @@ public final class DesktopMutationWatermarkStore: @unchecked Sendable {
         try FileManager.default.setAttributes(
             [.posixPermissions: NSNumber(value: S_IRUSR | S_IWUSR)],
             ofItemAtPath: self.watermarkURL.path)
-        return next
+        return record
     }
 
-    private func nextCompletionGenerationUnlocked(ledger: ScopedLedger) -> UInt64 {
-        let current = max(
-            self.readCompletionGenerationUnlocked(),
-            ledger.aggregate?.generation ?? 0)
+    private static func nextCompletionGeneration(legacy: LegacyShadow, ledger: ScopedLedger) -> UInt64 {
+        let current = max(legacy.completionGeneration, ledger.aggregate?.generation ?? 0)
         return current < UInt64.max ? current + 1 : current
     }
 
@@ -481,24 +499,31 @@ public final class DesktopMutationWatermarkStore: @unchecked Sendable {
     }
 
     private func currentLegacyShadowUnlocked() -> LegacyShadow {
-        guard let data = try? Data(contentsOf: self.watermarkURL),
-              let record = try? JSONDecoder().decode(Record.self, from: data),
-              record.version == Self.currentVersion
-        else {
-            return LegacyShadow(
-                cutoffReferenceDateSeconds: self.readUnlocked()?.timeIntervalSinceReferenceDate,
-                completionGeneration: 0)
+        if let data = try? self.watermarkReader(self.watermarkURL),
+           let record = try? JSONDecoder().decode(Record.self, from: data),
+           record.version == Self.currentVersion
+        {
+            return record.shadow
         }
-        return LegacyShadow(
-            cutoffReferenceDateSeconds: record.cutoffReferenceDateSeconds,
-            completionGeneration: record.completionGeneration ?? 0)
+
+        // A corrupt watermark still marks a real past boundary, so approximate it with the file's
+        // own timestamps. If even those are unreadable, fail open instead of hiding every snapshot.
+        guard FileManager.default.fileExists(atPath: self.watermarkURL.path) else {
+            return .empty
+        }
+        self.logger.error("Desktop mutation watermark is unreadable; using its file timestamp instead")
+        let values = try? self.watermarkURL.resourceValues(forKeys: [
+            .contentModificationDateKey,
+            .creationDateKey,
+        ])
+        let cutoff = values?.contentModificationDate ?? values?.creationDate
+        return LegacyShadow(cutoffReferenceDateSeconds: cutoff?.timeIntervalSinceReferenceDate, completionGeneration: 0)
     }
 
-    private func reconcileForeignLegacyWriterUnlocked(ledger: inout ScopedLedger) throws {
-        let legacy = self.currentLegacyShadowUnlocked()
+    private func reconcileForeignLegacyWriterUnlocked(_ legacy: LegacyShadow, ledger: inout ScopedLedger) throws {
         guard legacy != ledger.legacyShadow else { return }
 
-        if let seconds = legacy.cutoffReferenceDateSeconds {
+        if let cutoff = legacy.cutoff {
             let nextGeneration: UInt64
             let aggregateGeneration = ledger.aggregate?.generation ?? 0
             if legacy.completionGeneration > aggregateGeneration {
@@ -510,7 +535,7 @@ public final class DesktopMutationWatermarkStore: @unchecked Sendable {
             }
             self.apply(
                 target: .global,
-                cutoff: Date(timeIntervalSinceReferenceDate: seconds),
+                cutoff: cutoff,
                 generation: nextGeneration,
                 to: &ledger)
         }
@@ -646,25 +671,25 @@ public final class DesktopMutationWatermarkStore: @unchecked Sendable {
         case let .completed(cutoffReferenceDateSeconds, completionGeneration):
             let cutoff = Date(timeIntervalSinceReferenceDate: cutoffReferenceDateSeconds)
             var ledger = self.readScopedLedgerUnlocked()
-            let legacyBeforeRecovery = self.currentLegacyShadowUnlocked()
-            let legacyBelongsToThisJournal = legacyBeforeRecovery.completionGeneration == completionGeneration &&
-                legacyBeforeRecovery.cutoffReferenceDateSeconds == cutoffReferenceDateSeconds
-            if legacyBeforeRecovery != ledger.legacyShadow, !legacyBelongsToThisJournal {
-                try self.reconcileForeignLegacyWriterUnlocked(ledger: &ledger)
+            var legacy = self.currentLegacyShadowUnlocked()
+            let legacyBelongsToThisJournal = legacy.completionGeneration == completionGeneration &&
+                legacy.cutoffReferenceDateSeconds == cutoffReferenceDateSeconds
+            if !legacyBelongsToThisJournal {
+                try self.reconcileForeignLegacyWriterUnlocked(legacy, ledger: &ledger)
             }
-            let persistedCutoff = self.readUnlocked()
-            let persistedGeneration = self.readCompletionGenerationUnlocked()
-            if persistedCutoff == nil || persistedCutoff! < cutoff || persistedGeneration < completionGeneration {
-                _ = try self.writeUnlocked(
+            let needsCutoff = legacy.cutoff.map { $0 < cutoff } ?? true
+            if needsCutoff || legacy.completionGeneration < completionGeneration {
+                legacy = try self.writeUnlocked(
+                    legacy: legacy,
                     through: cutoff,
-                    minimumCompletionGeneration: completionGeneration)
+                    minimumCompletionGeneration: completionGeneration).shadow
             }
             self.apply(
                 target: record.target ?? .global,
                 cutoff: cutoff,
                 generation: completionGeneration,
                 to: &ledger)
-            ledger.legacyShadow = self.currentLegacyShadowUnlocked()
+            ledger.legacyShadow = legacy
             try self.writeScopedLedgerUnlocked(ledger)
         case .canceled:
             break
@@ -680,33 +705,6 @@ public final class DesktopMutationWatermarkStore: @unchecked Sendable {
             self.logger.warning(
                 "Resolved desktop mutation record cleanup will be retried: \(error.localizedDescription)")
         }
-    }
-
-    private func readUnlocked() -> Date? {
-        guard FileManager.default.fileExists(atPath: self.watermarkURL.path) else { return nil }
-        if let data = try? Data(contentsOf: self.watermarkURL),
-           let record = try? JSONDecoder().decode(Record.self, from: data),
-           record.version == Self.currentVersion
-        {
-            return record.cutoff
-        }
-
-        // A corrupt watermark still marks a real past boundary, so approximate it with the file's
-        // own timestamps. If even those are unreadable, fail open instead of hiding every snapshot.
-        self.logger.error("Desktop mutation watermark is unreadable; using its file timestamp instead")
-        let values = try? self.watermarkURL.resourceValues(forKeys: [
-            .contentModificationDateKey,
-            .creationDateKey,
-        ])
-        return values?.contentModificationDate ?? values?.creationDate
-    }
-
-    private func readCompletionGenerationUnlocked() -> UInt64 {
-        guard let data = try? Data(contentsOf: self.watermarkURL),
-              let record = try? JSONDecoder().decode(Record.self, from: data),
-              record.version == Self.currentVersion
-        else { return 0 }
-        return record.completionGeneration ?? 0
     }
 
     private func hasPendingMutationUnlocked(
@@ -800,7 +798,8 @@ public final class DesktopMutationWatermarkStore: @unchecked Sendable {
         recoveredAt: Date) throws
     {
         let ledger = self.readScopedLedgerUnlocked()
-        let completionGeneration = self.nextCompletionGenerationUnlocked(ledger: ledger)
+        let legacy = self.currentLegacyShadowUnlocked()
+        let completionGeneration = Self.nextCompletionGeneration(legacy: legacy, ledger: ledger)
         let resolved = PendingMutationRecord(
             version: record.version,
             ownerProcessIdentifier: record.ownerProcessIdentifier,

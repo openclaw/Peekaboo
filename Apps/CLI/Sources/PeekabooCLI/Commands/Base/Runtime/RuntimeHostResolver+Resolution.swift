@@ -13,6 +13,14 @@ extension RuntimeHostResolver {
         struct Entry {
             let client: PeekabooBridgeClient
             let response: PeekabooBridgeHandshakeResponse
+
+            func reusableDaemonStatus() async -> PeekabooDaemonStatus? {
+                guard var status = try? await self.client.daemonStatus(),
+                      DaemonControlClient.isReusableDaemonStatus(status)
+                else { return nil }
+                status.trustMode = self.response.trustMode
+                return status
+            }
         }
 
         let identity: PeekabooBridgeClientIdentity
@@ -88,6 +96,12 @@ extension RuntimeHostResolver {
         ) -> Entry? {
             guard self.isBound(to: identity) else { return nil }
             return self.entriesBySocketPath[Self.standardizedSocketPath(candidate.socketPath)]
+        }
+
+        func invalidate(socketPath: String) {
+            let path = Self.standardizedSocketPath(socketPath)
+            self.entriesBySocketPath.removeValue(forKey: path)
+            self.failuresBySocketPath.removeValue(forKey: path)
         }
 
         private func isBound(to identity: PeekabooBridgeClientIdentity) -> Bool {
@@ -267,6 +281,12 @@ extension RuntimeHostResolver {
         }
         guard !requiresReusableHost || reusableDaemonStatus != nil else {
             return .rejected(.reusableDaemonUnavailable)
+        }
+
+        if let pid = reusableDaemonStatus?.pid,
+           let host = handshake.hostIdentity,
+           pid != host.processIdentifier {
+            return .rejected(.reusableDaemonIdentityUnavailable)
         }
 
         if candidate.requiresValidatedHistoricalDaemon {

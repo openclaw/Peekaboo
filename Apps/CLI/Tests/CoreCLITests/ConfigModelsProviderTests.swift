@@ -77,6 +77,9 @@ struct ConfigModelsProviderTests {
                 from: Data(output.utf8)
             )
             #expect(response.success)
+            #expect(!output.contains("\"error\""))
+            #expect(response.data.providerId == "openai-proxy")
+            #expect(response.data.source == "configuration")
             #expect(response.data.saved)
             #expect(response.data.models == ["configured-model"])
 
@@ -91,13 +94,14 @@ struct ConfigModelsProviderTests {
         }
     }
 
-    @Test
-    func `Discover save JSON preserves tool opt-in and defaults new models safely`() async throws {
+    @Test(arguments: [false, true], [false, true])
+    func `Discovery lists unique models in provider order and preserves tool opt-in on save`(
+        save: Bool, duplicates: Bool
+    ) async throws {
         try await self.withTempConfigDir {
-            let server = try await ModelsProviderHTTPServer.start(
-                statusCode: 200,
-                body: #"{"data":[{"id":"configured-model"},{"id":"new-model"}]}"#
-            )
+            let models = #"{"id":"new-model"},{"id":"configured-model"}"#
+            let body = duplicates ? #"{"data":[\#(models),\#(models)]}"# : #"{"data":[\#(models)]}"#
+            let server = try await ModelsProviderHTTPServer.start(statusCode: 200, body: body)
             defer { server.stop() }
 
             let model = Configuration.ModelDefinition(
@@ -118,7 +122,7 @@ struct ConfigModelsProviderTests {
             var command = ConfigCommand.ModelsProviderCommand()
             command.providerId = "openai-proxy"
             command.discover = true
-            command.save = true
+            command.save = save
             let output = try await captureStandardOutputText {
                 try await command.run(using: self.makeRuntime(jsonOutput: true))
             }
@@ -128,9 +132,13 @@ struct ConfigModelsProviderTests {
                 from: Data(output.utf8)
             )
             #expect(response.success, "Command output: \(output)")
-            #expect(response.data.saved)
-            #expect(Set(response.data.models) == ["configured-model", "new-model"])
+            #expect(!output.contains("\"error\""))
+            #expect(response.data.providerId == "openai-proxy")
+            #expect(response.data.source == "api")
+            #expect(response.data.saved == save)
+            #expect(response.data.models == ["new-model", "configured-model"])
             #expect(!output.contains("[ok]"))
+            #expect(server.acceptedRequestCount == 1)
 
             let savedProvider = try #require(
                 PeekabooCore.ConfigurationManager.shared.getCustomProvider(id: "openai-proxy")
@@ -142,6 +150,11 @@ struct ConfigModelsProviderTests {
             #expect(savedExisting.supportsVision == false)
             #expect(savedExisting.parameters == ["reasoning": "high"])
 
+            guard save else {
+                #expect(savedProvider.models?.count == 1)
+                return
+            }
+            #expect(savedProvider.models?.count == 2)
             let savedNew = try #require(savedProvider.models?["new-model"])
             #expect(savedNew.name == "new-model")
             #expect(savedNew.maxTokens == nil)
@@ -151,13 +164,18 @@ struct ConfigModelsProviderTests {
         }
     }
 
-    @Test
-    func `Discover API error never saves models`() async throws {
+    @Test(arguments: [
+        (500, #"{"error":"mock failure"}"#, "test-key", "mock failure"),
+        (500, "", "test-key", "HTTP 500"),
+        (200, #"{"data":[{"id":"new"},{"id":""}]}"#, "test-key", "empty model ID"),
+        (200, #"{"data":[{"id":"  "}]}"#, "test-key", "empty model ID"),
+        (200, #"{"data":[]}"#, "${PEEKABOO_TEST_MISSING_MODEL_KEY}", "API key not found"),
+    ])
+    func `Discovery failures return structured errors and never save models`(
+        statusCode: Int, body: String, apiKey: String, expectedMessage: String
+    ) async throws {
         try await self.withTempConfigDir {
-            let server = try await ModelsProviderHTTPServer.start(
-                statusCode: 500,
-                body: #"{"error":"mock failure"}"#
-            )
+            let server = try await ModelsProviderHTTPServer.start(statusCode: statusCode, body: body)
             defer { server.stop() }
 
             let model = Configuration.ModelDefinition(
@@ -169,10 +187,12 @@ struct ConfigModelsProviderTests {
             let provider = Configuration.CustomProvider(
                 name: "OpenAI Proxy",
                 type: .openai,
-                options: .init(baseURL: server.baseURL, apiKey: "test-key"),
+                options: .init(baseURL: server.baseURL, apiKey: apiKey),
                 models: ["configured-model": model]
             )
             try PeekabooCore.ConfigurationManager.shared.addCustomProvider(provider, id: "openai-proxy")
+            let configURL = URL(fileURLWithPath: PeekabooCore.ConfigurationManager.configPath)
+            let original = try Data(contentsOf: configURL)
 
             var command = ConfigCommand.ModelsProviderCommand()
             command.providerId = "openai-proxy"
@@ -190,7 +210,15 @@ struct ConfigModelsProviderTests {
                 from: Data(output.utf8)
             )
             #expect(!response.success)
+            #expect(response.data.providerId == "openai-proxy")
+            #expect(response.data.source == "api")
+            #expect(response.data.models.isEmpty)
             #expect(!response.data.saved)
+            #expect(response.error?.code == "MODEL_DISCOVERY_FAILED")
+            #expect(response.error?.message.contains(expectedMessage) == true)
+            #expect(response.data.error == response.error?.message)
+            #expect(server.acceptedRequestCount == (apiKey == "test-key" ? 1 : 0))
+            #expect(try Data(contentsOf: configURL) == original)
 
             let savedProvider = try #require(
                 PeekabooCore.ConfigurationManager.shared.getCustomProvider(id: "openai-proxy")
@@ -331,14 +359,14 @@ struct ConfigModelsProviderTests {
     }
 }
 
-private struct ModelsProviderJSONResponse: Decodable {
-    let success: Bool
-    let data: ModelsProviderJSONData
-}
+private typealias ModelsProviderJSONResponse = ResultEnvelope<ModelsProviderJSONData>
 
 private struct ModelsProviderJSONData: Decodable {
+    let providerId: String
+    let source: String
     let models: [String]
     let saved: Bool
+    let error: String?
 }
 
 private struct ProviderConnectionJSONResponse: Decodable {

@@ -902,7 +902,8 @@ extension RuntimeHostResolver {
                     candidate,
                     handshake: handshakeResponse,
                     options: options,
-                    requiredProtocolVersion: requiredProtocolVersion
+                    requiredProtocolVersion: requiredProtocolVersion,
+                    fetchReusableDaemonStatus: { _ in await cached.reusableDaemonStatus() }
                 )
                 try Task.checkCancellation()
                 guard let validation = evaluation.validation else {

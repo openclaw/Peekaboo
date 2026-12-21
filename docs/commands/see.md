@@ -21,6 +21,10 @@ than assuming fresh AX is missing or the binary is outdated. Explicit `--no-remo
 observation. There is no cached fallback.
 Pixel-only modes (`--no-elements`, raw image stdout, `area`, and `multi`) and menu-bar capture reject `--fresh`.
 
+Ordinary observations can reuse up to 16 accessibility trees per detection service for 1.5 seconds after
+collection. If an automation action invalidates the cache during a read, the next observation collects a new
+tree. A mutation reported later also rules out reuse if it happened at or after the start of the read.
+
 JSON `used_cache` is `true` for a known AX cache hit and `false` for a known uncached AX traversal. An absent field
 means the evidence is unknown or not applicable. Freshness does not mean completeness: truncated or partial trees
 retain their existing warnings and targeting restrictions. Text-selection range readback remains limited to the
@@ -168,6 +172,10 @@ text never turns missing Accessibility evidence into a false completeness claim.
 
 For agent and automation runs, pass `--path` to a known temporary file when using `see` so capture artifacts land at one exact caller-owned path. Use `peekaboo see --tree --no-screenshot --json` when you need AX metadata without a screenshot artifact.
 
+When a button has no meaningful label of its own, background inspection uses the first readable text it encounters
+up to three levels below the button before falling back to its identifier. This also applies to MCP `inspect_ui`.
+Only elements reached within the current traversal limits can supply text.
+
 Passive background observations retry one resolve-and-capture transaction when the target's exact receipt changes during capture, then fail closed if it changes again. Foreground capture, explicit web-focus fallback, and menu-opening observations never retry because they can mutate visible desktop state.
 
 Classic (`cg`) window capture excludes attached windows and checks the returned raster against the selected
@@ -207,10 +215,10 @@ Returned `ui_elements[].bounds` are clipped and translated into ROI-local logica
 Modern browsers sometimes keep keyboard focus in the omnibox, which means embedded forms never expose their `AXTextField` nodes to accessibility clients. Peekaboo does not alter focus during ordinary observation. If a browser-native AX inspection is required and DOM-based browser automation is unavailable, pass `--web-focus` (or MCP `web_focus: true`) to enable this retry:
 
 1. `peekaboo see` performs a normal accessibility traversal.
-2. If **zero** text fields are detected and web focus was explicitly enabled, the command locates the dominant `AXWebArea` (or equivalent) inside the target window and performs `AXPress`.
-3. The traversal runs **one more time**. If the web view exposes its inputs after gaining focus, they now appear in the JSON output.
+2. If the tree contains at most 20 elements and **zero** text fields, Peekaboo searches only the selected window for an `AXWebArea` or equivalent. Before sending a single `AXPress`, it checks that the web area belongs to that window and process and that the process generation and window bounds still match.
+3. After a successful press, the traversal runs **one more time**. If the web view exposes its inputs after gaining focus, they now appear in the JSON output.
 
-This fallback only runs inside the resolved window (it won’t hop between windows) and logs a debug entry when it fires. Prefer the `browser` tool for Chrome page content because its DOM/accessibility inspection does not need to focus the macOS window.
+Peekaboo skips the press if ownership is uncertain, the request is cancelled, or the detection deadline has passed. Prefer the `browser` tool for Chrome page content because its DOM/accessibility inspection does not need to focus the macOS window.
 
 ## JSON output primer
 

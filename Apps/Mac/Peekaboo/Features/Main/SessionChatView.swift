@@ -10,11 +10,10 @@ struct SessionChatView: View {
     let session: ConversationSession
     var acceptsInput = false
     @State private var inputText = ""
-    @State private var isProcessing = false
-    @State private var hasConnectionError = false
+    @State private var connectionFailure: PeekabooAgent.FailedTask?
 
-    private var isCurrentSession: Bool {
-        self.session.id == self.agent.currentSession?.id
+    private var isExecutingSession: Bool {
+        self.session.id == self.agent.currentSessionId
     }
 
     private var showsComposer: Bool {
@@ -28,7 +27,7 @@ struct SessionChatView: View {
         VStack(spacing: 0) {
             SessionChatHeader(
                 session: self.session,
-                isActive: self.isCurrentSession && self.agent.isProcessing)
+                isActive: self.isExecutingSession)
 
             Divider()
 
@@ -43,6 +42,7 @@ struct SessionChatView: View {
                         ForEach(self.session.messages) { message in
                             DetailedMessageRow(
                                 message: message,
+                                sessionId: self.session.id,
                                 activatesSessionOnRetry: SessionWindowSelection.retryActivatesSession(
                                     windowKeepsOpenedSession: self.acceptsInput))
                                 .id(message.id)
@@ -54,7 +54,7 @@ struct SessionChatView: View {
                                     value: self.session.messages.count)
                         }
 
-                        if self.isCurrentSession, self.agent.isProcessing {
+                        if self.isExecutingSession {
                             ProgressIndicatorView(agent: self.agent)
                                 .id("progress")
                                 .padding(.top, 8)
@@ -79,11 +79,17 @@ struct SessionChatView: View {
             if self.showsComposer {
                 Divider()
 
-                if self.hasConnectionError {
-                    ConnectionErrorBanner(
-                        hasConnectionError: self.$hasConnectionError,
-                        agent: self.agent,
-                        isProcessing: self.$isProcessing)
+                if let failure = self.connectionFailure {
+                    ConnectionErrorBanner {
+                        self.connectionFailure = nil
+                        Task {
+                            do {
+                                try await self.agent.retryTask(failure)
+                            } catch {
+                                self.connectionFailure = self.agent.lastFailure
+                            }
+                        }
+                    }
                     Divider()
                 }
 
@@ -103,7 +109,7 @@ struct SessionChatView: View {
                     self.submitInput()
                 }
 
-            if self.agent.isProcessing, self.isCurrentSession {
+            if self.agent.showsStop(in: self.session.id) {
                 Button(action: {
                     self.agent.cancelCurrentTask()
                 }, label: {
@@ -127,7 +133,7 @@ struct SessionChatView: View {
     }
 
     private var placeholderText: String {
-        if self.agent.isProcessing, self.isCurrentSession {
+        if self.isExecutingSession {
             "Ask a follow-up question..."
         } else {
             "Ask Peekaboo..."
@@ -142,39 +148,17 @@ struct SessionChatView: View {
 
         self.inputText = ""
 
-        if self.agent.isProcessing, self.isCurrentSession {
-            // The runner records this follow-up. Do not add it here too.
-            Task {
-                do {
-                    try await self.runTask(trimmedInput)
-                } catch {
-                    print("Failed to execute follow-up: \(error)")
+        self.connectionFailure = nil
+        Task {
+            do {
+                try await self.agent.executeTask(trimmedInput, in: self.session)
+            } catch {
+                let errorMessage = error.localizedDescription
+                if errorMessage.contains("network") || errorMessage.contains("connection") {
+                    self.connectionFailure = self.agent.lastFailure
                 }
+                print("Task error: \(errorMessage)")
             }
-        } else {
-            Task {
-                self.isProcessing = true
-                defer { isProcessing = false }
-
-                do {
-                    try await self.runTask(trimmedInput)
-                } catch {
-                    let errorMessage = error.localizedDescription
-                    if errorMessage.contains("network") || errorMessage.contains("connection") {
-                        self.hasConnectionError = true
-                    }
-                    // Error is already added to session by agent
-                    print("Task error: \(errorMessage)")
-                }
-            }
-        }
-    }
-
-    private func runTask(_ text: String) async throws {
-        if self.acceptsInput, self.session.id != self.agent.currentSession?.id {
-            try await self.agent.executeTask(text, in: self.session)
-        } else {
-            try await self.agent.executeTask(text)
         }
     }
 }
@@ -286,10 +270,7 @@ struct SessionChatHeader: View {
 // MARK: - Connection Error Banner
 
 struct ConnectionErrorBanner: View {
-    @Environment(SessionStore.self) private var sessionStore
-    @Binding var hasConnectionError: Bool
-    let agent: PeekabooAgent
-    @Binding var isProcessing: Bool
+    let retry: () -> Void
 
     var body: some View {
         HStack {
@@ -302,33 +283,9 @@ struct ConnectionErrorBanner: View {
 
             Spacer()
 
-            Button("Retry") {
-                self.hasConnectionError = false
-
-                if let lastTask = agent.lastTask {
-                    // Retry where the failed task ran; the banner may belong to another chat.
-                    let retrySession = self.agent.lastTaskSessionId.flatMap { id in
-                        self.sessionStore.sessions.first { $0.id == id }
-                    }
-                    Task {
-                        self.isProcessing = true
-                        defer { isProcessing = false }
-
-                        do {
-                            if let retrySession {
-                                try await self.agent.executeTask(lastTask, in: retrySession)
-                            } else {
-                                try await self.agent.executeTask(lastTask)
-                            }
-                            self.hasConnectionError = false
-                        } catch {
-                            self.hasConnectionError = true
-                        }
-                    }
-                }
-            }
-            .buttonStyle(.link)
-            .foregroundColor(.red)
+            Button("Retry", action: self.retry)
+                .buttonStyle(.link)
+                .foregroundColor(.red)
         }
         .padding(.horizontal)
         .padding(.vertical, 8)

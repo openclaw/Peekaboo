@@ -34,6 +34,8 @@ read_when:
 - Provider management commands share the same validation helpers: IDs must match `^[A-Za-z0-9-_]+$`, and provider types are limited to `.openai` or `.anthropic`. Non-secret headers passed via `--headers KEY:VALUE,…` are parsed into a `[String:String]` dictionary before being serialized back to disk.
 - `provider test` contacts the actual endpoint (respecting proxy, TLS, and custom headers). `provider models` reads configured models without a network request unless `--discover` is passed.
 - `provider models --save` preserves existing model capabilities and saves newly discovered models with `supportsTools: false`; enable tool calling in `config.json` only after verifying the endpoint supports it.
+- `provider models --discover` lists each model ID once, in the order the provider first returned it. An empty or whitespace-only ID fails the entire discovery and leaves the configuration unchanged.
+- With `provider models --json`, success omits both `error` and `data.error`. Discovery failures exit with status 1 and return `success: false`, `error.code: "MODEL_DISCOVERY_FAILED"` and `error.message`. The `data` object retains `providerId`, `source: "api"`, `models: []`, `saved: false` and the original error text in `data.error`.
 - All subcommands are `RuntimeOptionsConfigurable`, so global `--json` or `--verbose` flags work uniformly (handy when you script config changes).
 
 ## Examples

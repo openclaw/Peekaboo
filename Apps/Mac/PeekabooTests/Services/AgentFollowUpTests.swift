@@ -108,8 +108,8 @@ struct AgentFollowUpTests {
             settings: makeTestSettings(),
             sessionStore: store,
             services: PeekabooServices(initializeAgentService: false),
-            taskRunner: { text in
-                try await gate.enter(text)
+            taskRunner: { text, sessionId, delegate in
+                try await gate.enter(text, sessionId: sessionId, delegate: delegate)
                 return sampleFollowUpResult(text)
             })
 
@@ -144,9 +144,9 @@ struct AgentFollowUpTests {
         gate.release("other chat")
         _ = await running.result
 
-        #expect(agent.lastTask == "other chat")
-        #expect(agent.lastTaskSessionId == other.id)
-        #expect(agent.lastTaskSessionId != first?.id)
+        #expect(agent.lastFailure?.task == "other chat")
+        #expect(agent.lastFailure?.sessionId == other.id)
+        #expect(agent.lastFailure?.sessionId != first?.id)
     }
 
     @Test
@@ -432,8 +432,9 @@ struct AgentFollowUpTests {
         let first = Task { try await agent.executeTask("first") }
         await gate.waitUntilEntered("first")
         try await agent.executeTask("second")
-        agent.handleAgentEvent(.thinkingMessage(content: "planning the reply"))
-        agent.handleAgentEvent(.assistantMessage(content: "partial"))
+        let delegate = try #require(gate.delegates["first"])
+        delegate.agentDidEmitEvent(.thinkingMessage(content: "planning the reply"))
+        delegate.agentDidEmitEvent(.assistantMessage(content: "partial"))
 
         gate.release("first")
         await gate.waitUntilEntered("second")
@@ -464,7 +465,8 @@ struct AgentFollowUpTests {
         try await agent.executeTask("three")
         gate.release("one")
         await gate.waitUntilEntered("two")
-        agent.handleAgentEvent(.assistantMessage(content: "partial-two"))
+        let delegate = try #require(gate.delegates["two"])
+        delegate.agentDidEmitEvent(.assistantMessage(content: "partial-two"))
         gate.release("two")
         await gate.waitUntilEntered("three")
         gate.release("three")
@@ -494,20 +496,198 @@ struct AgentFollowUpTests {
         try await agent.executeTask("second")
         gate.release("first")
         await gate.waitUntilEntered("second")
-        #expect(agent.lastTask == "first")
-        #expect(agent.lastTaskSessionId == sessionID)
+        #expect(agent.lastFailure?.task == "first")
+        #expect(agent.lastFailure?.sessionId == sessionID)
         gate.release("second")
         _ = await first.result
 
-        #expect(agent.lastTask == "first")
-        #expect(agent.lastTaskSessionId == sessionID)
-        #expect(agent.lastTask != "second")
+        #expect(agent.lastFailure?.task == "first")
+        #expect(agent.lastFailure?.sessionId == sessionID)
+        #expect(agent.lastFailure?.task != "second")
+    }
+
+    enum Outcome: CaseIterable {
+        case success, failure, cancellation
+    }
+
+    @Test(arguments: Outcome.allCases)
+    func `Switching chats keeps streamed events and the outcome on the executing chat`(_ outcome: Outcome) async throws {
+        let gate = FollowUpGate()
+        let (agent, store) = makeFollowUpAgent(gate: gate, failingTexts: outcome == .failure ? ["first"] : [])
+        defer { gate.releaseAll() }
+        let original = try #require(store.currentSession)
+        let first = Task { try await agent.executeTask("first") }
+        await gate.waitUntilEntered("first")
+        let delegate = try #require(gate.delegates["first"])
+        let other = store.createSession(title: "Other")
+        #expect(agent.currentSessionId == original.id)
+        delegate.agentDidEmitEvent(.thinkingMessage(content: "planning"))
+        delegate.agentDidEmitEvent(.toolCallStarted(name: "sleep", arguments: "{}"))
+        delegate.agentDidEmitEvent(.toolCallCompleted(name: "sleep", result: "done"))
+        delegate.agentDidEmitEvent(.assistantMessage(content: "part"))
+        delegate.agentDidEmitEvent(.assistantMessage(content: "ial"))
+
+        if outcome == .cancellation {
+            agent.cancelCurrentTask()
+        } else {
+            gate.release("first")
+        }
+        let result = await first.result
+        #expect(store.currentSession?.id == other.id)
+        #expect(store.currentSession?.messages.isEmpty == true)
+        #expect(store.currentSession?.summary.isEmpty == true)
+        let session = try #require(store.sessions.first { $0.id == original.id })
+        let messages = session.messages
+        let expectedRoles: [MessageRole] = [.user, .system, .system, .assistant, .system]
+        #expect(messages.map(\.role) == expectedRoles)
+        #expect(messages.filter { $0.content.contains("planning") }.count == 1)
+        #expect(messages.flatMap(\.toolCalls).map(\.result) == ["done"])
+        #expect(messages.filter { $0.role == .assistant }.map(\.content) == ["partial"])
+        #expect(!agent.isProcessing)
+        #expect(agent.currentSessionId == nil)
+        switch outcome {
+        case .success:
+            try result.get()
+            #expect(session.summary == "first")
+            #expect(messages.last?.content.contains("1 tool call") == true)
+        case .failure:
+            #expect(throws: AgentError.executionFailed("network down")) { try result.get() }
+            #expect(messages.last?.content.contains("network down") == true)
+            #expect(agent.lastFailure?.task == "first")
+            #expect(agent.lastFailure?.sessionId == original.id)
+        case .cancellation:
+            #expect(throws: CancellationError.self) { try result.get() }
+            #expect(messages.last?.content.contains("cancelled") == true)
+            #expect(agent.lastFailure?.task == nil)
+        }
+    }
+
+    @Test
+    func `A finished turn cannot send events into its own follow-up`() async throws {
+        let gate = FollowUpGate()
+        let (agent, store) = makeFollowUpAgent(gate: gate)
+        defer { gate.releaseAll() }
+        let first = Task { try await agent.executeTask("first") }
+        await gate.waitUntilEntered("first")
+        let stale = try #require(gate.delegates["first"])
+        try await agent.executeTask("second")
+        gate.release("first")
+        await gate.waitUntilEntered("second")
+        stale.agentDidEmitEvent(.assistantMessage(content: "late"))
+        stale.agentDidEmitEvent(.toolCallStarted(name: "sleep", arguments: "{}"))
+        stale.agentDidEmitEvent(.error(message: "stale error"))
+        #expect(agent.lastError == nil)
+        #expect(agent.toolExecutionHistory.isEmpty)
+        gate.release("second")
+        try await first.value
+        let messages = try #require(store.currentSession).messages
+        #expect(messages.filter { $0.role == .assistant }.map(\.content) == ["first", "second"])
+        #expect(messages.flatMap(\.toolCalls).isEmpty)
+    }
+
+    @Test
+    func `Deleting the executing chat never redirects events or failure`() async throws {
+        let gate = FollowUpGate()
+        let (agent, store) = makeFollowUpAgent(gate: gate, failingTexts: ["first"])
+        defer { gate.releaseAll() }
+        let original = try #require(store.currentSession)
+        let first = Task { try await agent.executeTask("first") }
+        await gate.waitUntilEntered("first")
+        let other = store.createSession(title: "Other")
+        #expect(agent.showsStop(in: original.id))
+        #expect(!agent.showsStop(in: other.id))
+        store.sessions.removeAll { $0.id == original.id }
+        #expect(agent.showsStop(in: other.id))
+        let delegate = try #require(gate.delegates["first"])
+        delegate.agentDidEmitEvent(.assistantMessage(content: "lost"))
+        delegate.agentDidEmitEvent(.toolCallStarted(name: "sleep", arguments: "{}"))
+        gate.release("first")
+        _ = await first.result
+        #expect(agent.lastFailure?.sessionId == original.id)
+        #expect(!agent.showsStop(in: other.id))
+        #expect(agent.toolExecutionHistory.isEmpty)
+        #expect(store.sessions.map(\.id) == [other.id])
+        #expect(store.currentSession?.messages.isEmpty == true)
+    }
+}
+
+@Suite(.tags(.services, .unit))
+@MainActor
+struct SessionRetryTests {
+    @Test(arguments: [true, false], [true, false])
+    func `Retry uses the displayed chat and nearest preceding user prompt`(
+        copyFirst: Bool,
+        openedWindow: Bool) async throws
+    {
+        let gate = FollowUpGate()
+        let (agent, store) = makeFollowUpAgent(gate: gate)
+        defer { gate.releaseAll() }
+        let firstError = ConversationMessage(role: .system, content: "Error 1")
+        let secondError = ConversationMessage(role: .system, content: "Error 2")
+        let original = ConversationSession(title: "Original", messages: [
+            ConversationMessage(role: .user, content: "one"), firstError,
+            ConversationMessage(role: .user, content: "two"),
+            ConversationMessage(role: .assistant, content: "partial"), secondError,
+            ConversationMessage(role: .user, content: "three"),
+        ])
+        let copy = ConversationSession(title: "Copy", messages: original.messages)
+        store.sessions = copyFirst ? [copy, original] : [original, copy]
+        store.selectSession(copy)
+        let running = Task { try await agent.executeTask("busy") }
+        await gate.waitUntilEntered("busy")
+        let activate = SessionWindowSelection.retryActivatesSession(windowKeepsOpenedSession: openedWindow)
+        try await agent.retryMessage(secondError.id, in: original.id, activatesSession: activate)
+        #expect(store.currentSession?.id == (openedWindow ? copy.id : original.id))
+        gate.suspendPrompts = false
+        gate.release("busy")
+        try await running.value
+        try await agent.retryMessage(firstError.id, in: original.id, activatesSession: activate)
+        #expect(gate.entered == ["busy", "two", "one"])
+        #expect(gate.sessionIds == [copy.id, original.id, original.id])
+    }
+
+    @Test
+    func `A deleted origin cannot send a row or banner retry to a copy`() async throws {
+        let gate = FollowUpGate()
+        let (agent, store) = makeFollowUpAgent(gate: gate, failingTexts: ["first"])
+        defer { gate.releaseAll() }
+        gate.suspendPrompts = false
+        await #expect(throws: AgentError.executionFailed("network down")) {
+            try await agent.executeTask("first")
+        }
+        let original = try #require(store.currentSession)
+        let error = try #require(original.messages.last)
+        let copy = ConversationSession(title: "Copy", messages: original.messages)
+        store.sessions = [copy]
+        store.selectSession(copy)
+        let failure = try #require(agent.lastFailure)
+        try await agent.retryMessage(error.id, in: original.id, activatesSession: true)
+        try await agent.retryTask(failure)
+        #expect(gate.entered == ["first"])
+        #expect(store.currentSession?.messages.map(\.id) == original.messages.map(\.id))
+    }
+
+    @Test
+    func `A banner uses its recorded session and only defaults when no ID was recorded`() async throws {
+        let gate = FollowUpGate()
+        let (agent, store) = makeFollowUpAgent(gate: gate)
+        defer { gate.releaseAll() }
+        let original = try #require(store.currentSession)
+        let other = store.createSession(title: "Other")
+        gate.suspendPrompts = false
+        try await agent.retryTask(.init(task: "unbound", sessionId: nil))
+        try await agent.retryTask(.init(task: "bound", sessionId: original.id))
+        #expect(gate.entered == ["unbound", "bound"])
+        #expect(gate.sessionIds == [other.id, original.id])
     }
 }
 
 @MainActor
 private final class FollowUpGate {
     var holdCancellation = false
+    var suspendPrompts = true
+    private(set) var delegates: [String: any AgentEventDelegate] = [:]
+    private(set) var sessionIds: [String] = []
     private(set) var entered: [String] = []
     private var waiters: [String: CheckedContinuation<Void, Never>] = [:]
     private var parked: [String: ParkedWork] = [:]
@@ -520,9 +700,12 @@ private final class FollowUpGate {
         self.parked[name]?.cancelled == true
     }
 
-    func enter(_ name: String) async throws {
+    func enter(_ name: String, sessionId: String, delegate: any AgentEventDelegate) async throws {
+        self.delegates[name] = delegate
+        self.sessionIds.append(sessionId)
         self.entered.append(name)
         self.waiters.removeValue(forKey: name)?.resume()
+        guard self.suspendPrompts else { return }
         try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { continuation in
                 self.park(name, continuation)
@@ -613,7 +796,9 @@ private func makeFollowUpAgent(
     let settings = makeTestSettings()
     let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-    let sessionStore = SessionStore(storageURL: directory.appendingPathComponent("sessions.json"))
+    let sessionStore = SessionStore(
+        storageURL: directory.appendingPathComponent("sessions.json"),
+        titleOverride: { _ in "Test" })
     if startsWithSession {
         let session = sessionStore.createSession(title: "Follow-up", modelName: "test")
         sessionStore.selectSession(session)
@@ -623,8 +808,8 @@ private func makeFollowUpAgent(
         settings: settings,
         sessionStore: sessionStore,
         services: services,
-        taskRunner: { text in
-            try await gate.enter(text)
+        taskRunner: { text, sessionId, delegate in
+            try await gate.enter(text, sessionId: sessionId, delegate: delegate)
             if failingTexts.contains(text) {
                 throw AgentError.executionFailed("network down")
             }

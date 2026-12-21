@@ -37,6 +37,19 @@
 - Fix classic full-screen captures reporting the wrong vertical position for displays above, below, or offset from the primary display. #1276.
 - Make `see --annotate` check the pixels under each proposed label so it can avoid covering text, including on Retina screenshots. #1275.
 - Reject invalid capture resolution caps before focus or recording, and apply the default 1440-pixel limit while decoding video. #1290.
+- Keep streamed replies, tool results and errors in the Mac chat that started the task, and keep Retry in the right conversation after switching, duplicating or deleting chats. #1291.
+- Keep `see --web-focus` and MCP `web_focus` inside the selected window, limit focus to one press, and skip it after cancellation or timeout. #1298.
+- Prevent `see` from reusing stale element values when an action interrupts an accessibility read, and limit memory use when inspecting many windows. #1297.
+- Speed up CLI host selection by reusing the Bridge handshake and checking CLI signing once per resolution. Reject daemon status that conflicts with the selected host’s PID. #1300.
+- Keep `peekaboo config provider models --discover --save` from crashing on duplicate model IDs, reject blank IDs before saving, and report discovery errors consistently in `--json`. #1287.
+- Honor long `--wait-for` values in foreground clicks over Bridge so a match or an element-not-found result can arrive after 10 seconds. #1289.
+- Show the correct display and active Space for each monitor in CLI and MCP Space listings, and switch Spaces on the destination display. #1288.
+- Speed up application menu listings by reading each menu item’s properties and children in one Accessibility request. #1259.
+- Show names such as “Allow” in `see --tree` and MCP `inspect_ui` when a button exposes its text only through a child element. #1295.
+- Let long `peekaboo press --hold` requests finish over the Bridge without releasing the key early at the default 10-second timeout. #1293.
+- Stop `click --foreground` from clicking an element in another instance of the same app or a different window when focus changes. #1296.
+- Reduce disk reads after desktop actions and speed up window listing when many windows share the same bounds. #1302.
+- Give `menubar click --verify` its full popover polling time when macOS is slow to list displays. #1303.
 - Capture the top of the primary display with `see --app menubar` and search below the clicked menu bar for popover text, including on stacked displays. #1299.
 
 ## 4.9.12 - 2026-12-13

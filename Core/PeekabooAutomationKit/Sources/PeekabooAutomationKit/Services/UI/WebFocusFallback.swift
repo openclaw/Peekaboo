@@ -1,4 +1,6 @@
+import ApplicationServices
 @preconcurrency import AXorcist
+import Foundation
 import os.log
 
 /// Focuses embedded web content when an initial AX traversal only exposes a sparse proxy tree.
@@ -6,36 +8,59 @@ import os.log
 struct WebFocusFallback {
     private let logger = Logger(subsystem: "boo.peekaboo.core", category: "WebFocusFallback")
 
-    func focusIfNeeded(window: Element, appElement: Element) -> Bool {
-        guard let target = self.findWebArea(in: window) ?? self.findWebArea(in: appElement) else {
-            return false
-        }
-
-        do {
-            try target.performAction(.press)
-            self.logger.debug("Focused AXWebArea to expose embedded web content")
-            return true
-        } catch {
-            self.logger.error("Failed to focus AXWebArea: \(error.localizedDescription)")
-            return false
-        }
+    var children: (Element, Bool) -> [Element]? = { $0.children(strict: $1) }
+    var owningWindowID: (Element) -> CGWindowID? = { AXWindowIDResolver.owningWindowID(of: $0.underlyingElement) }
+    var validateReceipt: (WindowMutationIdentity, CGRect) -> Bool = {
+        SystemIdentityResolver.validateWindowMutationIdentity($0, expectedBounds: $1)
     }
 
-    private func findWebArea(in element: Element, depth: Int = 0) -> Element? {
-        guard depth < 6 else { return nil }
+    var press: (Element) -> AXError = { AXUIElementPerformAction($0.underlyingElement, kAXPressAction as CFString) }
 
-        let role = element.role()?.lowercased()
-        let roleDescription = element.roleDescription()?.lowercased()
-        if role == "axwebarea" || roleDescription?.contains("web area") == true {
-            return element
+    func focusIfNeeded(
+        window: Element,
+        receipt: ElementDetectionService.ActionableWindowReceipt,
+        deadline: ContinuousClock.Instant) -> Bool
+    {
+        let identity = receipt.identity
+        guard !Task.isCancelled, ContinuousClock.now < deadline,
+              let target = self.uniqueWebArea(in: window, deadline: deadline),
+              !Task.isCancelled, ContinuousClock.now < deadline,
+              window.pid() == identity.ownerProcessIdentifier,
+              self.owningWindowID(window).map(Int.init) == identity.windowID,
+              target.pid() == identity.ownerProcessIdentifier,
+              self.owningWindowID(target).map(Int.init) == identity.windowID,
+              self.validateReceipt(identity, receipt.bounds),
+              !Task.isCancelled, ContinuousClock.now < deadline
+        else { return false }
+
+        let result = self.press(target)
+        guard result == .success else {
+            self.logger.error("Failed to focus AXWebArea: \(result.rawValue)")
+            return false
         }
+        self.logger.debug("Focused AXWebArea to expose embedded web content")
+        return true
+    }
 
-        guard let children = element.children(strict: depth >= 1) else { return nil }
-        for child in children {
-            if let found = self.findWebArea(in: child, depth: depth + 1) {
-                return found
+    private func uniqueWebArea(in window: Element, deadline: ContinuousClock.Instant) -> Element? {
+        var candidate: Element?
+        var pending = [(window, 0)]
+        while let (element, depth) = pending.popLast() {
+            guard !Task.isCancelled, ContinuousClock.now < deadline else { return nil }
+            let role = element.role()?.lowercased()
+            guard role != "axapplication", depth == 0 || role != "axwindow" else { continue }
+            guard !Task.isCancelled, ContinuousClock.now < deadline else { return nil }
+            if role == "axwebarea" || element.roleDescription()?.lowercased().contains("web area") == true {
+                guard candidate == nil || candidate == element else { return nil }
+                candidate = element
+                continue
+            }
+            guard depth < 5 else { continue }
+            guard !Task.isCancelled, ContinuousClock.now < deadline else { return nil }
+            if let children = self.children(element, depth >= 1) {
+                pending.append(contentsOf: children.map { ($0, depth + 1) })
             }
         }
-        return nil
+        return candidate
     }
 }
