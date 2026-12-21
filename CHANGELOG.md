@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Development: use the small AWS Crabbox class and automatic root disk sizing for routine checks.
+
 - MCP `click` now accepts `accept_dispatched: true` to return an unverified click receipt without an error. The effect stays unknown and the caller must observe the target again before retrying. Default and built-in Agent clicks stay strict. Thanks @ibreakshit! #1210.
 - Update Chrome DevTools MCP to 1.17.0 and Puppeteer to 26.3.0. Browser connections honor the remaining handshake deadline. The same 31 raw tools remain available and screencasts stay limited to the target page.
 - Reduce CPU work and temporary memory when watch mode locates motion in changed frames.
