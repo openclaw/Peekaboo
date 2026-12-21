@@ -41,6 +41,7 @@
 - Keep `see --web-focus` and MCP `web_focus` inside the selected window, limit focus to one press, and skip it after cancellation or timeout. #1298.
 - Prevent `see` from reusing stale element values when an action interrupts an accessibility read, and limit memory use when inspecting many windows. #1297.
 - Speed up CLI host selection by reusing the Bridge handshake and checking CLI signing once per resolution. Reject daemon status that conflicts with the selected host’s PID. #1300.
+- Keep `peekaboo config provider models --discover --save` from crashing on duplicate model IDs, reject blank IDs before saving, and report discovery errors consistently in `--json`. #1287.
 
 ## 4.9.12 - 2026-12-13
 

@@ -239,6 +239,14 @@ extension ConfigCommand {
     }
 
     struct ModelsProviderCommand: ConfigRuntimeCommand {
+        private struct ModelsData: Encodable {
+            let providerId: String
+            let models: [String]
+            let source: String
+            let error: String?
+            let saved: Bool
+        }
+
         static let commandDescription = CommandDescription(
             commandName: "models",
             abstract: "List available models from a custom AI provider",
@@ -275,7 +283,8 @@ extension ConfigCommand {
             let models: [String]
             let apiError: String?
 
-            if self.discover && provider.type == .openai {
+            let discoverFromAPI = self.discover && provider.type == .openai
+            if discoverFromAPI {
                 let manager = self.configManager
                 let providerId = self.providerId
                 let modelResult: Result<(models: [String], error: String?), TimeoutError> = await withTimeout(
@@ -304,15 +313,20 @@ extension ConfigCommand {
             }
 
             if self.jsonOutput {
-                let data: [String: Any] = [
-                    "providerId": providerId,
-                    "models": models,
-                    "source": discover && provider.type == .openai ? "api" : "configuration",
-                    "error": apiError as Any,
-                    "saved": saved
-                ]
-                let output = SuccessOutput(success: apiError == nil, data: data)
-                outputJSON(output, logger: self.logger)
+                let data = ModelsData(
+                    providerId: self.providerId,
+                    models: models,
+                    source: discoverFromAPI ? "api" : "configuration",
+                    error: apiError,
+                    saved: saved
+                )
+                let output = ResultEnvelope(
+                    success: apiError == nil,
+                    data: data,
+                    debug_logs: self.logger.getDebugLogs(),
+                    error: apiError.map { ErrorInfo(message: $0, code: "MODEL_DISCOVERY_FAILED") }
+                )
+                outputJSONCodable(output, logger: self.logger)
                 if apiError != nil {
                     throw ExitCode.failure
                 }
@@ -359,17 +373,13 @@ extension ConfigCommand {
             for providerId: String,
             existing provider: Configuration.CustomProvider
         ) throws {
-            let modelDefinitions = Dictionary(
-                uniqueKeysWithValues: models.map { modelID in
-                    (
-                        modelID,
-                        provider.models?[modelID] ?? Configuration.ModelDefinition(
-                            name: modelID,
-                            supportsTools: false
-                        )
-                    )
-                }
-            )
+            var modelDefinitions: [String: Configuration.ModelDefinition] = [:]
+            for modelID in models {
+                modelDefinitions[modelID] = provider.models?[modelID] ?? Configuration.ModelDefinition(
+                    name: modelID,
+                    supportsTools: false
+                )
+            }
             let updated = Configuration.CustomProvider(
                 name: provider.name,
                 description: provider.description,
