@@ -24,9 +24,23 @@ struct RuntimeHostDaemonLaunchTests {
         #expect(resolution.selectedRemoteSocketPath == fixture.guiPath)
         #expect(fixture.handshakePaths.filter { $0 == fixture.guiPath }.count == 1)
         #expect(fixture.preflightCount == 1)
+        #expect(fixture.signingChecks == 1)
         #expect(Set(resolution.snapshotInvalidationRemoteSocketPaths) == Set([
             fixture.guiPath, fixture.daemonPath, fixture.exactPath,
         ]))
+    }
+
+    @Test
+    func `signing classification is lazy and scoped to one resolution`() async throws {
+        let fixture = Fixture()
+        var options = try Self.options("press")
+        options.remoteIsolationRequested = true
+        _ = try await fixture.resolve(options)
+        #expect(fixture.signingChecks == 0)
+        options.remoteIsolationRequested = false
+        _ = try await fixture.resolve(options)
+        _ = try await fixture.resolve(options)
+        #expect(fixture.signingChecks == 2)
     }
 
     @Test(arguments: ["granted", "unknown", "opposing"])
@@ -235,6 +249,7 @@ struct RuntimeHostDaemonLaunchTests {
     }
 
     private final class Fixture {
+        var signingChecks = 0
         let daemonPath = "/synthetic/absent-daemon.sock"
         let exactPath = "/synthetic/absent-exact-daemon.sock"
         let guiPath = PeekabooBridgeConstants.peekabooSocketPath
@@ -327,7 +342,10 @@ struct RuntimeHostDaemonLaunchTests {
                     return nil
                 },
                 fetchDaemonStatus: { _ in nil },
-                currentProcessIsReleaseSigned: { self.releaseSigned }
+                currentProcessIsReleaseSigned: {
+                    self.signingChecks += 1
+                    return self.releaseSigned
+                }
             )
             return try await RuntimeHostResolver.resolveServices(
                 options: options,

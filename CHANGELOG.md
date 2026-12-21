@@ -8,6 +8,7 @@
 - Reject empty coordinate components such as `1,,2` in `peekaboo move --at` and in MCP `click`, `move` and `drag` instead of moving the pointer to a different point. MCP `move` now reports the coordinate format error. Thanks @SebTardif! #1244.
 - Keep `see` element coordinates and annotations aligned after a window moves or resizes, and stop showing the previous app’s menu bar after switching apps. #1254.
 - Fix distorted colors in MP4 files saved with `--video-out` or the MCP `capture` tool. #1253.
+- Speed up CLI host selection by reusing the Bridge handshake and checking CLI signing once per resolution. Reject daemon status that conflicts with the selected host’s PID.
 
 ## 4.9.12 - 2026-12-13
 
