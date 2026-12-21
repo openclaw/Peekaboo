@@ -55,11 +55,17 @@ final class PeekabooAgent {
     @ObservationIgnored
     private var runnerIsStopping = false
 
+    typealias TaskRunner = @MainActor (String, String, any AgentEventDelegate) async throws -> AgentExecutionResult
+
     /// Nil runs PeekabooAgentService. Tests suspend the model call here.
     @ObservationIgnored
-    private let taskRunner: (@MainActor (String) async throws -> AgentExecutionResult)?
+    private let taskRunner: TaskRunner?
 
-    private(set) var currentSessionId: String?
+    private var activeTurn: AgentTurn?
+
+    var currentSessionId: String? {
+        self.activeTurn?.sessionId
+    }
 
     private(set) var isProcessing = false
 
@@ -87,20 +93,13 @@ final class PeekabooAgent {
         self.sessionStore.currentSession
     }
 
-    @ObservationIgnored
-    private var lastFailedTask: String?
-
-    /// Session the last failed task ran in. A queued prompt's failure can surface in another chat's view.
-    @ObservationIgnored
-    private var lastFailedSessionId: String?
-
-    var lastTask: String? {
-        self.lastFailedTask
+    struct FailedTask {
+        let task: String
+        let sessionId: String?
     }
 
-    var lastTaskSessionId: String? {
-        self.lastFailedSessionId
-    }
+    @ObservationIgnored
+    private(set) var lastFailure: FailedTask?
 
     // MARK: - Initialization
 
@@ -108,7 +107,7 @@ final class PeekabooAgent {
         settings: PeekabooSettings,
         sessionStore: SessionStore,
         services: PeekabooServices = PeekabooServices(),
-        taskRunner: (@MainActor (String) async throws -> AgentExecutionResult)? = nil)
+        taskRunner: TaskRunner? = nil)
     {
         self.services = services
         self.settings = settings
@@ -249,7 +248,9 @@ final class PeekabooAgent {
         isFollowUp: Bool) async throws
     {
         let taskDescription = self.taskDescription(for: prompt.content)
-        try self.useSession(prompt.sessionId)
+        let session = try self.sessionForPrompt(prompt.sessionId)
+        let turn = AgentTurn(agent: self, sessionId: session.id)
+        self.activeTurn = turn
         if let earlyMessageID = prompt.earlyMessageID {
             self.unstartedUserMessageIDs.removeAll { $0 == earlyMessageID }
         }
@@ -259,21 +260,17 @@ final class PeekabooAgent {
         do {
             try Task.checkCancellation()
             let configuredAgent = try self.configuredAgent(agentService)
-            let session = self.ensureSession()
             if !prompt.userMessageLogged {
                 self.logUserMessage(prompt.content, in: session)
             }
             let existingMessageIDs = Set(
                 self.sessionStore.sessions
                     .first(where: { $0.id == session.id })?.messages.map(\.id) ?? [])
-            let result = try await self.runCurrentTask(
-                content: prompt.content,
-                description: taskDescription,
-                agent: configuredAgent)
+            let result = try await self.runCurrentTask(taskDescription, agent: configuredAgent, turn: turn)
             try Task.checkCancellation()
             await self.persistResult(result, for: session, existingMessageIDs: existingMessageIDs)
         } catch {
-            try self.handleTaskError(error, taskDescription: taskDescription)
+            self.handleTaskError(error, taskDescription: taskDescription, session: session)
             throw error
         }
     }
@@ -291,26 +288,50 @@ final class PeekabooAgent {
 
     @MainActor
     private func runCurrentTask(
-        content: ModelMessage.ContentPart,
-        description: String,
-        agent: PeekabooAgentService?) async throws -> AgentExecutionResult
+        _ description: String,
+        agent: PeekabooAgentService?,
+        turn: AgentTurn) async throws -> AgentExecutionResult
     {
         if let taskRunner = self.taskRunner {
-            return try await taskRunner(description)
+            return try await taskRunner(description, turn.sessionId, turn)
         }
         guard let agent else {
             throw AgentError.serviceUnavailable
         }
-        let delegate = self.makeEventDelegate()
-        return try await self.runAgentTask(
-            content: content,
-            description: description,
-            agent: agent,
-            eventDelegate: delegate)
+        return try await agent.executeTask(description, sessionId: turn.sessionId, model: nil, eventDelegate: turn)
+    }
+
+    func retryMessage(_ messageId: UUID, in sessionId: String, activatesSession: Bool) async throws {
+        guard let session = self.sessionStore.sessions.first(where: { $0.id == sessionId }),
+              let errorIndex = session.messages.firstIndex(where: { $0.id == messageId }),
+              let prompt = session.messages[..<errorIndex].last(where: { $0.role == .user })
+        else { return }
+
+        if activatesSession {
+            self.sessionStore.selectSession(session)
+        }
+        try await self.executeTask(prompt.content, in: session)
+    }
+
+    func retryTask(_ failure: FailedTask) async throws {
+        guard let sessionId = failure.sessionId else {
+            try await self.executeTask(failure.task)
+            return
+        }
+        guard let session = self.sessionStore.sessions.first(where: { $0.id == sessionId }) else { return }
+        try await self.executeTask(failure.task, in: session)
     }
 
     func resumeSession(_ sessionId: String, withTask task: String) async throws {
         try await self.executeTaskWithContent(.text(task), sessionId: sessionId)
+    }
+
+    func showsStop(in sessionId: String) -> Bool {
+        guard self.isProcessing else { return false }
+        if let currentSessionId, self.sessionStore.sessions.contains(where: { $0.id == currentSessionId }) {
+            return sessionId == currentSessionId
+        }
+        return sessionId == self.currentSession?.id
     }
 
     func cancelCurrentTask() {
@@ -353,13 +374,16 @@ extension PeekabooAgent {
     }
 
     @MainActor
-    private func useSession(_ sessionId: String?) throws {
-        guard let sessionId else { return }
+    private func sessionForPrompt(_ sessionId: String?) throws -> ConversationSession {
+        guard let sessionId else {
+            return self.sessionStore.currentSession ??
+                self.sessionStore.createSession(title: "", modelName: self.settings.selectedModel)
+        }
         guard let session = self.sessionStore.sessions.first(where: { $0.id == sessionId }) else {
             throw AgentError.executionFailed("The queued session no longer exists")
         }
         self.sessionStore.selectSession(session)
-        self.currentSessionId = session.id
+        return session
     }
 
     @MainActor
@@ -368,8 +392,7 @@ extension PeekabooAgent {
         self.currentTask = description
         self.lastError = nil
         if !isFollowUp {
-            self.lastFailedTask = nil
-            self.lastFailedSessionId = nil
+            self.lastFailure = nil
         }
         self.isThinking = true
         self.currentTool = nil
@@ -382,6 +405,8 @@ extension PeekabooAgent {
     /// Per-step display reset. The runner keeps Stop available across queued follow-ups.
     @MainActor
     private func cleanupAfterTask() {
+        self.activeTurn = nil
+        self.currentThinkingContent = nil
         self.currentTool = nil
         self.currentToolArgs = nil
         self.isThinking = false
@@ -393,18 +418,6 @@ extension PeekabooAgent {
             throw AgentError.invalidConfiguration("Agent service not properly initialized")
         }
         return agent
-    }
-
-    @MainActor
-    private func ensureSession() -> PeekabooCore.ConversationSession {
-        if let current = self.sessionStore.currentSession {
-            self.currentSessionId = current.id
-            return current
-        }
-
-        let session = self.sessionStore.createSession(title: "", modelName: self.settings.selectedModel)
-        self.currentSessionId = session.id
-        return session
     }
 
     @MainActor
@@ -450,36 +463,20 @@ extension PeekabooAgent {
         }
     }
 
-    @MainActor
-    private func makeEventDelegate() -> AgentEventDelegateWrapper {
-        AgentEventDelegateWrapper { [weak self] event in
-            guard let self else { return }
-            Task { @MainActor in
-                self.handleAgentEvent(event)
-            }
-        }
-    }
+    private final class AgentTurn: AgentEventDelegate {
+        private weak var agent: PeekabooAgent?
+        let sessionId: String
 
-    @MainActor
-    private func runAgentTask(
-        content: ModelMessage.ContentPart,
-        description: String,
-        agent: PeekabooAgentService,
-        eventDelegate: AgentEventDelegateWrapper) async throws -> AgentExecutionResult
-    {
-        switch content {
-        case let .text(text):
-            try await agent.executeTask(
-                text,
-                sessionId: self.currentSessionId,
-                model: nil,
-                eventDelegate: eventDelegate)
-        case .image, .toolCall, .toolResult, .reasoning:
-            try await agent.executeTask(
-                description,
-                sessionId: self.currentSessionId,
-                model: nil,
-                eventDelegate: eventDelegate)
+        init(agent: PeekabooAgent, sessionId: String) {
+            self.agent = agent
+            self.sessionId = sessionId
+        }
+
+        func agentDidEmitEvent(_ event: PeekabooCore.AgentEvent) {
+            guard let agent, agent.activeTurn === self,
+                  let index = agent.sessionStore.sessions.firstIndex(where: { $0.id == self.sessionId })
+            else { return }
+            agent.handleAgentEvent(event, sessionIndex: index)
         }
     }
 
@@ -489,7 +486,6 @@ extension PeekabooAgent {
         for session: PeekabooCore.ConversationSession,
         existingMessageIDs: Set<UUID>) async
     {
-        self.currentSessionId = result.sessionId
         self.updateModelNameIfNeeded(for: session)
         self.appendAssistantMessageIfNeeded(
             result: result,
@@ -562,44 +558,36 @@ extension PeekabooAgent {
     }
 
     @MainActor
-    private func handleTaskError(_ error: any Error, taskDescription: String) throws {
+    private func handleTaskError(_ error: any Error, taskDescription: String, session: ConversationSession) {
+        let content: String
         if error is CancellationError {
             self.lastError = "Task was cancelled"
-            if let session = self.sessionStore.currentSession {
-                let cancelMessage = PeekabooCore.ConversationMessage(
-                    role: .system,
-                    content: "\(AgentDisplayTokens.Status.warning) Task was cancelled by user")
-                self.appendTurnMessage(cancelMessage, to: session)
+            content = "\(AgentDisplayTokens.Status.warning) Task was cancelled by user"
+        } else {
+            self.lastError = error.localizedDescription
+            if self.lastFailure == nil {
+                self.lastFailure = FailedTask(task: taskDescription, sessionId: session.id)
             }
-            return
+            content = "\(AgentDisplayTokens.Status.failure) Error: \(error.localizedDescription)"
         }
-
-        self.lastError = error.localizedDescription
-        // A later follow-up failure must not replace the prompt the banner retries.
-        if self.lastFailedTask == nil {
-            self.lastFailedTask = taskDescription
-            self.lastFailedSessionId = self.sessionStore.currentSession?.id
-        }
-        if let session = self.sessionStore.currentSession {
-            let errorMessage = PeekabooCore.ConversationMessage(
-                role: .system,
-                content: "\(AgentDisplayTokens.Status.failure) Error: \(error.localizedDescription)")
-            self.appendTurnMessage(errorMessage, to: session)
-        }
+        self.appendTurnMessage(ConversationMessage(role: .system, content: content), to: session)
     }
 
-    func handleAgentEvent(_ event: PeekabooCore.AgentEvent) {
+    private func handleAgentEvent(_ event: PeekabooCore.AgentEvent, sessionIndex: Int) {
         switch event {
         case let .error(message):
             self.handleAgentErrorEvent(message)
         case let .assistantMessage(delta):
-            self.handleAssistantDelta(delta)
+            self.handleAssistantDelta(delta, sessionIndex: sessionIndex)
         case let .thinkingMessage(content):
-            self.handleThinkingMessage(content)
+            self.handleThinkingMessage(content, session: self.sessionStore.sessions[sessionIndex])
         case let .toolCallStarted(name, arguments):
-            self.handleToolCallStarted(name: name, arguments: arguments)
+            self.handleToolCallStarted(
+                name: name,
+                arguments: arguments,
+                session: self.sessionStore.sessions[sessionIndex])
         case let .toolCallCompleted(name, result):
-            self.handleToolCallCompleted(name: name, result: result)
+            self.handleToolCallCompleted(name: name, result: result, sessionIndex: sessionIndex)
         case let .completed(_, usage):
             self.lastTokenUsage = usage
         default:
@@ -618,14 +606,10 @@ extension PeekabooAgent {
         }
     }
 
-    private func handleAssistantDelta(_ delta: String) {
+    private func handleAssistantDelta(_ delta: String, sessionIndex: Int) {
         self.isThinking = false
         self.currentTool = nil
         self.currentToolArgs = nil
-
-        guard let currentSession = self.sessionStore.currentSession,
-              let sessionIndex = self.sessionStore.sessions.firstIndex(where: { $0.id == currentSession.id })
-        else { return }
 
         let messages = self.sessionStore.sessions[sessionIndex].messages
         let boundary = messages.firstIndex(where: { self.unstartedUserMessageIDs.contains($0.id) }) ?? messages.count
@@ -648,25 +632,23 @@ extension PeekabooAgent {
         let assistantMessage = PeekabooCore.ConversationMessage(
             role: .assistant,
             content: delta)
-        self.appendTurnMessage(assistantMessage, to: currentSession)
+        self.appendTurnMessage(assistantMessage, to: self.sessionStore.sessions[sessionIndex])
     }
 
-    private func handleThinkingMessage(_ content: String) {
+    private func handleThinkingMessage(_ content: String, session: ConversationSession) {
         guard !content.trimmingCharacters(in: CharacterSet.whitespacesAndNewlines).isEmpty else { return }
         self.isThinking = true
         self.currentThinkingContent = content
         self.currentTool = nil
         self.currentToolArgs = nil
 
-        if let currentSession = self.sessionStore.currentSession {
-            let thinkingMessage = PeekabooCore.ConversationMessage(
-                role: .system,
-                content: "\(AgentDisplayTokens.Status.planning) \(content)")
-            self.appendTurnMessage(thinkingMessage, to: currentSession)
-        }
+        let thinkingMessage = PeekabooCore.ConversationMessage(
+            role: .system,
+            content: "\(AgentDisplayTokens.Status.planning) \(content)")
+        self.appendTurnMessage(thinkingMessage, to: session)
     }
 
-    private func handleToolCallStarted(name: String, arguments: String) {
+    private func handleToolCallStarted(name: String, arguments: String, session: ConversationSession) {
         self.isThinking = false
         self.currentThinkingContent = nil
         self.currentTool = name
@@ -680,13 +662,11 @@ extension PeekabooAgent {
             name: name,
             arguments: arguments)
 
-        if let currentSession = self.sessionStore.currentSession {
-            let toolMessage = ConversationMessage(
-                role: .system,
-                content: formattedMessage,
-                toolCalls: [ConversationToolCall(name: name, arguments: arguments, result: "Running...")])
-            self.appendTurnMessage(toolMessage, to: currentSession)
-        }
+        let toolMessage = ConversationMessage(
+            role: .system,
+            content: formattedMessage,
+            toolCalls: [ConversationToolCall(name: name, arguments: arguments, result: "Running...")])
+        self.appendTurnMessage(toolMessage, to: session)
 
         let execution = ToolExecution(
             toolName: name,
@@ -696,18 +676,15 @@ extension PeekabooAgent {
         self.toolExecutionHistory.append(execution)
     }
 
-    private func handleToolCallCompleted(name: String, result: String) {
-        self.updateSessionToolMessage(name: name, result: result)
-        self.completeToolExecution(name: name, result: result)
+    private func handleToolCallCompleted(name: String, result: String, sessionIndex: Int) {
+        self.updateSessionToolMessage(name: name, result: result, sessionIndex: sessionIndex)
+        self.completeToolExecution(name: name, result: result, sessionIndex: sessionIndex)
         self.currentTool = nil
         self.currentToolArgs = nil
         self.isThinking = true
     }
 
-    private func updateSessionToolMessage(name: String, result: String) {
-        guard let currentSession = sessionStore.currentSession,
-              let sessionIndex = sessionStore.sessions.firstIndex(where: { $0.id == currentSession.id }) else { return }
-
+    private func updateSessionToolMessage(name: String, result: String, sessionIndex: Int) {
         guard let toolMessageIndex = sessionStore.sessions[sessionIndex].messages.lastIndex(where: { message in
             message.role == .system &&
                 message.toolCalls.contains { $0.name == name && $0.result == "Running..." }
@@ -726,7 +703,7 @@ extension PeekabooAgent {
         }
     }
 
-    private func completeToolExecution(name: String, result: String) {
+    private func completeToolExecution(name: String, result: String, sessionIndex: Int) {
         guard let index = toolExecutionHistory.lastIndex(where: { $0.toolName == name && $0.status == .running }) else {
             return
         }
@@ -737,12 +714,10 @@ extension PeekabooAgent {
         self.toolExecutionHistory[index].result = result
         self.toolExecutionHistory[index].duration = duration
 
-        guard let currentSession = sessionStore.currentSession,
-              let sessionIndex = sessionStore.sessions.firstIndex(where: { $0.id == currentSession.id }),
-              let toolMessageIndex = sessionStore.sessions[sessionIndex].messages.lastIndex(where: { message in
-                  message.role == .system &&
-                      message.content.contains("\(AgentDisplayTokens.Status.running) \(name):")
-              })
+        guard let toolMessageIndex = sessionStore.sessions[sessionIndex].messages.lastIndex(where: { message in
+            message.role == .system &&
+                message.content.contains("\(AgentDisplayTokens.Status.running) \(name):")
+        })
         else {
             return
         }
@@ -796,19 +771,5 @@ public enum AgentError: LocalizedError, Equatable {
         case let .executionFailed(message):
             "Execution failed: \(message)"
         }
-    }
-}
-
-// MARK: - Agent Event Delegate Wrapper
-
-private final class AgentEventDelegateWrapper: PeekabooCore.AgentEventDelegate {
-    private let handler: (PeekabooCore.AgentEvent) -> Void
-
-    init(handler: @escaping (PeekabooCore.AgentEvent) -> Void) {
-        self.handler = handler
-    }
-
-    func agentDidEmitEvent(_ event: PeekabooCore.AgentEvent) {
-        self.handler(event)
     }
 }

@@ -100,7 +100,10 @@ Mac chat runs accepted follow-ups in order through one cancellable task. Stop ca
 pending prompts. A prompt submitted while cancellation finishes waits for a new task; another Stop drops that prompt
 too. Queued prompts retain the session that accepted them. Resuming another session selects it only when its prompt
 starts, and a deleted session's queued prompts are rejected before provider execution instead of moving to the current
-conversation.
+conversation. Each turn has its own event delegate. Streamed messages, tool results, and the final outcome stay in
+the executing chat when the selection changes. Retry uses the displayed conversation and the user prompt preceding
+the error. A connection banner retains the first failed prompt and its session, even if a queued prompt runs next.
+Deleting that session prevents the retry.
 
 Desktop operation lane admission uses one monotonic 15-second budget across its turnstiles and global, process, and
 window lock claims. Acquiring a lock after expiry does not authorize the operation: Peekaboo releases the acquired
