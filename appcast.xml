@@ -6,6 +6,14 @@
     <description>Peekaboo macOS app updates (Sparkle)</description>
     <language>en</language>
     <item>
+      <title>Peekaboo 4.11.0</title>
+      <link>https://github.com/openclaw/Peekaboo/releases/tag/v4.11.0</link>
+      <sparkle:releaseNotesLink>https://github.com/openclaw/Peekaboo/releases/tag/v4.11.0</sparkle:releaseNotesLink>
+      <pubDate>Tue, 22 Dec 2026 11:33:43 GMT</pubDate>
+      <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
+      <enclosure url="https://github.com/openclaw/Peekaboo/releases/download/v4.11.0/Peekaboo-4.11.0.app.zip" length="48153984" type="application/octet-stream" sparkle:version="4110099" sparkle:shortVersionString="4.11.0" sparkle:edSignature="0WBBuJ0q19H1Nc2L6x7CwfEmK/K5dyaM6yKu50KOOs0RW9DlgLV060IxbH3Y3G8kQzSpzsijXKqrc+fRF0W3Cw==" />
+    </item>
+    <item>
       <title>Peekaboo 4.10.0</title>
       <link>https://github.com/openclaw/Peekaboo/releases/tag/v4.10.0</link>
       <sparkle:releaseNotesLink>https://github.com/openclaw/Peekaboo/releases/download/v4.10.0/RELEASE-NOTES.md</sparkle:releaseNotesLink>
