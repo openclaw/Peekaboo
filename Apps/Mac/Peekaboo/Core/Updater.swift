@@ -82,6 +82,11 @@ final class RunningBundleUpdateGate {
             self.isHandlingStaleBundle = false
             return
         }
+        let latestStatus = self.bundleStatus()
+        guard latestStatus == .replaced else {
+            self.schedulePrompt { self.presentPrompt(for: latestStatus) }
+            return
+        }
         do {
             try self.startRelaunchHelper()
         } catch {
@@ -193,6 +198,11 @@ private final class SparkleUpdaterController: NSObject, UpdaterProviding, SPUUpd
             alert.informativeText = "Peekaboo can't update because its app is no longer at \(bundleURL.path). " +
                 "Quit Peekaboo and open it from its new location."
             alert.addButton(withTitle: "OK")
+        case .untrusted:
+            alert.messageText = "Peekaboo couldn’t be verified"
+            alert.informativeText = "Peekaboo was replaced while it was running, but the app at \(bundleURL.path) " +
+                "couldn’t be verified. Quit Peekaboo and reinstall it before opening it again."
+            alert.addButton(withTitle: "OK")
         }
         NSApp.activate()
         return alert.runModal() == .alertFirstButtonReturn && status == .replaced
@@ -240,10 +250,7 @@ func makeUpdaterController(
     let isBundledApp = bundleURL.pathExtension == "app"
     guard isBundledApp, isDeveloperIDSigned(bundleURL: bundleURL) else { return DisabledUpdaterController() }
 
-    let monitor = RunningBundleMonitor(
-        bundleURL: bundleURL,
-        executableURL: bundle.executableURL,
-        bundleIdentifier: bundle.bundleIdentifier)
+    let monitor = RunningBundleMonitor(bundleURL: bundleURL, executableURL: bundle.executableURL)
     let defaults = UserDefaults.standard
     let autoUpdateKey = "autoUpdateEnabled"
     let savedAutoUpdate = (defaults.object(forKey: autoUpdateKey) as? Bool) ?? true

@@ -41,7 +41,8 @@ This is the form you point Codex, Claude Code, and Cursor at. See [MCP.md](MCP.m
 The full menu-bar app (visualizer, permission flows, status item) ships as a drag-to-Applications DMG on the [Releases](https://github.com/openclaw/Peekaboo/releases/latest) page. The app and CLI are separate installs; use Homebrew or npm above when you also need the `peekaboo` command on your `PATH`.
 
 If Peekaboo is replaced while running, choose **Relaunch** when prompted before updating. If the app
-has moved, quit Peekaboo and open it from its new location.
+has moved, quit Peekaboo and open it from its new location. If Peekaboo can't verify the replacement's
+signature, reinstall it.
 
 In Settings, **Show Peekaboo in → Menu bar only** keeps Peekaboo out of the Dock and Command-Tab,
 even while Settings, Inspector, or an enabled Sessions window is open. Use the menu-bar item or

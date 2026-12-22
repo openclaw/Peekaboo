@@ -7,7 +7,6 @@ struct RunningBundleMonitorTests {
     private let directory: URL
     private let bundleURL: URL
     private let executableURL: URL
-    private let bundleIdentifier = "boo.peekaboo.monitor-test"
 
     init() throws {
         self.directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -19,28 +18,28 @@ struct RunningBundleMonitorTests {
     @Test
     func `the original executable is current`() throws {
         defer { self.removeFixture() }
-        try self.writeBundle(identifier: self.bundleIdentifier)
+        try self.writeBundle()
         let monitor = self.captureMonitor()
 
         #expect(monitor.status() == .current)
     }
 
     @Test(arguments: [true, false])
-    func `a rename swap is replaced only for the original bundle identifier`(sameIdentifier: Bool) throws {
+    func `a rename swap is replaced only when the new bundle is trusted`(isTrusted: Bool) throws {
         defer { self.removeFixture() }
-        try self.writeBundle(identifier: self.bundleIdentifier)
-        let monitor = self.captureMonitor()
+        try self.writeBundle()
+        let monitor = self.captureMonitor(isTrusted: isTrusted)
 
         try self.moveBundleAway()
-        try self.writeBundle(identifier: sameIdentifier ? self.bundleIdentifier : "boo.peekaboo.other-app")
+        try self.writeBundle()
 
-        #expect(monitor.status() == (sameIdentifier ? .replaced : .missing))
+        #expect(monitor.status() == (isTrusted ? .replaced : .untrusted))
     }
 
     @Test
     func `a bundle moved away is missing`() throws {
         defer { self.removeFixture() }
-        try self.writeBundle(identifier: self.bundleIdentifier)
+        try self.writeBundle()
         let monitor = self.captureMonitor()
 
         try self.moveBundleAway()
@@ -54,24 +53,41 @@ struct RunningBundleMonitorTests {
         let monitor = self.captureMonitor()
         #expect(monitor.status() == .current)
 
-        try self.writeBundle(identifier: self.bundleIdentifier)
+        try self.writeBundle()
         #expect(monitor.status() == .current)
     }
 
-    private func captureMonitor() -> RunningBundleMonitor {
-        RunningBundleMonitor(
-            bundleURL: self.bundleURL,
-            executableURL: self.executableURL,
-            bundleIdentifier: self.bundleIdentifier)
+    @Test
+    func `an unsigned replacement is untrusted`() throws {
+        defer { self.removeFixture() }
+        try self.writeBundle()
+        let monitor = RunningBundleMonitor(bundleURL: self.bundleURL, executableURL: self.executableURL)
+
+        try self.moveBundleAway()
+        try self.writeBundle()
+
+        #expect(monitor.status() == .untrusted)
     }
 
-    private func writeBundle(identifier: String) throws {
+    @Test
+    func `a signing requirement accepts only the same app`() throws {
+        let calculator = URL(fileURLWithPath: "/System/Applications/Calculator.app")
+        let textEdit = URL(fileURLWithPath: "/System/Applications/TextEdit.app")
+        let requirement = try #require(BundleSigningRequirement(bundleURL: calculator))
+
+        #expect(requirement.isSatisfied(by: calculator))
+        #expect(!requirement.isSatisfied(by: textEdit))
+    }
+
+    private func captureMonitor(isTrusted: Bool = true) -> RunningBundleMonitor {
+        RunningBundleMonitor(bundleURL: self.bundleURL, executableURL: self.executableURL) { _ in isTrusted }
+    }
+
+    private func writeBundle() throws {
         try FileManager.default.createDirectory(
             at: self.executableURL.deletingLastPathComponent(),
             withIntermediateDirectories: true)
         try Data().write(to: self.executableURL)
-        let plist = try PropertyListEncoder().encode(["CFBundleIdentifier": identifier])
-        try plist.write(to: self.bundleURL.appendingPathComponent("Contents/Info.plist"))
     }
 
     private func moveBundleAway() throws {

@@ -5,7 +5,7 @@ import Testing
 @Suite(.tags(.unit, .fast))
 @MainActor
 struct RunningBundleUpdateGateTests {
-    @Test(arguments: [RunningBundleMonitor.Status.replaced, .missing])
+    @Test(arguments: [RunningBundleMonitor.Status.replaced, .missing, .untrusted])
     func `a stale user check prompts once and never reaches Sparkle`(status: RunningBundleMonitor.Status) throws {
         let fixture = Fixture(status: status)
 
@@ -72,6 +72,20 @@ struct RunningBundleUpdateGateTests {
     }
 
     @Test
+    func `a replacement that loses trust while prompting is not relaunched`() throws {
+        let fixture = Fixture(status: .replaced)
+        fixture.shouldRelaunch = true
+        fixture.whilePrompting = { [unowned fixture] in fixture.status = .untrusted }
+
+        fixture.checkForUpdates()
+        try fixture.presentScheduledPrompt()
+        try fixture.presentScheduledPrompt()
+
+        #expect(fixture.events == [.prompt(.replaced), .prompt(.untrusted)])
+        #expect(fixture.scheduledPrompts.isEmpty)
+    }
+
+    @Test
     func `helper failure shows an error without terminating`() throws {
         let fixture = Fixture(status: .replaced)
         fixture.shouldRelaunch = true
@@ -117,7 +131,7 @@ struct RunningBundleUpdateGateTests {
             case cannotStart
         }
 
-        let status: RunningBundleMonitor.Status
+        var status: RunningBundleMonitor.Status
         var shouldRelaunch = false
         var failsToStartHelper = false
         var whilePrompting: (() -> Void)?
