@@ -192,7 +192,8 @@ body:not(.home) .doc>h1:first-child{display:none}
 .doc pre .hl-cmd{color:var(--ecto);font-weight:600}
 .doc blockquote{margin:1.4em 0;padding:10px 16px;border-left:3px solid var(--ecto);background:var(--accent-soft);border-radius:0 8px 8px 0;color:var(--text)}
 .doc blockquote p:last-child{margin-bottom:0}
-.doc table{width:100%;border-collapse:collapse;margin:1.2em 0;font-size:.92em}
+.doc .table-scroll{overflow-x:auto;margin:1.1em 0}
+.doc table{width:100%;border-collapse:collapse;font-size:.92em}
 .doc th,.doc td{border-bottom:1px solid var(--line);padding:9px 10px;text-align:left;vertical-align:top}
 .doc th{font-weight:600;color:var(--ink);background:var(--panel);border-bottom:1px solid var(--line)}
 .doc hr{border:0;border-top:1px solid var(--line);margin:2.2em 0}
@@ -238,6 +239,7 @@ body:not(.home) .doc>h1:first-child{display:none}
 }
 @media(max-width:520px){
   main{padding:60px 14px 48px}
+  .doc th,.doc td{padding-inline:5px}
   .doc pre{margin-left:-14px;margin-right:-14px;border-radius:0;border-left:0;border-right:0}
 }
 `;

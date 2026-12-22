@@ -439,7 +439,10 @@ function markdownToHtml(markdown, currentRel, nested = false) {
               .join("")}</tr>`,
         )
         .join("");
-      html.push(`<table><thead><tr>${th}</tr></thead><tbody>${tb}</tbody></table>`);
+      html.push(
+        '<div class="table-scroll" tabindex="0" role="group" aria-label="Scrollable table">' +
+        `<table><thead><tr>${th}</tr></thead><tbody>${tb}</tbody></table></div>`,
+      );
       continue;
     }
     const bullet = line.match(/^\s*-\s+(.+)$/);

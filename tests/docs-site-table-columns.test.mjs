@@ -3,6 +3,14 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { articleFromHTML, buildDocsFixture } from './docs-site-fixture.mjs';
 
+test('wide command tables scroll independently of the page', (t) => {
+  const markdown = readFileSync(new URL('../docs/commands/window.md', import.meta.url), 'utf8');
+  const html = buildDocsFixture(t, { 'index.md': markdown }).readPage();
+  const article = articleFromHTML(html);
+  assert.match(article, /<div class="table-scroll"[^>]*tabindex="0"[^>]*><table>.*<th>Key options<\/th>.*<\/table><\/div>/s);
+  assert.match(html, /\.table-scroll\s*\{[^}]*overflow-x:\s*auto/);
+});
+
 test('smart-select metadata rows keep source, key, and purpose', (t) => {
   const markdown = readFileSync(new URL('../docs/window-screenshot-smart-select.md', import.meta.url), 'utf8');
   const article = articleFromHTML(buildDocsFixture(t, { 'index.md': markdown }).readPage());
