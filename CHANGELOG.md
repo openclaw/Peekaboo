@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Keep provider request bodies, streaming responses and tool arguments out of agent debug logs with Tachikoma 0.7.1.
+- Fix cursor placement after Backspace and combining marks in the terminal, and keep wrapped Markdown links and styling within their cells. Thanks @SebTardif!
 - Peekaboo.app now asks for a relaunch when its bundle was replaced while running, instead of failing the update with an installer error.
 - `peekaboo daemon stop` now reports that shutdown wasn’t confirmed when the wait ends during a status check, instead of blaming the status check.
 - The 4.10.0 and 4.11.0 update windows now show the release notes instead of the GitHub release page.

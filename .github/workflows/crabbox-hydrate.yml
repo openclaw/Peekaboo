@@ -42,9 +42,21 @@ jobs:
         with:
           ref: ${{ inputs.ref || github.ref }}
 
-      - uses: pnpm/action-setup@v6.1.1
-        with:
-          version: '11.29.1'
+      - name: Install the checksum-pinned pnpm launcher
+        shell: bash
+        run: |
+          set -euo pipefail
+          pin=$(jq -er '.packageManager' package.json)
+          [[ "$pin" =~ ^pnpm@([0-9]+\.[0-9]+\.[0-9]+)\+sha512\.([0-9a-f]{128})$ ]]
+          version=${BASH_REMATCH[1]}
+          digest=${BASH_REMATCH[2]}
+          dir=$(mktemp -d "$RUNNER_TEMP/pnpm.XXXXXXXX")
+          curl -fsSL --retry 3 "https://registry.npmjs.org/pnpm/-/pnpm-$version.tgz" -o "$dir/pnpm.tgz"
+          echo "$digest  $dir/pnpm.tgz" | sha512sum -c -
+          tar -xzf "$dir/pnpm.tgz" -C "$dir"
+          chmod +x "$dir/package/bin/pnpm.mjs"
+          ln -s "$dir/package/bin/pnpm.mjs" "$dir/pnpm"
+          echo "$dir" >> "$GITHUB_PATH"
 
       - uses: actions/setup-node@v7
         with:
