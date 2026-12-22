@@ -7,6 +7,19 @@ import PeekabooFoundation
 
 @MainActor
 enum InteractionCoordinateResolver {
+    static func integerComponents(_ point: CGPoint) throws -> (x: Int, y: Int) {
+        guard let x = Int(exactly: point.x.rounded(.towardZero)),
+              let y = Int(exactly: point.y.rounded(.towardZero))
+        else {
+            throw ValidationError("Invalid coordinates. Both x and y must fit in a 64-bit integer.")
+        }
+        return (x, y)
+    }
+
+    static func display(_ value: Double) -> String {
+        Int(exactly: value.rounded(.towardZero)).map(String.init) ?? String(value)
+    }
+
     struct BackgroundSnapshotOptions {
         let forceGlobal: Bool
         let referenceMessage: String
@@ -324,8 +337,8 @@ enum InteractionCoordinateResolver {
 
     private static func clean(_ value: CGFloat) -> String {
         let doubleValue = Double(value)
-        if doubleValue.rounded() == doubleValue {
-            return String(Int(doubleValue))
+        if let integer = Int(exactly: doubleValue) {
+            return String(integer)
         }
         return String(format: "%.2f", doubleValue)
     }

@@ -18,11 +18,21 @@ struct WindowActionResult: Codable {
 @MainActor
 private protocol WindowMutationPreRuntimeValidatingCommand: PreRuntimeValidatingCommand {
     var windowOptions: WindowIdentificationOptions { get }
+    var geometryComponents: [Int] { get }
 }
 
 extension WindowMutationPreRuntimeValidatingCommand {
+    var geometryComponents: [Int] {
+        []
+    }
+
     func validateBeforeRuntime() throws {
         try self.windowOptions.validateMutation()
+        guard self.geometryComponents.allSatisfy({ Int(exactly: CGFloat($0)) != nil }) else {
+            throw ValidationError(
+                "Window coordinates and dimensions must fit in a 64-bit integer after conversion to points."
+            )
+        }
     }
 }
 
@@ -39,7 +49,11 @@ extension WindowCommand.MoveSubcommand: ParsableCommand {
 
 extension WindowCommand.MoveSubcommand: AsyncRuntimeCommand {}
 
-extension WindowCommand.MoveSubcommand: WindowMutationPreRuntimeValidatingCommand {}
+extension WindowCommand.MoveSubcommand: WindowMutationPreRuntimeValidatingCommand {
+    var geometryComponents: [Int] {
+        [self.x, self.y]
+    }
+}
 
 @MainActor
 extension WindowCommand.ResizeSubcommand: ParsableCommand {
@@ -52,7 +66,11 @@ extension WindowCommand.ResizeSubcommand: ParsableCommand {
 
 extension WindowCommand.ResizeSubcommand: AsyncRuntimeCommand {}
 
-extension WindowCommand.ResizeSubcommand: WindowMutationPreRuntimeValidatingCommand {}
+extension WindowCommand.ResizeSubcommand: WindowMutationPreRuntimeValidatingCommand {
+    var geometryComponents: [Int] {
+        [self.width, self.height]
+    }
+}
 
 @MainActor
 extension WindowCommand.SetBoundsSubcommand: ParsableCommand {
@@ -65,7 +83,11 @@ extension WindowCommand.SetBoundsSubcommand: ParsableCommand {
 
 extension WindowCommand.SetBoundsSubcommand: AsyncRuntimeCommand {}
 
-extension WindowCommand.SetBoundsSubcommand: WindowMutationPreRuntimeValidatingCommand {}
+extension WindowCommand.SetBoundsSubcommand: WindowMutationPreRuntimeValidatingCommand {
+    var geometryComponents: [Int] {
+        [self.x, self.y, self.width, self.height]
+    }
+}
 
 @MainActor
 extension WindowCommand.WindowListSubcommand: ParsableCommand {

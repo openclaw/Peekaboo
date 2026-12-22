@@ -1027,7 +1027,7 @@ extension ClickCommand {
         }
         let x = result.clickLocation["x"] ?? 0
         let y = result.clickLocation["y"] ?? 0
-        print("📍 Location: (\(Int(x)), \(Int(y)))")
+        print("📍 Location: (\(InteractionCoordinateResolver.display(x)), \(InteractionCoordinateResolver.display(y)))")
         if result.waitTime > 0 {
             print("⏳ Waited: \(String(format: "%.1f", result.waitTime))s")
         }

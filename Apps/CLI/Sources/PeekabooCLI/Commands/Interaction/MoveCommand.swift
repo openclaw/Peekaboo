@@ -44,8 +44,11 @@ struct MoveCommand: ActionOutputFormattable, ErrorHandlingCommand, OutputFormatt
             )
         }
 
-        if let coordString = self.at, CoordinatePair.parse(coordString) == nil {
-            throw ValidationError("Invalid coordinates format. Use: x,y")
+        if let coordString = self.at {
+            guard let point = CoordinatePair.parse(coordString) else {
+                throw ValidationError("Invalid coordinates format. Use: x,y")
+            }
+            _ = try InteractionCoordinateResolver.integerComponents(point)
         }
 
         if let profileName = self.profile?.lowercased(),
@@ -137,8 +140,10 @@ struct MoveCommand: ActionOutputFormattable, ErrorHandlingCommand, OutputFormatt
                         print("✅ Mouse moved successfully")
                     }
                     print("🎯 Target: \(targetDescription)")
-                    print("📍 Location: (\(Int(targetLocation.x)), \(Int(targetLocation.y)))")
-                    print("📏 Distance: \(Int(distance)) pixels")
+                    let formattedLocationX = InteractionCoordinateResolver.display(targetLocation.x)
+                    let formattedLocationY = InteractionCoordinateResolver.display(targetLocation.y)
+                    print("📍 Location: (\(formattedLocationX), \(formattedLocationY))")
+                    print("📏 Distance: \(InteractionCoordinateResolver.display(distance)) pixels")
                     print("🧭 Profile: \(movement.profileName.capitalized)")
                     if movement.smooth {
                         print("🎬 Animation: \(movement.duration)ms with \(movement.steps) steps")
@@ -155,12 +160,11 @@ struct MoveCommand: ActionOutputFormattable, ErrorHandlingCommand, OutputFormatt
 
     private func resolveTarget() async throws -> MoveExecutionTargetResolution {
         if let coordString = self.at {
-            let focusResult = try await self.focusForCoordinateTarget()
             guard let inputPoint = CoordinatePair.parse(coordString) else {
                 throw ValidationError("Invalid coordinates format. Use: x,y")
             }
-            let x = inputPoint.x
-            let y = inputPoint.y
+            let input = try InteractionCoordinateResolver.integerComponents(inputPoint)
+            let focusResult = try await self.focusForCoordinateTarget()
             let resolution = try await withPreservedActionResultOnFailure(
                 focusResult,
                 targetIdentity: focusResult.targetIdentity,
@@ -177,7 +181,7 @@ struct MoveCommand: ActionOutputFormattable, ErrorHandlingCommand, OutputFormatt
             return MoveExecutionTargetResolution(
                 target: MoveTargetResolution(
                     location: location,
-                    description: "Coordinates (\(Int(x)), \(Int(y)))",
+                    description: "Coordinates (\(input.x), \(input.y))",
                     diagnostics: InteractionTargetPointResolver.coordinate(
                         location,
                         source: .coordinates

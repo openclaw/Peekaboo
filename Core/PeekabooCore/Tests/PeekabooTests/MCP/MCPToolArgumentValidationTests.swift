@@ -94,6 +94,16 @@ struct MCPToolArgumentValidationTests {
             automation: automation,
             executionPolicy: .unrestricted)
         let cases: [(any MCPTool, [String: Value])] = [
+            (WindowTool(context: context), [
+                "action": .string("move"),
+                "x": .double(1e20),
+                "y": .int(0),
+            ]),
+            (WindowTool(context: context), [
+                "action": .string("resize"),
+                "width": .int(100),
+                "height": .double(-1e20),
+            ]),
             (TypeTool(context: context), [
                 "text": .string("must-not-type"),
                 "foreground": .bool(true),

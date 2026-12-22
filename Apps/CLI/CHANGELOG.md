@@ -5,6 +5,10 @@ All notable changes to Peekaboo CLI will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## Unreleased
+
+- Reject oversized pointer coordinates and window geometry before dispatch so they cannot crash the CLI. Fractional pointer coordinates still work. Thanks @SebTardif! #1306.
+
 ## 4.11.0 - 2026-12-22
 
 **Highlights:** Multiple MCP clients can now share one Peekaboo process over HTTP. HTTP is off by default, listens only on this Mac and requires a token on every request. Any local program with the token can control the desktop with Peekaboo’s permissions.

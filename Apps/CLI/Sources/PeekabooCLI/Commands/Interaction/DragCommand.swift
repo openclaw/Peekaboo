@@ -86,6 +86,8 @@ struct DragCommand: ActionOutputFormattable, ErrorHandlingCommand, OutputFormatt
             }
             let startPoint = startResolution.point
             let endPoint = endResolution.point
+            let start = try InteractionCoordinateResolver.integerComponents(startPoint)
+            let end = try InteractionCoordinateResolver.integerComponents(endPoint)
 
             let distance = hypot(endPoint.x - startPoint.x, endPoint.y - startPoint.y)
             let profileSelection = CursorMovementProfileSelection(
@@ -122,7 +124,7 @@ struct DragCommand: ActionOutputFormattable, ErrorHandlingCommand, OutputFormatt
             }
             AutomationEventLogger.log(
                 .drag,
-                "drag from=(\(Int(startPoint.x)),\(Int(startPoint.y))) to=(\(Int(endPoint.x)),\(Int(endPoint.y))) "
+                "drag from=(\(start.x),\(start.y)) to=(\(end.x),\(end.y)) "
                     + "modifiers=\(self.modifiers?.description ?? "none") "
                     + "snapshot=\(observation.snapshotId ?? "latest") "
                     + "profile=\(movement.profileName)"
@@ -142,8 +144,8 @@ struct DragCommand: ActionOutputFormattable, ErrorHandlingCommand, OutputFormatt
                 try Task.checkCancellation()
 
                 let result = DragResult(
-                    from: ["x": Int(startPoint.x), "y": Int(startPoint.y)],
-                    to: ["x": Int(endPoint.x), "y": Int(endPoint.y)],
+                    from: ["x": start.x, "y": start.y],
+                    to: ["x": end.x, "y": end.y],
                     duration: movement.duration,
                     steps: movement.steps,
                     profile: movement.profileName,
@@ -164,8 +166,8 @@ struct DragCommand: ActionOutputFormattable, ErrorHandlingCommand, OutputFormatt
                     } else {
                         print("✅ Drag successful")
                     }
-                    print("📍 From: (\(Int(startPoint.x)), \(Int(startPoint.y)))")
-                    print("📍 To: (\(Int(endPoint.x)), \(Int(endPoint.y)))")
+                    print("📍 From: (\(start.x), \(start.y))")
+                    print("📍 To: (\(end.x), \(end.y))")
                     print("🧭 Profile: \(movement.profileName.capitalized)")
                     print("⏱️  Duration: \(movement.duration)ms with \(movement.steps) steps")
                     if let mods = self.modifiers {
@@ -255,6 +257,12 @@ struct DragCommand: ActionOutputFormattable, ErrorHandlingCommand, OutputFormatt
 
         if self.to != nil, self.toApp != nil {
             throw ValidationError("Specify only one of --to or --to-app")
+        }
+        for endpoint in [self.from, self.to].compactMap(\.self) where Self.isCoordinateTarget(endpoint) {
+            guard let point = CoordinatePair.parse(endpoint) else {
+                throw ValidationError("Invalid coordinates format: '\(endpoint)'. Expected 'x,y'")
+            }
+            _ = try InteractionCoordinateResolver.integerComponents(point)
         }
         if !self.focusOptions.foreground {
             guard let snapshot = self.snapshot, SnapshotReference(rawValue: snapshot) != nil else {

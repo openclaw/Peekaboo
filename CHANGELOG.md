@@ -7,6 +7,7 @@
 - Peekaboo.app now asks for a relaunch when its bundle was replaced while running, instead of failing the update with an installer error.
 - `peekaboo daemon stop` now reports that shutdown wasn’t confirmed when the wait ends during a status check, instead of blaming the status check.
 - The 4.10.0 and 4.11.0 update windows now show the release notes instead of the GitHub release page.
+- Reject oversized pointer coordinates and window geometry before dispatch so they cannot crash the CLI or MCP server. Fractional pointer coordinates still work. Thanks @SebTardif! #1306.
 
 ## 4.11.0 - 2026-12-22
 

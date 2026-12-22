@@ -1,9 +1,38 @@
 import CoreGraphics
+import Foundation
 import PeekabooCore
 import Testing
 @testable import PeekabooCLI
 
 struct InteractionCoordinateResolverTests {
+    @Test
+    @MainActor
+    func `fractional coordinates truncate toward zero and large distances remain printable`() throws {
+        let point = try InteractionCoordinateResolver.integerComponents(CGPoint(x: -5.75, y: 20.5))
+        #expect(point.x == -5)
+        #expect(point.y == 20)
+        #expect(InteractionCoordinateResolver.display(-5.75) == "-5")
+        let distance = hypot(Double(Int.min), Double(Int.min))
+        #expect(InteractionCoordinateResolver.display(distance) == String(distance))
+    }
+
+    @Test
+    @MainActor
+    func `human drag caps timing before converting a diagonal distance to integers`() {
+        let span = CGFloat(Int.max).nextDown - CGFloat(Int.min)
+        let movement = CursorMovementResolver.resolve(CursorMovementResolutionRequest(
+            selection: .human,
+            durationOverride: nil,
+            stepsOverride: nil,
+            baseSmooth: true,
+            distance: hypot(span, span),
+            defaultDuration: 500,
+            defaultSteps: 20
+        ))
+        #expect(movement.duration == 1700)
+        #expect(movement.steps == 96)
+    }
+
     @Test
     @MainActor
     func `target window coordinates resolve relative to window origin`() throws {
@@ -75,6 +104,14 @@ struct InteractionCoordinateResolverTests {
             title: "Settings",
             bounds: CGRect(x: 200, y: 260, width: 420, height: 300)
         )
+
+        #expect(throws: (any Error).self) {
+            _ = try InteractionCoordinateResolver.resolveTargetWindowCoordinates(
+                CGPoint(x: 1e20, y: 10),
+                windowInfo: window,
+                targetApplication: nil
+            )
+        }
 
         #expect(throws: (any Error).self) {
             _ = try InteractionCoordinateResolver.resolveTargetWindowCoordinates(

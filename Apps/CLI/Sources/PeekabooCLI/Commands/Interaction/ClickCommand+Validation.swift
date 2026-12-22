@@ -23,8 +23,11 @@ extension ClickCommand: PreRuntimeValidatingCommand {
             throw ValidationError("Specify exactly one click target: element query, --on, or --at.")
         }
 
-        if let coordString = self.at, Self.parseCoordinates(coordString) == nil {
-            throw Self.invalidCoordinatesRefusal
+        if let coordString = self.at {
+            guard let point = Self.parseCoordinates(coordString) else {
+                throw Self.invalidCoordinatesRefusal
+            }
+            _ = try InteractionCoordinateResolver.integerComponents(point)
         }
 
         if self.global && self.at == nil {

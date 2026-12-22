@@ -55,11 +55,10 @@ enum CursorMovementResolver {
         let distanceFactor = log2(Double(distance) + 1) * 90
         let perPixel = Double(distance) * 0.45
         let estimate = 280 + distanceFactor + perPixel
-        return min(max(Int(estimate), 300), 1700)
+        return Int(min(1700, max(300, estimate)))
     }
 
     private static func humanSteps(for distance: CGFloat) -> Int {
-        let scaled = Int(distance * 0.22)
-        return min(max(scaled, 30), 96)
+        Int(min(96, max(30, distance * 0.22)))
     }
 }
