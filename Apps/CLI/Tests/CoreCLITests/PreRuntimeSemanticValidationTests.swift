@@ -64,6 +64,10 @@ struct PreRuntimeSemanticValidationTests {
             expectedMessage: "Invalid coordinates format. Use: x,y"
         ),
         Case(
+            arguments: ["peekaboo", "move", "--at", "1e20,0", "--foreground", "--no-remote", "--json"],
+            expectedMessage: "Invalid coordinates. Both x and y must fit in a 64-bit integer."
+        ),
+        Case(
             arguments: ["peekaboo", "type", "--profile", "human", "--no-remote", "--json"],
             expectedMessage: "No input specified. Provide text or use --clear."
         ),
@@ -105,11 +109,47 @@ struct PreRuntimeSemanticValidationTests {
         #expect(error?.localizedDescription == testCase.expectedMessage)
     }
 
-    @Test
-    func `move keeps spaces around a finite coordinate pair`() throws {
-        #expect(CoordinatePair.parse(" -5.5 , 20 ") == CGPoint(x: -5.5, y: 20))
+    @Test(arguments: [
+        ["move", "--at", "1e20,0", "--foreground"],
+        ["move", "--at", "0,-1e20", "--foreground"],
+        ["move", "--at", "9223372036854775808,0", "--foreground"],
+        ["click", "--at", "0,1e20", "--foreground"],
+        ["drag", "--from", "1e20,0", "--to", "10,20", "--foreground"],
+        ["drag", "--from", "row_1", "--to", "0,-1e20", "--foreground"],
+        ["scroll", "--at", "1e20,0", "--direction", "down", "--snapshot", SnapshotReferenceFixtures.first.rawValue],
+        ["window", "move", "--window-id", "42", "--x", "9223372036854775807", "--y", "10"],
+        ["window", "resize", "--window-id", "42", "--width", "42", "--height", "9223372036854775807"],
+        [
+            "window",
+            "set-bounds",
+            "--window-id",
+            "42",
+            "--x",
+            "0",
+            "--y",
+            "9223372036854775807",
+            "--width",
+            "42",
+            "--height",
+            "42",
+        ],
+    ])
+    func `unsafe coordinates fail before runtime selection`(_ arguments: [String]) throws {
+        let resolved = try CommanderRuntimeRouter.resolve(argv: ["peekaboo"] + arguments + ["--no-remote", "--json"])
+        let command = try CommanderCLIBinder.instantiateCommand(
+            type: resolved.type,
+            parsedValues: resolved.parsedValues
+        )
+        let validator = try #require(command as? any PreRuntimeValidatingCommand)
+        let error = #expect(throws: ValidationError.self) { try validator.validateBeforeRuntime() }
+        #expect(error?.localizedDescription.contains("64-bit integer") == true)
+    }
+
+    @Test(arguments: [" -5.5 , 20 ", "100.5,200", "25000,1e2", "9223372036854774784,-9223372036854775808"])
+    func `move accepts fractional and representable desktop coordinates`(_ coordinates: String) throws {
+        #expect(CoordinatePair.parse(coordinates) != nil)
         let resolved = try CommanderRuntimeRouter.resolve(argv: [
-            "peekaboo", "move", "--at", " -5.5 , 20 ", "--foreground", "--no-remote", "--json",
+            "peekaboo", "move", "--at", coordinates, "--foreground", "--no-remote", "--json",
         ])
         let command = try CommanderCLIBinder.instantiateCommand(
             type: resolved.type,

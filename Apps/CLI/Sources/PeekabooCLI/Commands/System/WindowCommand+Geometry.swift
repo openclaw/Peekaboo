@@ -26,7 +26,7 @@ extension WindowCommand {
             self.logger.setJsonOutputMode(self.jsonOutput)
 
             do {
-                try self.windowOptions.validateMutation()
+                try self.validateBeforeRuntime()
                 let appInfo = try await self.windowOptions.resolveApplicationInfoIfNeeded(services: self.services)
 
                 // Get window info
@@ -143,7 +143,7 @@ extension WindowCommand {
             self.logger.setJsonOutputMode(self.jsonOutput)
 
             do {
-                try self.windowOptions.validateMutation()
+                try self.validateBeforeRuntime()
                 let appInfo = try await self.windowOptions.resolveApplicationInfoIfNeeded(services: self.services)
 
                 // Get window info
@@ -266,7 +266,7 @@ extension WindowCommand {
             self.logger.setJsonOutputMode(self.jsonOutput)
 
             do {
-                try self.windowOptions.validateMutation()
+                try self.validateBeforeRuntime()
                 let appInfo = try await self.windowOptions.resolveApplicationInfoIfNeeded(services: self.services)
 
                 // Get window info

@@ -8,6 +8,31 @@ import Testing
 @testable import PeekabooCore
 
 struct WindowToolExactRoutingTests {
+    @Test(arguments: ["x", "y", "width", "height"])
+    @MainActor
+    func `oversized window geometry fails before dispatch`(_ key: String) async throws {
+        let service = ExactRoutingWindowService()
+        let context = await MCPToolTestHelpers.makeContext(
+            applications: Self.fixtureApplications(),
+            windows: service,
+            executionPolicy: .unrestricted)
+        var arguments: [String: Any] = [
+            "action": "set-bounds", "window_id": 924,
+            "x": 10.5, "y": 20, "width": 320, "height": 200,
+        ]
+        arguments[key] = 1e20
+
+        let response = try await WindowTool(context: context).execute(arguments: ToolArguments(raw: arguments))
+
+        #expect(response.isError)
+        #expect(service.mutationDispatchCount == 0)
+        guard case let .text(message, _, _)? = response.content.first else {
+            Issue.record("Expected a geometry validation error")
+            return
+        }
+        #expect(message.contains("64-bit integer"))
+    }
+
     struct InvalidSelectorFixture: Sendable {
         let arguments: [String: Int]
         let expectedMessage: String

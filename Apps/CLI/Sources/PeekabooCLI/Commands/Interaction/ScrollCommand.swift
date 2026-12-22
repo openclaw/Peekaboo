@@ -164,7 +164,9 @@ RuntimeBackedCommand {
                 print("🎯 Direction: \(self.direction)")
                 print("📊 Amount: \(self.amount) ticks")
                 if self.on != nil || self.at != nil {
-                    print("📍 Location: (\(Int(scrollResolution.point.x)), \(Int(scrollResolution.point.y)))")
+                    let x = InteractionCoordinateResolver.display(scrollResolution.point.x)
+                    let y = InteractionCoordinateResolver.display(scrollResolution.point.y)
+                    print("📍 Location: (\(x), \(y))")
                 }
                 print("⏱️  Completed in \(String(format: "%.2f", Date().timeIntervalSince(startTime)))s")
             }
@@ -443,7 +445,9 @@ RuntimeBackedCommand {
               let y = Double(parts[1].trimmingCharacters(in: .whitespacesAndNewlines)),
               x.isFinite, y.isFinite
         else { throw ValidationError("Invalid --at coordinates; use two finite numbers: x,y.") }
-        return CGPoint(x: x, y: y)
+        let point = CGPoint(x: x, y: y)
+        _ = try InteractionCoordinateResolver.integerComponents(point)
+        return point
     }
 
     func validateBeforeRuntime() throws {

@@ -24,6 +24,8 @@ read_when:
 
 ## Implementation notes
 - Validation enforces exactly one target: `--at` or `--on`.
+- Fractional and negative coordinates are valid. If either coordinate would overflow a signed 64-bit integer after truncation, `move` returns a validation error before focusing a window or moving the cursor.
+- For a negative first coordinate, use `--at=-100,200` so the leading minus sign stays part of the value.
 - Element-based moves reuse snapshot data via `services.snapshots.getDetectionResult`.
 - Smooth moves compute a bounded minimum-jerk Bézier path and track the previous cursor location so the result payload can include the travel distance.
 - `--smooth`, a positive `--duration`, or `--profile human` enables natural movement with distance-aware duration and sample defaults. Use `--profile linear` for a straight path. See `docs/human-mouse-move.md` for deeper guidance.

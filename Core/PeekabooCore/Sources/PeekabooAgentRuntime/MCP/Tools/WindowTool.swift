@@ -123,6 +123,7 @@ public struct WindowTool: MCPTool {
         let index: Int?
         let windowId: Int?
         do {
+            try self.validateArgumentSemantics(arguments)
             index = try arguments.validatedInt("index")
             windowId = try arguments.validatedInt("window_id")
         } catch {
@@ -335,6 +336,23 @@ public struct WindowTool: MCPTool {
 
         throw WindowActionError.missingParameters(
             "Must specify at least 'window_id', 'app', or 'title' parameter to target a window")
+    }
+}
+
+extension WindowTool: MCPToolArgumentSemanticValidating {
+    func validateArgumentSemantics(_ arguments: ToolArguments) throws {
+        let keys: [String]
+        switch arguments.getString("action") {
+        case "move": keys = ["x", "y"]
+        case "resize": keys = ["width", "height"]
+        case "set-bounds": keys = ["x", "y", "width", "height"]
+        default: return
+        }
+        for key in keys {
+            if let value = try arguments.validatedNumber(key), Int(exactly: value.rounded(.towardZero)) == nil {
+                throw PeekabooError.invalidInput("Parameter '\(key)' must fit in a 64-bit integer.")
+            }
+        }
     }
 }
 

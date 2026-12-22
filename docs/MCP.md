@@ -50,6 +50,8 @@ Use `app` with `action: "list"` for running applications and `window` with `acti
 The window list reports `_meta.inventory_status` (`success`, `partial`, or `failed`) and `_meta.warnings`.
 Only a successful empty inventory confirms there are no windows. Partial results retain the available rows, including
 when an older Bridge host cannot report completeness. The Bridge carries only complete or partial inventories.
+
+For `window` actions `move`, `resize`, and `set-bounds`, positions and dimensions must be finite and fit in a signed 64-bit integer when truncated toward zero. Oversized values fail validation before the window changes.
 A failed local listing returns a tool error. A window is shown as on-screen only when the inventory marks it
 on-screen, it intersects a display, and it is not minimized.
 
