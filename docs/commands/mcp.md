@@ -12,10 +12,10 @@ read_when:
 ## Subcommands
 | Name | Purpose | Key options |
 | --- | --- | --- |
-| `serve` | Run Peekaboo’s MCP server over stdio. | `--transport stdio` (default); `--allow-foreground` authorizes foreground/global UI; `--allow-temporary-clipboard` separately permits bounded temporary paste while keeping UI background-only; global `--bridge-socket <path>` attaches to an existing Bridge host. HTTP/SSE names and `--port` are reserved for future support and currently fail with an actionable error. |
+| `serve` | Run Peekaboo’s MCP server. | Choose `--transport stdio` (default) or `http`. HTTP accepts `--host 127.0.0.1` (default) or `--host ::1` and `--port <n>`. Use `--allow-foreground` for foreground UI, `--allow-temporary-clipboard` for bounded temporary paste and `--bridge-socket <path>` to attach to an existing Bridge host. |
 
 ## Implementation notes
-- `serve` instantiates `PeekabooMCPServer` and maps the transport string to `PeekabooCore.TransportType`. Stdio is the default for Claude Code integrations.
+- `serve` defaults to stdio. Both transports use `PeekabooMCPServer` for tool execution and shutdown.
 - When stdin closes, `serve` waits up to 120 seconds for pending replies, including errors for requests with an ID.
   A cancellation clears that ID even when other messages in the batch use different parameter shapes.
 - SIGTERM and SIGINT stop `serve` gracefully: the server stops accepting calls, cancels active tools, waits for their
@@ -62,7 +62,12 @@ read_when:
   inspect the exact target afterward rather than replaying it. Clipboard-only failures retain truthful global
   `clipboard_transaction` metadata and cleanup status without inventing an input receiver. This is not permission
   for foreground UI, even when a provider returns an error result claiming foreground delivery.
-- HTTP/SSE server transports are reserved but not implemented. Selecting either fails before daemon startup and emits a structured error in JSON mode.
+- `--transport http` enables [Streamable HTTP](../MCP.md#http-transport) on loopback for MCP `2026-07-28` clients.
+  Set `PEEKABOO_MCP_HTTP_TOKEN` or provide a private token file before starting the server. Every request needs a
+  bearer token. Clients share one desktop, browser session and snapshot owner. The listener rejects any bind
+  address except `127.0.0.1` or `::1`.
+- `sse` (the deprecated 2024-11-05 transport) is not implemented. Selecting it fails before daemon startup and
+  emits a structured error in JSON mode.
 - The MCP process owns its stdio lifecycle and never hosts a Bridge listener. Support stays process-local by default;
   an explicit `--bridge-socket <path>` uses that existing Bridge host and skips the embedded daemon.
 - An explicit `--bridge-socket` binds caller-side capture preflight and every later request to that socket's

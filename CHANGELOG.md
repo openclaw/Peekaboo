@@ -4,6 +4,7 @@
 
 - Peekaboo.app now asks for a relaunch when its bundle was replaced while running, instead of failing the update with an installer error.
 - The 4.10.0 update window now shows the release notes instead of the GitHub release page.
+- Share one Peekaboo process across local MCP clients with `peekaboo mcp serve --transport http`. The optional listener requires a bearer token and binds only to `127.0.0.1` or `::1`. Stdio remains the default. Thanks @mxl! #1220.
 
 ## 4.10.0 - 2026-12-21
 

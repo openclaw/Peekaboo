@@ -6,11 +6,15 @@ extension MCPCommand.Serve: CommanderSignatureProviding {
             options: [
                 .commandOption(
                     "transport",
-                    help: "Transport type (stdio; HTTP/SSE are reserved but not implemented)"
+                    help: "Transport type: stdio (default) or http (MCP 2026-07-28 Streamable HTTP)"
                 ),
                 .commandOption(
                     "port",
-                    help: "Reserved port for future HTTP/SSE transport support"
+                    help: "TCP port for --transport http (ignored for stdio)"
+                ),
+                .commandOption(
+                    "host",
+                    help: "Loopback address for HTTP (127.0.0.1 by default, or ::1)"
                 ),
                 .commandOption(
                     "browserHandoff",
