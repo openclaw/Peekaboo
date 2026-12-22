@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Share one Peekaboo process across local MCP clients with `peekaboo mcp serve --transport http`. The optional listener requires a bearer token and binds only to `127.0.0.1` or `::1`. Stdio remains the default. Thanks @mxl! #1220.
+
 ## 4.10.0 - 2026-12-21
 
 **Highlights:** MCP callers can now request a receipt for a click whose effect Peekaboo couldn’t verify. Foreground clicks stay in the selected window, `see` keeps annotations aligned as windows move, and security fixes protect unrelated files during cleanup and prevent unintended app quits.

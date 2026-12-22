@@ -8,7 +8,7 @@ read_when:
 
 ## Overview
 
-Peekaboo runs as an MCP server over stdio, exposing its native tools (image, see, click, etc.) to external MCP clients such as Codex, Claude Code, or Cursor.
+Peekaboo runs as an MCP server over stdio by default, exposing its native tools (image, see, click, etc.) to external MCP clients such as Codex, Claude Code, or Cursor.
 Peekaboo no longer hosts or manages external MCP servers; configure your MCP client to launch `peekaboo mcp` directly.
 By default, the MCP process owns its lifecycle and keeps support services process-local. An explicit
 `--bridge-socket <path>` instead attaches MCP tools to that existing Bridge host and skips the embedded support daemon.
@@ -77,8 +77,9 @@ configured default for a new task or the saved model when resuming a session.
 
 Supported transports:
 
-- **stdio**: supported and default.
-- **http / sse**: recognized flags, but server transports are not implemented yet.
+- **stdio** is the default and uses the existing `initialize` handshake.
+- **http** supports MCP `2026-07-28` Streamable HTTP on loopback at `POST /mcp`. See [HTTP transport](#http-transport).
+- **sse** is unsupported.
 
 Applications linking `PeekabooCore` can pass an MCP Swift SDK `Transport` to
 `PeekabooMCPServer.serve(transport:)`. The host owns connection setup and transport policy; `serve` waits for
@@ -87,7 +88,7 @@ disconnect the session and release that context. Shutdown closes tool-call admis
 waits for them to finish before releasing their context; cancelling the serving task uses the same cleanup path.
 Host-provided transports and tool services must cooperate with task cancellation. Use one server instance per accepted connection;
 concurrent `serve` calls on the same instance are rejected before connecting a second transport. A successful
-return confirms cleanup; incomplete cleanup throws. This entry point does not add a built-in HTTP or SSE server.
+return confirms cleanup. Incomplete cleanup throws. For the built-in HTTP listener, use `serve(httpConfiguration:bearerToken:onListening:)`.
 For an accepted `NetworkTransport` connection, disable SDK reconnection so a disconnected peer ends the session.
 
 Peekaboo validates numeric arguments before a tool or mutation lane runs. Fields published as `integer` accept exact
@@ -197,6 +198,54 @@ Explicit transport:
 ```
 peekaboo mcp serve --transport stdio
 ```
+
+## HTTP transport
+
+Several trusted clients on the same Mac can share one Peekaboo process. Each client gets the same desktop
+permissions, browser session and snapshot owner. Give the token only to clients you trust to control this
+desktop. Tools keep the same background-only default and mutation checks as stdio.
+
+Set `PEEKABOO_MCP_HTTP_TOKEN` in the server environment or store a high-entropy RFC 6750 token of 32–4096 bytes on
+the first line of `~/.peekaboo/mcp-http-token`. Use a private regular file owned by your account (mode `0600`) with no extended ACL entries.
+To select another file, set `PEEKABOO_MCP_HTTP_TOKEN_FILE`. A nonempty token in the environment takes
+precedence. Use a single unwrapped value such as Base64URL. The server refuses to start without a valid token. Keep it out of command arguments and logs.
+
+```sh
+peekaboo mcp serve --transport http --port 8767
+```
+
+Connect to `http://127.0.0.1:8767/mcp` and send `Authorization: Bearer <token>` with every request. For IPv6,
+pass `--host ::1` and connect to `http://[::1]:8767/mcp`. Only the literal bind addresses `127.0.0.1` (default)
+and `::1` are accepted. The default port is 8080. Port 0 selects a free port and prints the endpoint to stderr.
+
+### Client compatibility
+
+Use MCP `2026-07-28` Streamable HTTP. Older clients should use stdio. The endpoint accepts stateless
+`POST /mcp` requests for `server/discover`, `tools/list`, `tools/call`, `resources/list` and `ping`.
+Clients send their protocol version and capabilities under `params._meta` using
+`io.modelcontextprotocol/protocolVersion` and `io.modelcontextprotocol/clientCapabilities`.
+Include matching `MCP-Protocol-Version` and `Mcp-Method` headers and the tool name in `Mcp-Name` for
+`tools/call`. There is no `Mcp-Session-Id`. Legacy `initialize` receives `404` and GET and DELETE receive `405`.
+
+### Request limits and shutdown
+
+Peekaboo checks `Origin`, `Host` and the bearer token before accepting an upload. A single `Host` must name
+`127.0.0.1`, `[::1]` or `localhost`, with the listening port if specified. An optional `Origin` must be a
+single HTTP or HTTPS origin on one of those hosts. Foreign hosts and origins receive `403`. Missing and
+incorrect tokens receive `401`. Peekaboo does not enable CORS.
+
+The decoder allows up to 100 header fields and 16 KiB of headers per request.
+The listener accepts up to 512 connections, capped at a quarter of the process’s file descriptor limit.
+Each connection can queue up to 16 requests. Requests have a 4 MiB
+body limit (`413`) and share a 32 MiB budget (`503`) across uploads, queued bodies and active requests.
+Uploads time out after 15 seconds (`408`). Idle connections and stalled response writes close after 30 seconds. Replies stay in request
+order, including `100 Continue` and errors. Closing the write side still allows a client to read accepted
+replies. A reset cancels the active call and discards queued work.
+
+At 120 seconds, Peekaboo returns a timeout and requests cancellation. Check the actual desktop state before
+retrying any action that might already have taken effect. SIGINT or SIGTERM stops admission, cancels calls
+and waits for workers to finish before releasing the shared context. A second signal forces exit.
+Set `PEEKABOO_MCP_HTTP_TRACE=1` for lifecycle events on stderr with tool names and counts only.
 
 ## Observation Targets
 

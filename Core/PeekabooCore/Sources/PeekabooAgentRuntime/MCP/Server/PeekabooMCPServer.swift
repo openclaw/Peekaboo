@@ -23,6 +23,8 @@ public enum TransportType: CustomStringConvertible, Sendable {
 public actor PeekabooMCPServer {
     @TaskLocal private static var toolCallServingGeneration: UUID?
 
+    static let httpCallDeadline: Duration = .seconds(120)
+
     private enum StrictCallTool: MCP.Method {
         typealias Parameters = Value
         typealias Result = CallTool.Result
@@ -30,7 +32,7 @@ public actor PeekabooMCPServer {
         static let name = CallTool.name
     }
 
-    private struct ToolCallRequest {
+    struct ToolCallRequest {
         let name: String
         let arguments: [String: Value]
 
@@ -59,6 +61,8 @@ public actor PeekabooMCPServer {
     private let logger: os.Logger
     private let toolContext: MCPToolContext
     private var servingGeneration: UUID?
+    private var tracesHTTPLifecycle = false
+    private var shutdownAnnounced = false
     private var startupTask: Task<Void, any Error>?
     private var shutdownTask: Task<Void, Never>?
     private var acceptsToolCalls = false
@@ -181,33 +185,123 @@ public actor PeekabooMCPServer {
         guard self.acceptsToolCalls, self.servingGeneration == generation else {
             throw MCP.MCPError.internalError("MCP server is shutting down")
         }
+        let request = try ToolCallRequest(params: parameters)
+        let execution = Task { try await self.executeToolCall(name: request.name, arguments: request.arguments) }
+        return try await self.trackActiveCall(execution, deadline: nil)
+    }
+
+    func runHTTPToolCall(
+        toolName: String,
+        arguments: [String: Value],
+        deadline: Duration = PeekabooMCPServer.httpCallDeadline) async throws -> [String: Value]
+    {
+        guard self.acceptsToolCalls else {
+            throw MCP.MCPError.internalError("MCP server is shutting down")
+        }
+        guard self.activeToolCalls.count < MCPHTTPCallSlots.maximumConcurrentConnections else {
+            throw MCP.MCPError.internalError("HTTP tool call limit reached")
+        }
+        let execution = Task {
+            try await self.executeToolCall(
+                name: toolName,
+                arguments: arguments,
+                trace: self.tracesHTTPLifecycle)
+        }
+        let result = try await self.trackActiveCall(execution, deadline: deadline, toolName: toolName)
+        return try Self.toolResultFields(result)
+    }
+
+    private func trackActiveCall(
+        _ execution: Task<CallTool.Result, any Error>,
+        deadline: Duration?,
+        toolName: String? = nil) async throws -> CallTool.Result
+    {
         let id = UUID()
-        let execution = Task { try await self.executeToolCall(parameters) }
         self.activeToolCalls[id] = execution
-        defer { self.activeToolCalls[id] = nil }
+        Task { [weak self] in
+            _ = try? await execution.value
+            await self?.removeActiveCall(id)
+        }
         return try await withTaskCancellationHandler {
-            try await execution.value
+            try await Self.waitResult(execution, deadline: deadline, toolName: toolName)
         } onCancel: {
             execution.cancel()
         }
     }
 
-    private func executeToolCall(_ parameters: Value) async throws -> CallTool.Result {
+    private static func waitResult(
+        _ execution: Task<CallTool.Result, any Error>,
+        deadline: Duration?,
+        toolName: String?) async throws -> CallTool.Result
+    {
+        guard let deadline else {
+            return try await execution.value
+        }
+        switch try await MCPCallDeadline.race(deadline: deadline, work: { try await execution.value }) {
+        case let .finished(result):
+            return result
+        case .timedOut:
+            execution.cancel()
+            throw MCPCallDeadlineExpired(toolName: toolName, deadline: deadline)
+        }
+    }
+
+    private func removeActiveCall(_ id: UUID) {
+        self.activeToolCalls[id] = nil
+    }
+
+    private func executeToolCall(
+        name: String,
+        arguments: [String: Value],
+        trace: Bool = false) async throws -> CallTool.Result
+    {
         try Task.checkCancellation()
-        let request = try ToolCallRequest(params: parameters)
-        guard let tool = await self.toolRegistry.tool(named: request.name) else {
-            throw MCP.MCPError.invalidParams("Tool '\(request.name)' not found")
+        guard let tool = await self.toolRegistry.tool(named: name) else {
+            throw MCP.MCPError.invalidParams("Tool '\(name)' not found")
         }
         try Task.checkCancellation()
-        let arguments = ToolArguments(value: .object(request.arguments))
+        let toolArguments = ToolArguments(value: .object(arguments))
         do {
-            try MCPToolArgumentValidator.validateClosedProperties(tool: tool, arguments: arguments)
+            try MCPToolArgumentValidator.validateClosedProperties(tool: tool, arguments: toolArguments)
         } catch let error as MCPToolArgumentSchemaError {
             throw MCP.MCPError.invalidParams(
-                "Invalid arguments for tool '\(request.name)': \(error.localizedDescription)")
+                "Invalid arguments for tool '\(name)': \(error.localizedDescription)")
         }
-        let response = try await self.toolContext.execute(tool: tool, arguments: arguments)
-        return Self.callToolResult(from: response, toolName: request.name)
+        if trace {
+            MCPHTTPTrace.emit(.callStart, [("tool", name)])
+        }
+        let response: ToolResponse
+        do {
+            response = try await self.toolContext.execute(tool: tool, arguments: toolArguments)
+        } catch {
+            if trace, error is CancellationError || Task.isCancelled {
+                MCPHTTPTrace.emit(.callCancelled, [("tool", name)])
+            }
+            throw error
+        }
+        if trace {
+            MCPHTTPTrace.emit(.callEnd, [("tool", name)])
+        }
+        return Self.callToolResult(from: response, toolName: name)
+    }
+
+    private static func toolResultFields(_ result: CallTool.Result) throws -> [String: Value] {
+        let encoded = try JSONEncoder().encode(result)
+        guard case var .object(fields) = try JSONDecoder().decode(Value.self, from: encoded) else {
+            throw MCP.MCPError.internalError("Could not encode the tool result")
+        }
+        fields["resultType"] = .string("complete")
+        return fields
+    }
+
+    static func callToolResult(from response: ToolResponse, toolName: String? = nil) -> CallTool.Result {
+        let fields = MCPToolResponseMetadataProjector.externalFields(from: response.meta, toolName: toolName)
+        let metadata = fields.isEmpty ? nil : Metadata(additionalFields: fields)
+
+        return CallTool.Result(
+            content: response.content,
+            isError: response.isError,
+            _meta: metadata)
     }
 
     private func startServing(transport: any Transport, generation: UUID) async throws {
@@ -230,11 +324,13 @@ public actor PeekabooMCPServer {
         }
         self.acceptsToolCalls = false
         let calls = Array(self.activeToolCalls.values)
+        self.announceShutdown(activeCalls: calls.count)
         for call in calls {
             call.cancel()
         }
         let startup = self.startupTask
         startup?.cancel()
+        let tracesHTTPLifecycle = self.tracesHTTPLifecycle
         let shutdown = Task {
             // A cancelled connect can still complete; finish startup before disconnecting its SDK session.
             _ = try? await startup?.value
@@ -243,19 +339,12 @@ public actor PeekabooMCPServer {
             for call in calls {
                 _ = try? await call.value
             }
+            if tracesHTTPLifecycle {
+                MCPHTTPTrace.emit(.drained, [("scanned", "\(calls.count)")])
+            }
         }
         self.shutdownTask = shutdown
         await shutdown.value
-    }
-
-    static func callToolResult(from response: ToolResponse, toolName: String? = nil) -> CallTool.Result {
-        let fields = MCPToolResponseMetadataProjector.externalFields(from: response.meta, toolName: toolName)
-        let metadata = fields.isEmpty ? nil : Metadata(additionalFields: fields)
-
-        return CallTool.Result(
-            content: response.content,
-            isError: response.isError,
-            _meta: metadata)
     }
 
     private func registerAllTools(selection: MCPToolCatalog.Selection) async {
@@ -278,6 +367,22 @@ public actor PeekabooMCPServer {
 
             return ConfigurationManager.shared.getUIInputPolicy()
         }
+    }
+
+    func runHTTPWorkerForTesting(
+        deadline: Duration?,
+        work: @escaping @Sendable () async throws -> CallTool.Result) async throws -> CallTool.Result
+    {
+        let execution = Task { try await work() }
+        return try await self.trackActiveCall(execution, deadline: deadline)
+    }
+
+    func activeCallCountForTesting() -> Int {
+        self.activeToolCalls.count
+    }
+
+    func isServingForTesting() -> Bool {
+        self.servingGeneration != nil
     }
 
     func registeredToolNamesForTesting() async -> [String] {
@@ -321,6 +426,11 @@ public actor PeekabooMCPServer {
         return cleanupConfirmed
     }
 
+    /// Serves over one of the built-in transports.
+    ///
+    /// `stdio` uses the long-lived SDK server. `.http` and `.sse` are refused here: HTTP is served by
+    /// `serve(httpConfiguration:bearerToken:)` from the CLI, and SSE (the 2024-11-05 transport) is not
+    /// implemented.
     public func serve(transport: TransportType, port: Int = 8080) async throws {
         self.logger.info("Starting Peekaboo MCP server on \(transport) transport, version: \(self.serverVersion)")
         try await self.run {
@@ -328,12 +438,68 @@ public actor PeekabooMCPServer {
             case .stdio:
                 EOFDrainingTransport(wrapping: StdioTransport())
             case .http:
-                // HTTP transport needs a server implementation; the SDK provides only an HTTP client.
-                throw MCPError.notImplemented("HTTP server transport not yet implemented")
+                throw MCPError.notImplemented("HTTP transport is served by serve(httpConfiguration:bearerToken:)")
             case .sse:
                 throw MCPError.notImplemented("SSE server transport not yet implemented")
             }
         }
+    }
+
+    /// Serves the modern MCP Streamable HTTP endpoint (`POST /mcp`, revision `2026-07-28`).
+    ///
+    /// The principal is the logged-in desktop user: every authenticated client shares this process's
+    /// TCC authority, browser session and snapshot owner. Calls go through the same tool registry,
+    /// context and call ownership as stdio; the legacy `initialize` lifecycle is not offered over HTTP.
+    /// The endpoint runs until the calling task is cancelled, then stops accepting work, closes its
+    /// listener and drains before releasing the tool context.
+    /// - Parameters:
+    ///   - httpConfiguration: validated loopback address and port.
+    ///   - bearerToken: the credential every request must present.
+    ///   - onListening: called once with the bound port (useful when `port` is 0).
+    public func serve(
+        httpConfiguration: MCPHTTPConfiguration,
+        bearerToken: MCPHTTPBearerToken,
+        onListening: (@Sendable (UInt16) -> Void)? = nil) async throws
+    {
+        try await self.serve(
+            httpConfiguration: httpConfiguration,
+            bearerToken: bearerToken,
+            callDeadline: nil,
+            trace: MCPHTTPTrace.isEnabled(in: ProcessInfo.processInfo.environment),
+            onListening: onListening)
+    }
+
+    func serve(
+        httpConfiguration: MCPHTTPConfiguration,
+        bearerToken: MCPHTTPBearerToken,
+        callDeadline: Duration?,
+        trace: Bool,
+        slots: MCPHTTPCallSlots = MCPHTTPCallSlots(),
+        onListening: (@Sendable (UInt16) -> Void)? = nil) async throws
+    {
+        self.logger.info(
+            "Starting Peekaboo MCP server on modern HTTP transport, version: \(self.serverVersion)")
+        let dispatcher = MCPHTTPDispatcher(
+            server: self,
+            toolRegistry: self.toolRegistry,
+            serverName: PeekabooMCPVersion.serverName,
+            serverVersion: self.serverVersion,
+            callDeadline: callDeadline)
+        let httpServer = MCPHTTPServer(
+            configuration: httpConfiguration,
+            bearerToken: bearerToken,
+            dispatcher: dispatcher)
+        self.tracesHTTPLifecycle = trace
+        defer { self.tracesHTTPLifecycle = false }
+        try await self.runServing(
+            stopping: { await httpServer.stop() },
+            body: { _ in
+                try await httpServer.run(slots: slots, onListening: onListening)
+            })
+    }
+
+    private func drainGeneration(_ generation: UUID) async {
+        await self.stopServing(generation: generation)
     }
 
     /// Serves over a transport supplied by the host process.
@@ -345,10 +511,16 @@ public actor PeekabooMCPServer {
     /// on success and on failure alike.
     public func serve(transport: any Transport) async throws {
         self.logger.info("Starting Peekaboo MCP server on a host transport, version: \(self.serverVersion)")
-        try await self.run { transport }
+        try await self.runServing(stopping: {}, body: { generation in
+            try await self.startServing(transport: transport, generation: generation)
+            await self.server.waitUntilCompleted()
+        })
     }
 
-    private func run(makingTransport: () throws -> any Transport) async throws {
+    private func runServing(
+        stopping: @escaping @Sendable () async -> Void,
+        body: (UUID) async throws -> Void) async throws
+    {
         guard self.servingGeneration == nil else {
             throw MCPError.executionFailed("MCP server is already serving a transport")
         }
@@ -359,32 +531,58 @@ public actor PeekabooMCPServer {
             self.servingGeneration = nil
             self.startupTask = nil
             self.shutdownTask = nil
+            self.shutdownAnnounced = false
         }
         do {
-            let serverTransport = try makingTransport()
             try await withTaskCancellationHandler {
                 try Task.checkCancellation()
-                try await self.startServing(transport: serverTransport, generation: generation)
-                try Task.checkCancellation()
-                await self.server.waitUntilCompleted()
+                try await body(generation)
                 try Task.checkCancellation()
             } onCancel: {
-                Task { await self.stopServing(generation: generation) }
+                Task { [stopping] in
+                    await self.announceShutdown()
+                    await stopping()
+                    await self.drainGeneration(generation)
+                }
             }
         } catch {
-            await self.stopServing(generation: generation)
-            let cleanupConfirmed = await self.releaseToolContextForTeardown()
-            if !cleanupConfirmed {
+            await self.drainGeneration(generation)
+            let released = await self.releaseToolContextForTeardown()
+            if released {
+                self.emitTeardown()
+            } else {
                 self.logger.error("Browser session cleanup remains pending after MCP server failure")
             }
             throw error
         }
-        await self.stopServing(generation: generation)
+        await self.drainGeneration(generation)
         let cleanupConfirmed = await self.releaseToolContextForTeardown()
+        if cleanupConfirmed {
+            self.emitTeardown()
+        }
         guard cleanupConfirmed else {
             throw MCPError.executionFailed(
                 "Browser session cleanup remains pending after MCP server teardown")
         }
+    }
+
+    private func emitTeardown() {
+        guard self.tracesHTTPLifecycle else { return }
+        MCPHTTPTrace.emit(.teardown)
+    }
+
+    private func announceShutdown(activeCalls: Int? = nil) {
+        guard self.tracesHTTPLifecycle, !self.shutdownAnnounced else { return }
+        self.shutdownAnnounced = true
+        let count = activeCalls ?? self.activeToolCalls.count
+        MCPHTTPTrace.emit(.shutdown, [("active-calls", "\(count)")])
+    }
+
+    private func run(makingTransport: () throws -> any Transport) async throws {
+        try await self.runServing(stopping: {}, body: { generation in
+            try await self.startServing(transport: makingTransport(), generation: generation)
+            await self.server.waitUntilCompleted()
+        })
     }
 }
 
