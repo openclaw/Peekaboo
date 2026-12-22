@@ -29,14 +29,26 @@ extension MCPCommand {
 
             USAGE WITH MCP INSPECTOR:
               npx @modelcontextprotocol/inspector peekaboo mcp serve
+
+            HTTP (MCP 2026-07-28 Streamable HTTP, POST /mcp):
+              peekaboo mcp serve --transport http --port 8767
+
+            HTTP always requires a bearer token. Set PEEKABOO_MCP_HTTP_TOKEN or create
+            ~/.peekaboo/mcp-http-token (mode 0600, first line). The token is never read from argv.
+            One endpoint serves one trusted principal: every client shares this process's desktop
+            authority, browser session and snapshots. HTTP binds only to 127.0.0.1 (default) or ::1.
+            The endpoint speaks only 2026-07-28; legacy clients should keep using stdio.
             """
         )
 
-        @Option(help: "Transport type (stdio; HTTP/SSE are reserved but not implemented)")
+        @Option(help: "Transport type: stdio (default) or http (MCP 2026-07-28 Streamable HTTP)")
         var transport: String = "stdio"
 
-        @Option(help: "Reserved port for future HTTP/SSE transport support")
+        @Option(help: "TCP port for --transport http (ignored for stdio)")
         var port: Int = 8080
+
+        @Option(help: "Loopback address for HTTP (127.0.0.1 by default, or ::1)")
+        var host: String = "127.0.0.1"
 
         @Flag(
             name: .customLong("allow-foreground"),
@@ -62,28 +74,27 @@ extension MCPCommand {
             }
             defer { CaptureActionSignalCoordinator.shared.unregister(signalRegistration) }
             do {
-                guard let transportType = Self.transportType(named: self.transport) else {
+                let resolved: ResolvedTransport
+                do {
+                    resolved = try Self.resolve(
+                        transport: self.transport,
+                        host: self.host,
+                        port: self.port
+                    )
+                } catch let error as TransportResolutionError {
                     runtime.logger.setJsonOutputMode(runtime.configuration.jsonOutput)
-                    let message = "Invalid transport '\(self.transport)'. Use stdio, http, or sse."
                     if runtime.configuration.jsonOutput {
-                        outputError(message: message, code: .INVALID_ARGUMENT, logger: runtime.logger)
+                        outputError(
+                            message: error.message,
+                            code: error.code,
+                            hint: error.hint,
+                            logger: runtime.logger
+                        )
                     } else {
-                        fputs("Error: \(message)\n", stderr)
+                        fputs("Error: \(error.message)\n", stderr)
                     }
                     throw ExitCode.failure
                 }
-
-                guard transportType == .stdio else {
-                    runtime.logger.setJsonOutputMode(runtime.configuration.jsonOutput)
-                    let message = "Transport '\(self.transport)' is not implemented. Use stdio."
-                    if runtime.configuration.jsonOutput {
-                        outputError(message: message, code: .VALIDATION_ERROR, logger: runtime.logger)
-                    } else {
-                        fputs("Error: \(message)\n", stderr)
-                    }
-                    throw ExitCode.failure
-                }
-
                 if runtime.services is RemotePeekabooServices {
                     runtime.logger.debug("MCP: using remote Bridge host; skipping local daemon startup")
                 } else {
@@ -113,8 +124,7 @@ extension MCPCommand {
                 try await Self.serveWithSignalCancellation(
                     state: signalState,
                     server: server,
-                    transportType: transportType,
-                    port: self.port
+                    resolved: resolved
                 )
                 await Self.stopLocalDaemon(localDaemon)
             } catch let exitCode as ExitCode {
@@ -155,11 +165,22 @@ extension MCPCommand {
         private static func serveWithSignalCancellation(
             state: MCPServeSignalState,
             server: PeekabooMCPServer,
-            transportType: TransportType,
-            port: Int
+            resolved: ResolvedTransport
         ) async throws {
             let serveTask = Task {
-                try await server.serve(transport: transportType, port: port)
+                switch resolved {
+                case .stdio:
+                    try await server.serve(transport: .stdio)
+                case let .http(configuration, token):
+                    try await server.serve(
+                        httpConfiguration: configuration,
+                        bearerToken: token,
+                        onListening: { boundPort in
+                            let endpoint = configuration.endpointURLString(boundPort: boundPort)
+                            fputs("Peekaboo MCP HTTP listening on \(endpoint)\n", stderr)
+                        }
+                    )
+                }
             }
             state.store(serveTask)
             defer { state.clear() }
@@ -194,12 +215,60 @@ extension MCPCommand {
             )
         }
 
-        static func transportType(named name: String) -> PeekabooCore.TransportType? {
-            switch name.lowercased() {
-            case "stdio": .stdio
-            case "http": .http
-            case "sse": .sse
-            default: nil
+        enum ResolvedTransport {
+            case stdio
+            case http(MCPHTTPConfiguration, MCPHTTPBearerToken)
+        }
+
+        struct TransportResolutionError: Error {
+            let message: String
+            let code: ErrorCode
+            let hint: String?
+
+            init(_ message: String, code: ErrorCode, hint: String? = nil) {
+                self.message = message
+                self.code = code
+                self.hint = hint
+            }
+        }
+
+        typealias BearerTokenLoader = () throws -> MCPHTTPBearerToken
+
+        static func resolve(
+            transport: String,
+            host: String,
+            port: Int,
+            bearerToken: BearerTokenLoader = { try MCPHTTPBearerToken.load() }
+        )
+            throws -> ResolvedTransport {
+            switch transport.lowercased() {
+            case "stdio":
+                return .stdio
+            case "http":
+                do {
+                    let configuration = try MCPHTTPConfiguration(host: host, port: port)
+                    return try .http(configuration, bearerToken())
+                } catch let error as MCPHTTPConfiguration.ValidationError {
+                    throw TransportResolutionError(error.localizedDescription, code: .VALIDATION_ERROR)
+                } catch let error as MCPHTTPBearerToken.LoadError {
+                    throw TransportResolutionError(
+                        error.errorDescription ?? "\(error)",
+                        code: .VALIDATION_ERROR,
+                        hint: "Set PEEKABOO_MCP_HTTP_TOKEN or create the 0600 token file."
+                    )
+                }
+            case "sse":
+                throw TransportResolutionError(
+                    "Transport 'sse' is not implemented.",
+                    code: .VALIDATION_ERROR,
+                    hint: "Use stdio or http."
+                )
+            default:
+                throw TransportResolutionError(
+                    "Invalid transport '\(transport)'.",
+                    code: .INVALID_ARGUMENT,
+                    hint: "Use stdio, http, or sse."
+                )
             }
         }
     }
@@ -287,6 +356,9 @@ extension MCPCommand.Serve: CommanderBindableCommand {
         }
         if let portOption = try values.decodeOption("port", as: Int.self) {
             self.port = portOption
+        }
+        if let hostOption = values.singleOption("host") {
+            self.host = hostOption
         }
         self.allowForeground = values.flag("allowForeground")
         self.allowTemporaryClipboard = values.flag("allowTemporaryClipboard")

@@ -58,7 +58,11 @@ struct MCPCommandTests {
         #expect(helpText.contains("--transport"))
         #expect(helpText.contains("--port"))
         #expect(helpText.contains("--allow-foreground"))
-        #expect(helpText.contains("reserved but not implemented"))
+        #expect(helpText.contains("--host"))
+        #expect(!helpText.contains("--allow-host"))
+        #expect(!helpText.contains("--token"))
+        #expect(helpText.contains("PEEKABOO_MCP_HTTP_TOKEN"))
+        #expect(helpText.contains("2026-07-28"))
     }
 
     // MARK: - Argument Parsing Tests
@@ -85,10 +89,10 @@ struct MCPCommandTests {
         #expect(result.stdout.contains("Invalid transport 'bogus'"))
     }
 
-    @Test(arguments: ["http", "sse"])
-    func `Reject unimplemented transport with structured error`(_ transport: String) async throws {
+    @Test
+    func `Reject unimplemented sse transport with structured error`() async throws {
         let result = try await InProcessCommandRunner.runShared(
-            ["mcp", "serve", "--transport", transport, "--json"],
+            ["mcp", "serve", "--transport", "sse", "--json"],
             allowedExitCodes: [1]
         )
 
@@ -97,8 +101,46 @@ struct MCPCommandTests {
         let payload = try JSONDecoder().decode(JSONResponse.self, from: data)
         #expect(payload.success == false)
         #expect(payload.error?.code == ErrorCode.VALIDATION_ERROR.rawValue)
-        #expect(payload.error?.message == "Transport '\(transport)' is not implemented.")
-        #expect(payload.error?.hint == "Use stdio.")
+        #expect(payload.error?.message == "Transport 'sse' is not implemented.")
+        #expect(payload.error?.hint == "Use stdio or http.")
+    }
+
+    @Test
+    func `HTTP transport validates host and port before starting`() async throws {
+        let result = try await InProcessCommandRunner.runShared(
+            ["mcp", "serve", "--transport", "http", "--port", "70000", "--json"],
+            allowedExitCodes: [1]
+        )
+
+        #expect(result.exitStatus == 1)
+        let data = try #require(result.stdout.data(using: .utf8))
+        let payload = try JSONDecoder().decode(JSONResponse.self, from: data)
+        #expect(payload.success == false)
+        #expect(payload.error?.message.contains("--port") == true)
+    }
+
+    @Test
+    func `HTTP transport rejects an invalid host before startup`() async throws {
+        let result = try await InProcessCommandRunner.runShared(
+            ["mcp", "serve", "--transport", "http", "--host", "not a host", "--json"],
+            allowedExitCodes: [1]
+        )
+
+        #expect(result.exitStatus == 1)
+        let data = try #require(result.stdout.data(using: .utf8))
+        let payload = try JSONDecoder().decode(JSONResponse.self, from: data)
+        #expect(payload.success == false)
+        #expect(payload.error?.message.contains("--host") == true)
+    }
+
+    @Test
+    func `HTTP serve options parse`() throws {
+        let serve = try MCPCommand.Serve.parse([
+            "--transport", "http", "--port", "8767", "--host", "::1",
+        ])
+        #expect(serve.transport == "http")
+        #expect(serve.port == 8767)
+        #expect(serve.host == "::1")
     }
 
     // MARK: - Validation Tests
@@ -138,10 +180,60 @@ struct MCPServerBehaviorTests {
     }
 
     @Test
-    func `Server validates transport types`() {
-        #expect(MCPCommand.Serve.transportType(named: "stdio") == .stdio)
-        #expect(MCPCommand.Serve.transportType(named: "http") == .http)
-        #expect(MCPCommand.Serve.transportType(named: "sse") == .sse)
-        #expect(MCPCommand.Serve.transportType(named: "invalid") == nil)
+    func `Server resolves transports into non-optional configurations`() throws {
+        if case .stdio = try MCPCommand.Serve.resolve(
+            transport: "stdio", host: "127.0.0.1", port: 8767
+        )
+        {} else {
+            Issue.record("stdio should resolve to .stdio")
+        }
+
+        let injected = try MCPHTTPBearerToken(secret: "cli-resolution-test-token-0123456789abcdef")
+        let http = try MCPCommand.Serve.resolve(
+            transport: "http",
+            host: "127.0.0.1",
+            port: 8767,
+            bearerToken: { injected }
+        )
+        guard case let .http(configuration, token) = http else {
+            Issue.record("http should resolve to a configuration and token")
+            return
+        }
+        #expect(configuration.host == "127.0.0.1")
+        #expect(configuration.port == 8767)
+        #expect(token.matches("Bearer cli-resolution-test-token-0123456789abcdef"))
+        #expect(!token.matches("Bearer not-the-token"))
+        #expect(!token.matches(nil))
+
+        #expect(throws: MCPCommand.Serve.TransportResolutionError.self) {
+            try MCPCommand.Serve.resolve(transport: "sse", host: "127.0.0.1", port: 8767)
+        }
+        #expect(throws: MCPCommand.Serve.TransportResolutionError.self) {
+            try MCPCommand.Serve.resolve(transport: "invalid", host: "127.0.0.1", port: 8767)
+        }
+        #expect(throws: MCPCommand.Serve.TransportResolutionError.self) {
+            try MCPCommand.Serve.resolve(
+                transport: "http",
+                host: "127.0.0.1",
+                port: 8767,
+                bearerToken: { throw MCPHTTPBearerToken.LoadError.tooShort }
+            )
+        }
+    }
+
+    @Test
+    func `rejects non loopback before token lookup`() throws {
+        for host in ["192.0.2.1", "example.test", "localhost", "0.0.0.0", "::", "0:0:0:0:0:0:0:0"] {
+            do {
+                _ = try MCPCommand.Serve.resolve(transport: "http", host: host, port: 8767) {
+                    Issue.record("Unexpected credential lookup")
+                    throw MCPHTTPBearerToken.LoadError.tooShort
+                }
+                Issue.record("Unexpected HTTP listener for \(host)")
+            } catch let error as MCPCommand.Serve.TransportResolutionError {
+                #expect(error.message.contains("loopback only"))
+                #expect(error.message.contains("127.0.0.1 or ::1"))
+            }
+        }
     }
 }
