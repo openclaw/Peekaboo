@@ -1,15 +1,16 @@
 import { strict as assert } from 'node:assert';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { copyFile, mkdir, mkdtemp, readFile, stat, symlink, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, mkdtemp, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { PeekabooMCPWrapper } from '../peekaboo-mcp.js';
 
-test('shutdown clears pending restart backoff', async () => {
+test('shutdown clears pending restart backoff', async t => {
   const root = await mkdtemp(join(tmpdir(), 'peekaboo-mcp-restart-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
   const countPath = join(root, 'count');
   const binaryPath = join(root, 'peekaboo');
   await writeFile(
@@ -19,15 +20,18 @@ test('shutdown clears pending restart backoff', async () => {
   );
 
   const wrapper = new PeekabooMCPWrapper({ binaryPath, initialDelayMs: 50, maxDelayMs: 50 });
+  t.mock.timers.enable({ apis: ['setTimeout'] });
   wrapper.start();
-  await waitFor(async () => Number(await readFile(countPath, 'utf8')) === 1);
-  await waitFor(() => wrapper.restartTimer !== null);
+  const [code] = await once(wrapper.child, 'exit');
+  assert.equal(code, 1);
+  assert.notEqual(wrapper.restartTimer, null);
 
   wrapper.shutdown();
-  await new Promise(resolve => setTimeout(resolve, 120));
-
-  assert.equal(Number(await readFile(countPath, 'utf8')), 1);
   assert.equal(wrapper.restartTimer, null);
+  t.mock.timers.tick(120);
+
+  assert.equal(wrapper.child, null);
+  assert.equal(Number(await readFile(countPath, 'utf8')), 1);
 });
 
 test('EACCES recovery chmods without shell expansion', async () => {
