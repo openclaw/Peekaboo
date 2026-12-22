@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 4.11.0 - 2026-12-22
+
+**Highlights:** Multiple MCP clients can now share one Peekaboo process over HTTP. HTTP is off by default, listens only on this Mac and requires a token on every request. Any local program with the token can control the desktop with Peekaboo’s permissions.
 
 - Share one Peekaboo process across local MCP clients with `peekaboo mcp serve --transport http`. The optional listener requires a bearer token and binds only to `127.0.0.1` or `::1`. Stdio remains the default. Thanks @mxl! #1220.
 

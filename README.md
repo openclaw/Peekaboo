@@ -51,11 +51,11 @@ peekaboo see --app Finder --json
 
 That is the core loop: observe the current screen, choose an element from the result, and act on it.
 
-## What's new in 4.10.0
+## What's new in 4.11.0
 
-For clicks without modifier keys, MCP clients can pass `accept_dispatched: true` to `click` to receive a `dispatched_unverified` receipt. Peekaboo sent the click, but its effect is unknown. Check the target again before retrying. By default, these unverified clicks still return an error.
+Several MCP clients can now share one Peekaboo process on this Mac. Stdio remains the default. To opt into Streamable HTTP, [configure a bearer token](docs/MCP.md#http-transport) and run `peekaboo mcp serve --transport http`.
 
-Foreground clicks now stay in the selected window, `see` keeps annotations aligned when a window moves or resizes, and MP4 recordings preserve the original colors. The CLI starts faster, and `config edit --print-path --json` returns the path in `data.path`. See the [changelog](CHANGELOG.md) for the cleanup and app control security fixes and the full list of changes.
+HTTP is off by default. It listens only on this Mac (`127.0.0.1` or `::1`) and requires a token on every request. Any local program with the token can control the desktop with Peekaboo’s permissions. See the [changelog](CHANGELOG.md) for release notes.
 
 ## Automate an app
 
