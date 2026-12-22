@@ -116,12 +116,13 @@ struct DaemonControlClient {
         status.supportsConditionalStop == true && (status.pid ?? 0) > 0
     }
 
-    func stopAndWait(
+    func stopAndWait<C: Clock>(
         waitSeconds: TimeInterval,
         expectedPID: pid_t?,
         requireIdentityMatch: Bool = false,
+        clock: C = ContinuousClock(),
         processHasTerminated: (pid_t) -> Bool = { Self.hasProcessTerminated($0) }
-    ) async throws -> Bool {
+    ) async throws -> Bool where C.Duration == Duration {
         if requireIdentityMatch, (expectedPID ?? 0) <= 0 {
             throw Self.missingStopIdentity
         }
@@ -142,15 +143,16 @@ struct DaemonControlClient {
             return false
         }
 
-        let clock = ContinuousClock()
         let deadline = clock.now.advanced(by: .seconds(waitSeconds))
         var probeError: (any Error)?
+        var hasCompletedProbe = false
         while clock.now < deadline {
             do {
-                let status = try await self.shutdownStatus(until: deadline)
+                let status = try await self.shutdownStatus(within: clock.now.duration(to: deadline))
                 try Task.checkCancellation()
-                guard clock.now < deadline else { throw Self.shutdownProbeTimeout }
+                guard clock.now < deadline else { throw ShutdownProbeDeadlineExceeded() }
                 probeError = nil
+                hasCompletedProbe = true
                 if status == nil {
                     let terminated = expectedPID.map(processHasTerminated) ?? (requestError == nil)
                     if terminated, clock.now < deadline {
@@ -159,12 +161,14 @@ struct DaemonControlClient {
                 }
             } catch is CancellationError {
                 throw CancellationError()
-            } catch let error as POSIXError where error.code == .ETIMEDOUT && clock.now >= deadline {
-                probeError = Self.shutdownProbeTimeout
+            } catch is ShutdownProbeDeadlineExceeded {
+                if !hasCompletedProbe {
+                    probeError = Self.shutdownProbeTimeout
+                }
             } catch {
                 probeError = error
             }
-            try await clock.sleep(until: min(deadline, clock.now.advanced(by: .milliseconds(200))))
+            try await clock.sleep(until: min(deadline, clock.now.advanced(by: .milliseconds(200))), tolerance: nil)
         }
 
         if let requestError {
@@ -190,20 +194,24 @@ struct DaemonControlClient {
         message: "Daemon status probe exceeded the remaining shutdown wait"
     )
 
-    private func shutdownStatus(until deadline: ContinuousClock.Instant) async throws -> PeekabooDaemonStatus? {
-        let remaining = ContinuousClock.now.duration(to: deadline).components
-        let seconds = Double(remaining.seconds) + Double(remaining.attoseconds) / 1e18
-        guard seconds > 0 else { throw Self.shutdownProbeTimeout }
+    private struct ShutdownProbeDeadlineExceeded: Error {}
+
+    private func shutdownStatus(within remaining: Duration) async throws -> PeekabooDaemonStatus? {
+        let seconds = remaining / .seconds(1)
+        guard seconds > 0 else { throw ShutdownProbeDeadlineExceeded() }
         let client = DaemonControlClient(
             socketPath: self.socketPath,
             requestTimeoutSec: min(self.requestTimeoutSec, seconds)
         )
-        return try await withMainActorCommandTimeout(
-            seconds: seconds,
-            operationName: "Daemon shutdown probe",
-            timeoutError: { Self.shutdownProbeTimeout }
-        ) {
-            try await client.fetchControllableDaemonStatus()
+        do {
+            return try await withMainActorCommandTimeout(
+                seconds: seconds,
+                operationName: "Daemon shutdown probe",
+                timeoutError: { ShutdownProbeDeadlineExceeded() },
+                operation: { try await client.fetchControllableDaemonStatus() }
+            )
+        } catch let error as POSIXError where error.code == .ETIMEDOUT && seconds <= self.requestTimeoutSec {
+            throw ShutdownProbeDeadlineExceeded()
         }
     }
 

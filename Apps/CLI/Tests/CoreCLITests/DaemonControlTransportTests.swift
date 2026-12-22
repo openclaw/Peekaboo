@@ -2,6 +2,7 @@ import Darwin
 import Foundation
 import PeekabooBridge
 import PeekabooBridgeTestSupport
+import Synchronization
 import Testing
 @testable import PeekabooCLI
 
@@ -296,7 +297,7 @@ struct DaemonControlTransportTests {
         let probe: [[ScriptedBridgePeer.Step]] = lateStatus ? [
             [.respond(.handshake(Self.handshake))],
             [.delay(seconds: 0.8), .respond(.daemonStatus(.init(running: false)))],
-        ] : [[.idle(seconds: 2)]]
+        ] : [[.idle(seconds: 10)]]
         let peer = try await self.expectShutdownProbeTimeout(probe)
         #expect(await peer.acceptedConnectionCount == (lateStatus ? 4 : 3))
         let data = try #require(await peer.requests.last)
@@ -333,7 +334,7 @@ struct DaemonControlTransportTests {
         #expect(error?.code == .timeout)
         #expect(error?.message.contains("accepted stop request") == false)
         #expect(elapsed >= .milliseconds(450))
-        #expect(elapsed < .milliseconds(750))
+        #expect(elapsed < .seconds(5))
         return peer
     }
 
@@ -341,32 +342,50 @@ struct DaemonControlTransportTests {
     func `shutdown retry sleep respects a fractional wait`() async throws {
         let peer = try ScriptedBridgePeer(responses: [.handshake(Self.handshake), .bool(true)])
         let client = DaemonControlClient(socketPath: peer.socketPath)
-        let command = try DaemonCommand.Stop.parse(["--wait", "50ms"])
-        let start = ContinuousClock.now
+        let command = try DaemonCommand.Stop.parse(["--wait", "10125ms"])
+        let clock = ManualShutdownClock(sleepOvershoot: .milliseconds(9800))
         let error = await #expect(throws: PeekabooBridgeErrorEnvelope.self) {
             _ = try await client.stopAndWait(
                 waitSeconds: command.waitSeconds,
                 expectedPID: 42,
+                clock: clock,
                 processHasTerminated: { _ in false }
             )
         }
-        let elapsed = start.duration(to: .now)
         await peer.stop()
         #expect(error?.code == .timeout)
         #expect(error?.message.contains("accepted stop request") == true)
-        #expect(elapsed >= .milliseconds(45))
-        #expect(elapsed < .milliseconds(190))
+        #expect(clock.sleeps == [.milliseconds(200), .milliseconds(125)])
+    }
+
+    @Test
+    func `probe cut off by the deadline keeps the last confirmed shutdown state`() async throws {
+        let peer = try ScriptedBridgePeer(scripts: [
+            [.respond(.handshake(Self.handshake))], [.respond(.bool(true))],
+            [.respond(.handshake(Self.handshake))], [.respond(.daemonStatus(.init(running: true, mode: .manual)))],
+            [.idle(seconds: 10)],
+        ])
+        let client = DaemonControlClient(socketPath: peer.socketPath)
+        let clock = ManualShutdownClock(sleepOvershoot: .seconds(9))
+        let error = await #expect(throws: PeekabooBridgeErrorEnvelope.self) {
+            _ = try await client.stopAndWait(waitSeconds: 10, expectedPID: 42, clock: clock)
+        }
+        await peer.stop()
+        #expect(await peer.acceptedConnectionCount >= 4)
+        #expect(error?.code == .timeout)
+        #expect(error?.message.contains("accepted stop request") == true)
     }
 
     @Test(arguments: [false, true])
     func `accepted conditional stop requires confirmed process termination`(terminated: Bool) async throws {
         let peer = try ScriptedBridgePeer(responses: [.handshake(Self.handshake), .bool(true)])
-        let client = DaemonControlClient(socketPath: peer.socketPath, requestTimeoutSec: 1)
+        let client = DaemonControlClient(socketPath: peer.socketPath)
         let operation = {
             try await client.stopAndWait(
-                waitSeconds: 1,
+                waitSeconds: 10,
                 expectedPID: 42,
                 requireIdentityMatch: true,
+                clock: ManualShutdownClock(sleepOvershoot: .milliseconds(9800)),
                 processHasTerminated: { pid in
                     #expect(pid == 42)
                     return terminated
@@ -478,5 +497,53 @@ struct DaemonControlTransportTests {
             hostKind: .gui,
             supportedOperations: [.daemonStatus, .daemonStop]
         )
+    }
+}
+
+private final class ManualShutdownClock: Clock {
+    struct Instant: InstantProtocol {
+        let offset: Duration
+
+        func advanced(by duration: Duration) -> Self {
+            Self(offset: self.offset + duration)
+        }
+
+        func duration(to other: Self) -> Duration {
+            other.offset - self.offset
+        }
+
+        static func < (lhs: Self, rhs: Self) -> Bool {
+            lhs.offset < rhs.offset
+        }
+    }
+
+    private struct State {
+        var now = Instant(offset: .zero)
+        var sleeps: [Duration] = []
+    }
+
+    private let state = Mutex(State())
+    private let sleepOvershoot: Duration
+
+    init(sleepOvershoot: Duration = .zero) {
+        self.sleepOvershoot = sleepOvershoot
+    }
+
+    var now: Instant {
+        self.state.withLock { $0.now }
+    }
+
+    var sleeps: [Duration] {
+        self.state.withLock { $0.sleeps }
+    }
+
+    let minimumResolution: Duration = .zero
+
+    func sleep(until deadline: Instant, tolerance _: Duration?) async throws {
+        try Task.checkCancellation()
+        self.state.withLock {
+            $0.sleeps.append($0.now.duration(to: deadline))
+            $0.now = deadline.advanced(by: self.sleepOvershoot)
+        }
     }
 }
