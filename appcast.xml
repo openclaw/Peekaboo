@@ -8,7 +8,7 @@
     <item>
       <title>Peekaboo 4.10.0</title>
       <link>https://github.com/openclaw/Peekaboo/releases/tag/v4.10.0</link>
-      <sparkle:releaseNotesLink>https://github.com/openclaw/Peekaboo/releases/tag/v4.10.0</sparkle:releaseNotesLink>
+      <sparkle:releaseNotesLink>https://github.com/openclaw/Peekaboo/releases/download/v4.10.0/RELEASE-NOTES.md</sparkle:releaseNotesLink>
       <pubDate>Mon, 21 Dec 2026 21:22:33 GMT</pubDate>
       <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
       <enclosure url="https://github.com/openclaw/Peekaboo/releases/download/v4.10.0/Peekaboo-4.10.0.app.zip" length="44679229" type="application/octet-stream" sparkle:version="4100099" sparkle:shortVersionString="4.10.0" sparkle:edSignature="r+rmvHMjyVAG6AslmivzxnFdrlqX3RaktGWmAv1REbxtbezluhfCrpr/O3aDDS755GOxSQHCgKe5YsqeYDxtDw==" />
