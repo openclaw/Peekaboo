@@ -5,6 +5,12 @@ All notable changes to Peekaboo CLI will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## 4.11.0 - 2026-12-22
+
+**Highlights:** Multiple MCP clients can now share one Peekaboo process over HTTP. HTTP is off by default, listens only on this Mac and requires a token on every request. Any local program with the token can control the desktop with Peekaboo’s permissions.
+
+- Share one Peekaboo process across local MCP clients with `peekaboo mcp serve --transport http`. The optional listener requires a bearer token and binds only to `127.0.0.1` or `::1`. Stdio remains the default. Thanks @mxl! #1220.
+
 ## 4.10.0 - 2026-12-21
 
 **Highlights:** MCP `click` can return an unverified receipt with `accept_dispatched: true`. The CLI starts faster, `config edit --print-path --json` returns `data.path`, and security fixes protect unrelated files and running apps.

@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased
+## 4.11.0 - 2026-12-22
+
+**Highlights:** Multiple MCP clients can now share one Peekaboo process over HTTP. HTTP is off by default, listens only on this Mac and requires a token on every request. Any local program with the token can control the desktop with Peekaboo’s permissions.
 
 - Peekaboo.app now asks for a relaunch when its bundle was replaced while running, instead of failing the update with an installer error.
 - The 4.10.0 update window now shows the release notes instead of the GitHub release page.
