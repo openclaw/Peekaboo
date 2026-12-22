@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Peekaboo.app now asks for a relaunch when its bundle was replaced while running, instead of failing the update with an installer error.
+- The 4.10.0 update window now shows the release notes instead of the GitHub release page.
+
 ## 4.10.0 - 2026-12-21
 
 **Highlights:** MCP callers can now request a receipt for a click whose effect Peekaboo couldn’t verify. Foreground clicks stay in the selected window, `see` keeps annotations aligned as windows move, and security fixes protect unrelated files during cleanup and prevent unintended app quits.
