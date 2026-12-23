@@ -472,9 +472,7 @@ function checkSwiftCLIIntegration(binaryPath) {
     return false;
   }
 
-  // Removed roots must fail and name their exact v4 replacement, even when a
-  // trailing --help would otherwise short-circuit into help output. Matching only
-  // the hint prefix would pass on an empty or wrong replacement.
+  // Help takes precedence over migration advice. Probe each removed root on its own.
   let removedReplacements;
   try {
     removedReplacements = parseRemovedRootReplacements(
@@ -490,10 +488,10 @@ function checkSwiftCLIIntegration(binaryPath) {
       logError(`No advisor replacement declared for removed command: peekaboo ${command}`);
       return false;
     }
-    const result = run([command, '--help']);
-    if (probeFailed(result, [command, '--help'])) return false;
-    if (result.status === 0) {
-      logError(`Removed command unexpectedly resolved: peekaboo ${command}`);
+    const result = run([command]);
+    if (probeFailed(result, [command])) return false;
+    if (result.status !== 1) {
+      logError(`Expected exit 1 for removed command peekaboo ${command}, got ${result.status}`);
       return false;
     }
     const expected = `Command 'peekaboo ${command}' was removed in v4. Use '${replacement}'.`;
@@ -504,6 +502,10 @@ function checkSwiftCLIIntegration(binaryPath) {
   }
 
   const helpContracts = [
+    ...REMOVED_ROOT_COMMANDS.map((command) => ({
+      args: [command, '--help'],
+      required: ['peekaboo <command> [options] [runtime flags]']
+    })),
     { args: ['see', '--help'], required: ['--no-elements', '--tree', '--no-screenshot'] },
     { args: ['click', '--help'], required: ['--at', '--wait-for', '--long-press'] },
     { args: ['press', '--help'], required: ['--delay', '--hold', 'cmd+shift+t'] },
