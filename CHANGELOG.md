@@ -1,17 +1,19 @@
 # Changelog
 
-## Unreleased
+## 4.11.1 - 2026-12-23
 
-- Confirm exact-window `type` insertions and selection replacements when the same non-secure field reports the expected changed value, without repeating input.
-- Keep `menu click` at exit 0 for accepted clicks, confirm changes to the item's Accessibility mark, and warn before retrying when the effect is unknown. Disabled items return an error.
+**Highlights:** `type` can confirm text in an exact window so agents don’t type it twice. `menu click` reports disabled items as errors. Security fixes keep captures out of unintended folders and sensitive provider data out of debug logs.
 
-- Reject missing or blank CLI values before choosing a host or writing files. An empty `--path` on `capture live` or `capture video` could leave screenshots and video frames in the working directory outside automatic cleanup. Separate values such as `--text "- milk"` now work, and help takes precedence before `--`.
-- Keep provider request bodies, streaming responses and tool arguments out of agent debug logs with Tachikoma 0.7.1.
+- `type` confirms an insertion or selection replacement when the same non-secure field in the target window shows the expected change. In 4.11.0, it could exit 1 after the text arrived, prompting agents to type it again.
+- `menu click` now returns an error for disabled items that 4.11.0 reported as successful. Accepted clicks still exit 0. Peekaboo confirms the effect when the item’s mark changes. Otherwise, it warns you to check the app before retrying.
+- Scripts that pass blank capture paths or Bridge sockets now fail before writing files or choosing a host. In 4.11.0, `capture live --path ""` and `capture video --path ""` left files in the working directory outside automatic cleanup, and a blank `--bridge-socket` could silently select another host. Missing option values also fail. Separate values such as `--text "- milk"` work, and help takes precedence before `--`.
+- Reject oversized pointer coordinates and window geometry before dispatch so they cannot crash the CLI or MCP server. Fractional pointer coordinates still work. Thanks @SebTardif! #1306.
+- `bridge status` reports a timeout for an unresponsive host after about one second instead of waiting about 11 seconds.
+- Keep provider request bodies, streaming responses and tool arguments out of agent debug logs with Tachikoma 0.7.2.
 - Fix cursor placement after Backspace and combining marks in the terminal, and keep wrapped Markdown links and styling within their cells. Thanks @SebTardif!
 - Peekaboo.app now asks for a relaunch when its bundle was replaced while running, instead of failing the update with an installer error.
 - `peekaboo daemon stop` now reports that shutdown wasn’t confirmed when the wait ends during a status check, instead of blaming the status check.
 - The 4.10.0 and 4.11.0 update windows now show the release notes instead of the GitHub release page.
-- Reject oversized pointer coordinates and window geometry before dispatch so they cannot crash the CLI or MCP server. Fractional pointer coordinates still work. Thanks @SebTardif! #1306.
 - Keep wide command tables from pushing documentation pages past the edge of a phone screen.
 
 ## 4.11.0 - 2026-12-22
