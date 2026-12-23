@@ -73,8 +73,8 @@ extension MenuCommand.ClickSubcommand: ParsableCommand {
                 commandName: "click",
                 abstract: "Click a menu item",
                 discussion: """
-                A changed Accessibility mark confirms the item state. If only dispatch is known, the command
-                exits 1 with a retry-unsafe outcome. Inspect the app before clicking again.
+                Accepted clicks exit 0. A changed Accessibility mark confirms the item state.
+                If the effect is unverified, check the application before clicking again.
                 """
             )
         }

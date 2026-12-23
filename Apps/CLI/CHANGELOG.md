@@ -8,7 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## Unreleased
 
 - Confirm exact-window `type` insertions and selection replacements when the same non-secure field reports the expected changed value, without repeating input.
-- Confirm `menu click` when the item's Accessibility mark changes. Unverified dispatch now exits 1 and warns in text and JSON that the command may already have run.
+- Keep `menu click` at exit 0 for accepted clicks, confirm changes to the item's Accessibility mark, and warn before retrying when the effect is unknown. Disabled items return an error.
 
 - Reject oversized pointer coordinates and window geometry before dispatch so they cannot crash the CLI. Fractional pointer coordinates still work. Thanks @SebTardif! #1306.
 

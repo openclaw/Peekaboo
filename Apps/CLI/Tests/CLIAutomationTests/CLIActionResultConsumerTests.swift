@@ -337,15 +337,13 @@ struct CLIActionResultConsumerTests {
         #expect(receipt["process_start_identity_decimal"] as? String == String(generation))
     }
 
-    @Test
-    func `menu click publishes the service outcome without promoting it`() async throws {
+    @Test(arguments: [true, false])
+    func `menu click publishes the service outcome without promoting it`(changed: Bool) async throws {
         let fixture = Self.menuFixture()
-        let outcome = DesktopActionOutcome.dispatchedUnverified(
-            route: .bridge,
-            delivery: .init(mechanism: .accessibilityAction, mode: .background),
-            evidence: .deliveryAccepted,
-            unitCount: .one
-        )
+        let delivery = DesktopActionOutcome.Delivery(mechanism: .accessibilityAction, mode: .background)
+        let outcome: DesktopActionOutcome = changed
+            ? .confirmedChange(route: .bridge, delivery: delivery, unitCount: .one)
+            : .dispatchedUnverified(route: .bridge, delivery: delivery, evidence: .deliveryAccepted, unitCount: .one)
         let menu = OutcomeStubMenuService(menusByApp: [fixture.application.name: fixture.structure])
         menu.actionOutcome = outcome
         menu.actionTargetIdentity = try Self.processTarget()
@@ -361,16 +359,15 @@ struct CLIActionResultConsumerTests {
 
         let object = try Self.jsonObject(result.stdout)
         let projection = try #require(object["outcome"] as? [String: Any])
-        #expect(result.exitStatus == 1)
-        let error = try #require(object["error"] as? [String: Any])
-        #expect(object["success"] as? Bool == false)
-        #expect(error["retry_safe"] as? Bool == false)
-        #expect(error["mutation_dispatched"] as? Bool == true)
-        #expect((error["message"] as? String)?.contains("could not be verified") == true)
-        #expect((error["hint"] as? String)?.contains("may already have run") == true)
-        #expect(projection["requires_fresh_observation"] as? Bool == true)
-        #expect(object["effect"] as? String == "unverifiable")
-        #expect(projection["state"] as? String == "dispatched_unverified")
+        #expect(result.exitStatus == 0)
+        #expect(object["success"] as? Bool == true)
+        #expect(object["error"] == nil)
+        #expect(object["effect"] as? String == (changed ? "confirmed" : "unverifiable"))
+        #expect(projection["state"] as? String == (changed ? "confirmed_change" : "dispatched_unverified"))
+        #expect(projection["effect"] as? String == object["effect"] as? String)
+        #expect(projection["retry_safe"] as? Bool == false)
+        #expect(projection["mutation_dispatched"] as? Bool == true)
+        #expect(projection["requires_fresh_observation"] as? Bool == !changed)
         #expect(projection["route"] as? String == "bridge")
         #expect(projection["delivery_mode"] as? String == "background")
         #expect(projection["dispatched_unit_count"] as? Int == 1)
@@ -394,9 +391,34 @@ struct CLIActionResultConsumerTests {
                 menu: menu
             )
         )
-        #expect(result.exitStatus == (changed ? 0 : 1))
-        #expect(result.combinedOutput.contains(changed ? "item state changed" : "may already have run"))
+        #expect(result.exitStatus == 0)
+        if changed {
+            #expect(result.stdout.contains("item state changed"))
+        } else {
+            #expect(result.stdout.trimmingCharacters(in: .whitespacesAndNewlines) ==
+                "Clicked 'File > Open', but the effect is unconfirmed, so check before clicking again.")
+        }
         #expect(menu.menuItemRequests.count == 1)
+    }
+
+    @Test(arguments: [true, false])
+    func `missing and disabled menu items remain errors`(missing: Bool) async throws {
+        let fixture = Self.menuFixture()
+        let menu = OutcomeStubMenuService(menusByApp: [fixture.application.name: fixture.structure])
+        menu.actionError = missing ? MenuError.menuItemNotFound("Open") : MenuError.menuItemDisabled("Open")
+        let result = try await InProcessCommandRunner.run(
+            ["menu", "click", "--app", fixture.application.name, "--item", "Open", "--json", "--no-remote"],
+            services: TestServicesFactory.makePeekabooServices(
+                applications: StubApplicationService(applications: [fixture.application]),
+                menu: menu
+            )
+        )
+        let object = try Self.jsonObject(result.stdout)
+        let error = try #require(object["error"] as? [String: Any])
+        #expect(result.exitStatus == 1)
+        #expect(object["success"] as? Bool == false)
+        #expect(error["code"] as? String == (missing ? "MENU_ITEM_NOT_FOUND" : "INTERACTION_FAILED"))
+        #expect(menu.clickItemCalls.isEmpty)
     }
 
     @Test
@@ -658,6 +680,7 @@ extension CLIActionResultConsumerTests {
             menu: menu
         )
         let outcomes: [DesktopActionOutcome] = [
+            .confirmedNoChange(route: .bridge),
             .refused(route: .bridge, reason: .targetUnavailable),
             .partial(
                 route: .bridge,
@@ -689,6 +712,7 @@ extension CLIActionResultConsumerTests {
 
             #expect(result.exitStatus == 1)
             #expect(object["success"] as? Bool == false)
+            #expect(object["effect"] as? String == outcome.effect.rawValue)
             #expect(projection["state"] as? String == outcome.state.rawValue)
             #expect(error["retry_safe"] as? Bool == (outcome.retrySafety == .safe))
             #expect(error["mutation_dispatched"] as? Bool == outcome.dispatchState.mutationDispatched)
@@ -928,8 +952,8 @@ extension CLIActionResultConsumerTests {
         let object = try Self.jsonObject(result.stdout)
         let projection = try #require(object["outcome"] as? [String: Any])
         let data = try #require(object["data"] as? [String: Any])
-        #expect(result.exitStatus == 1)
-        #expect(object["success"] as? Bool == false)
+        #expect(result.exitStatus == 0)
+        #expect(object["success"] as? Bool == true)
         #expect(projection["state"] as? String == outcome.state.rawValue)
         #expect(data["app"] as? String == fixture.application.name)
         #expect(data["clicked_item"] as? String == "Quit")
@@ -1092,7 +1116,7 @@ extension CLIActionResultConsumerTests {
         let object = try Self.jsonObject(result.stdout)
         let projection = try #require(object["outcome"] as? [String: Any])
         let request = try #require(menu.namedMenuItemRequests.first)
-        #expect(result.exitStatus == 1)
+        #expect(result.exitStatus == 0)
         #expect(projection["state"] as? String == "dispatched_unverified")
         #expect(projection["delivery_mechanism"] as? String == "accessibility_action")
         #expect(projection["delivery_mode"] as? String == "foreground")
@@ -1361,7 +1385,7 @@ extension CLIActionResultConsumerTests {
         )
 
         let request = try #require(menu.menuItemRequests.first)
-        #expect(result.exitStatus == 1)
+        #expect(result.exitStatus == 0)
         #expect(menu.listMenusRequests.isEmpty)
         #expect(menu.menuItemRequests.count == 1)
         #expect(menu.namedMenuItemRequests.isEmpty)
@@ -1370,14 +1394,14 @@ extension CLIActionResultConsumerTests {
         #expect(request.deliveryMode == .foreground)
     }
 
-    @Test
-    func `foreground menu without a window uses exact process activation`() async throws {
+    @Test(arguments: [true, false])
+    func `foreground menu requires confirmed process activation without a window`(focused: Bool) async throws {
         let fixture = Self.menuFixture()
         let applications = OutcomeStubApplicationService(applications: [fixture.application])
-        applications.actionOutcome = .confirmedChange(
-            delivery: .init(mechanism: .nativeFramework, mode: .foreground),
-            unitCount: .one
-        )
+        let activation = DesktopActionOutcome.Delivery(mechanism: .nativeFramework, mode: .foreground)
+        applications.actionOutcome = focused
+            ? .confirmedChange(delivery: activation, unitCount: .one)
+            : .dispatchedUnverified(delivery: activation, evidence: .deliveryAccepted, unitCount: .one)
         let menu = OutcomeStubMenuService(menusByApp: [fixture.application.name: fixture.structure])
         menu.actionOutcome = .dispatchedUnverified(
             delivery: .init(mechanism: .accessibilityAction, mode: .foreground),
@@ -1399,9 +1423,20 @@ extension CLIActionResultConsumerTests {
             services: services
         )
 
-        #expect(result.exitStatus == 1)
+        let object = try Self.jsonObject(result.stdout)
+        let projection = try #require(object["outcome"] as? [String: Any])
+        #expect(result.exitStatus == (focused ? 0 : 1))
+        #expect(object["success"] as? Bool == focused)
+        #expect(projection["state"] as? String == "dispatched_unverified")
+        #expect(projection["dispatched_unit_count"] as? Int == (focused ? 2 : 1))
+        #expect(projection["retry_safe"] as? Bool == false)
         #expect(applications.activateCalls == ["PID:\(fixture.application.processIdentifier)"])
-        #expect(menu.namedMenuItemRequests.first?.expectedIdentity == fixture.application.processIdentity)
+        if focused {
+            #expect(menu.namedMenuItemRequests.first?.expectedIdentity == fixture.application.processIdentity)
+        } else {
+            #expect(menu.namedMenuItemRequests.isEmpty)
+            #expect(object["error"] != nil)
+        }
     }
 
     @Test
@@ -1500,7 +1535,7 @@ extension CLIActionResultConsumerTests {
             services: services
         )
 
-        #expect(result.exitStatus == 1, "\(result.combinedOutput)")
+        #expect(result.exitStatus == 0, "\(result.combinedOutput)")
         let focused = try #require(windows.focusCalls.first)
         let request = try #require(menu.namedMenuItemRequests.first)
         #expect(windows.focusCalls.count == 1)

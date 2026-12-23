@@ -409,14 +409,13 @@ struct MenuDialogLocalHarnessTests {
         path: String
     ) throws -> CodableJSONResponse<MenuClickResult> {
         let result = try ExternalCommandRunner.runPeekabooCLI(
-            ["menu", "click", "--app", appName, "--path", path, "--json", "--no-remote"],
-            allowedExitCodes: [0, 1]
+            ["menu", "click", "--app", appName, "--path", path, "--json", "--no-remote"]
         )
         let response = try ExternalCommandRunner.decodeJSONResponse(
             from: result, as: CodableJSONResponse<MenuClickResult>.self
         )
-        #expect(response.outcome?.state == (response.success ? .confirmedChange : .dispatchedUnverified))
-        #expect(result.exitStatus == (response.success ? 0 : 1))
+        #expect(response.success)
+        #expect(response.outcome?.state == .confirmedChange || response.outcome?.state == .dispatchedUnverified)
         #expect(response.outcome?.mutationDispatched == true)
         return response
     }

@@ -240,11 +240,12 @@ struct SeeCommandPlaygroundTests {
                 let dispatch = try SeeCommandPlaygroundHarness.run([
                     "menu", "click", "--pid", String(launch.pid),
                     "--path", "Fixtures > Open \(fixture.title)", "--no-remote", "--json",
-                ], allowedExitStatuses: [0, 1])
+                ])
                 let receipt = try JSONDecoder().decode(
                     CodableJSONResponse<MenuClickResult>.self,
                     from: Data(dispatch.utf8)
                 )
+                #expect(receipt.success)
                 #expect(receipt.outcome?.mutationDispatched == true)
             }
 

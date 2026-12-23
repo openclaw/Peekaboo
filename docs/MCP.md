@@ -506,9 +506,11 @@ Background process mutations resolve application selectors through the complete 
 
 MCP `menu` foreground click and list plan one exact application/window authority before focus. Path and named clicks carry that PID and process generation through dispatch, while foreground listing rejects a returned menu tree whose owner generation changed. If menu access fails after focus, the response retains the focus outcome and exact window receipt. Background menu listing remains read-only and keeps fuzzy selector compatibility.
 
-A `menu` click can confirm a changed mark on the same item. When only dispatch is known, the tool
-returns an error with `dispatched_unverified` and `retry_safe: false`. The command may already have run.
-Inspect the intended effect before issuing another click.
+A `menu` click reports `confirmed_change` when the same item's Accessibility mark changes.
+When macOS accepts the click but its effect remains unknown, MCP `menu` follows the default MCP `click`
+behavior and sets `isError: true`. The metadata preserves `dispatched_unverified`, `retry_safe: false`
+and `requires_fresh_observation: true`. The standalone [menu CLI](commands/menu.md) exits 0 for
+that accepted dispatch. In both cases, check the application before clicking again.
 
 ```json
 {
