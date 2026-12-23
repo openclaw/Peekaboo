@@ -141,7 +141,8 @@ const allPages = allMarkdown(docsDir).map((file) => {
   const rel = path.relative(docsDir, file).replaceAll(path.sep, "/");
   const raw = fs.readFileSync(file, "utf8");
   const { frontmatter, body } = parseFrontmatter(raw);
-  const title = frontmatter.title || firstHeading(body) || titleize(path.basename(rel, ".md"));
+  // Titles land in <title>, metadata and escaped headings, where code marks would show literally.
+  const title = (frontmatter.title || firstHeading(body) || titleize(path.basename(rel, ".md"))).replaceAll("`", "");
   return {
     file,
     rel,
@@ -607,6 +608,46 @@ function standardHero(page, sectionName, editUrl, homeHref) {
       </header>`;
 }
 
+function homeHero(homeHref) {
+  // The run and the output are real (Peekaboo 4.11.1 on macOS); only repeated lines are left out.
+  const steps = `$ peekaboo see --app Calculator --annotate
+• elem_11 (button) - 7
+• elem_14 (button) - Multiply
+• elem_17 (button) - 6
+• elem_26 (button) - Equals
+
+$ peekaboo click --on elem_17
+🎯 App: Calculator
+🎯 Mode: background
+📱 Clicked: Button: 6`;
+  return `<header class="home-hero">
+        <div class="home-copy">
+          <p class="eyebrow">Mac automation</p>
+          <h1>Sees the screen. <span>Does the clicks.</span></h1>
+          <p class="home-lead">Peekaboo lets you, your scripts and your AI agents look at Mac apps and use them, often in the background while you keep working.</p>
+          <pre class="home-install"><code>brew install openclaw/tap/peekaboo</code></pre>
+          <div class="hero-meta">
+            <a class="repo primary" href="${homeHref}quickstart.html">Quickstart</a>
+            <a class="repo" href="${homeHref}MCP.html">Connect an AI client</a>
+            <a class="repo" href="${repoBase}" rel="noopener">GitHub</a>
+          </div>
+        </div>
+      </header>
+      <section class="home-demo" aria-labelledby="demo-title">
+        <div class="home-demo-copy">
+          <p class="eyebrow">A real run</p>
+          <h2 id="demo-title">6 × 7, without touching your mouse</h2>
+          <p>Peekaboo numbers everything it can use in a window. Your agent picks a number and clicks it. Calculator never came to the front.</p>
+          <pre class="home-run" tabindex="0"><code>${highlightCode(steps, "sh")}</code></pre>
+          <p class="home-note">Then look again: the numbers can change after every click.</p>
+        </div>
+        <div class="home-shots">
+          <figure><img src="${homeHref}demo/calculator-see.png" width="230" height="408" alt="The Calculator window with a numbered frame around every button"><figcaption>What Peekaboo sees</figcaption></figure>
+          <figure><img src="${homeHref}demo/calculator-result.png" width="230" height="408" alt="Calculator showing 6 times 7 and the result 42"><figcaption>Five clicks later</figcaption></figure>
+        </div>
+      </section>`;
+}
+
 function layout({ page, html, toc, prev, next, sectionName }) {
   // Pages live at site root: index.html at /, others at /<outRel>.
   const depth = page.outRel.split("/").length - 1;
@@ -614,8 +655,9 @@ function layout({ page, html, toc, prev, next, sectionName }) {
   const homeHref = rootPrefix || "./";
   const editUrl = `${repoEditBase}/${page.rel}`;
   const prevNext = prev || next ? pageNavHtml(prev, next, page.outRel) : "";
-  const heroBlock = standardHero(page, sectionName, editUrl, homeHref);
-  const titleSuffix = `${page.title} — ${productName}`;
+  const isHome = page.frontmatter.layout === "home";
+  const heroBlock = isHome ? homeHero(homeHref) : standardHero(page, sectionName, editUrl, homeHref);
+  const titleSuffix = isHome ? `${productName}: ${productTagline}` : `${page.title} — ${productName}`;
   const description = page.frontmatter.description || `${page.title} — ${productName} CLI documentation.`;
   const canonicalUrl = pageCanonicalUrl(page);
   const socialImage = siteBase ? `${siteBase}/social.png` : `${rootPrefix}social.png`;
@@ -651,7 +693,7 @@ function layout({ page, html, toc, prev, next, sectionName }) {
   <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,300..800&family=Recursive:wght@300..800&family=JetBrains+Mono:wght@400..700&display=swap" rel="stylesheet">
   <style>${css()}</style>
 </head>
-<body>
+<body${isHome ? ' class="home"' : ""}>
   <button class="nav-toggle" type="button" aria-label="Toggle navigation" aria-expanded="false">
     <span aria-hidden="true"></span><span aria-hidden="true"></span><span aria-hidden="true"></span>
   </button>
@@ -713,7 +755,7 @@ function llmsTxt() {
     "Important constraints:",
     "- macOS Screen Recording permission is required for screen capture.",
     "- macOS Accessibility permission is required for UI maps and actions.",
-    "- MCP currently uses stdio; HTTP/SSE transports are recognized by the CLI but not implemented.",
+    "- MCP uses stdio by default. Streamable HTTP is opt-in, listens only on this Mac and requires a bearer token.",
     "- Vision and agent features may send screenshots or UI context to the configured AI provider.",
     "",
   ];
@@ -763,7 +805,7 @@ function navHtml(currentPage) {
 function navTitle(page) {
   if (page.rel === "index.md") return "Overview";
   if (page.rel === "commands/README.md") return "Command index";
-  return page.title.replace(/^`peekaboo\s*/, "").replace(/`$/, "");
+  return page.rel.startsWith("commands/") ? page.title.replace(/^peekaboo\s+/, "") : page.title;
 }
 
 function hrefToOutRel(targetOutRel, currentOutRel) {

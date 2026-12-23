@@ -119,8 +119,7 @@ a:hover{opacity:.85;text-decoration:underline;text-underline-offset:.2em}
 .sidebar-head{display:flex;align-items:center;gap:10px;margin-bottom:24px}
 .brand{display:flex;align-items:center;gap:11px;color:var(--ink);text-decoration:none;flex:1;min-width:0}
 .brand:hover{text-decoration:none;opacity:1}
-.brand .mark{display:flex;align-items:center;justify-content:center;width:32px;height:32px;border-radius:10px;background:radial-gradient(circle at 35% 25%,#00f5a0,#00c08f 60%,#04130c 100%);box-shadow:0 0 0 1px rgba(0,245,160,0.4),0 8px 18px rgba(0,245,160,0.25)}
-.brand .mark::after{content:"";display:block;width:10px;height:10px;border-radius:50%;background:var(--mark-core);box-shadow:0 0 0 2px var(--mark-glint)}
+.brand .mark{flex:0 0 auto;width:34px;height:34px;border-radius:9px;background:url("${ghostMark}") center/cover;box-shadow:0 0 0 1px rgba(0,245,160,0.28)}
 .brand strong{display:block;font-family:var(--serif);font-size:1.15rem;line-height:1;font-weight:600;letter-spacing:0.01em;color:var(--ink)}
 .brand small{display:block;color:var(--muted);font-size:.74rem;margin-top:4px;font-weight:400}
 
@@ -153,11 +152,40 @@ main{min-width:0;padding:32px clamp(20px,4.5vw,56px) 80px;max-width:1180px;margi
 .repo:hover,.edit:hover,.btn-ghost:hover{border-color:var(--ecto);color:var(--ink);text-decoration:none;opacity:1}
 .edit{color:var(--muted)}
 
+.home-hero{position:relative;overflow:hidden;border-radius:22px;border:1px solid var(--line);background:#020817 url("demo/ghost.webp") right center/auto 100% no-repeat;color:rgba(255,255,255,.84);padding:clamp(28px,5vw,60px) clamp(20px,4.5vw,54px)}
+.home-hero::before{content:"";position:absolute;inset:0;background:linear-gradient(90deg,#020817 36%,rgba(2,8,23,.72) 58%,rgba(2,8,23,0) 80%)}
+.home-copy{position:relative;max-width:31rem}
+.home-hero .eyebrow{color:#7df0c0}
+.home-hero h1{font-family:var(--serif);font-weight:600;font-size:clamp(2.3rem,5.2vw,3.7rem);line-height:1.02;margin:0;color:#fff;text-wrap:balance}
+.home-hero h1 span{color:#7df0c0;white-space:nowrap}
+.home-lead{margin:18px 0 22px;font-size:1.06rem;line-height:1.6}
+.home :is(.home-install,.home-run){position:relative;margin:0;background:var(--code-bg);color:var(--code-fg);border:1px solid rgba(255,255,255,.14);border-radius:10px;font-family:var(--mono);overflow-x:auto}
+.home-install{padding:13px 78px 13px 16px;font-size:.92rem;margin-bottom:18px!important}
+.home-run{padding:15px 17px;font-size:.82rem;line-height:1.65}
+.home :is(.home-install,.home-run) code{font:inherit}
+.home-run .hl-cmd{color:#3affba;font-weight:600}.home-run .hl-f{color:var(--hl-flag)}.home-run .hl-p{color:var(--hl-prompt);user-select:none}
+.home-install .copy{position:absolute;top:50%;right:9px;transform:translateY(-50%);background:rgba(255,255,255,.09);color:#fff;border:1px solid rgba(255,255,255,.22);border-radius:7px;padding:7px 11px;font:500 .74rem/1 var(--sans);cursor:pointer}
+.home-install .copy:is(:hover,:focus-visible){background:rgba(255,255,255,.18)}
+.home-install .copy.copied{background:#00f5a0;border-color:#00f5a0;color:#04130c}
+.home-hero .repo{color:#fff;border-color:rgba(255,255,255,.26);background:rgba(255,255,255,.08);padding:9px 15px}
+.home-hero .repo:hover{border-color:#7df0c0}
+.home-hero .repo.primary{background:#00f5a0;border-color:#00f5a0;color:#04130c;font-weight:650}
+.home-demo{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:34px clamp(26px,4vw,52px);align-items:center;padding:52px 0 44px;border-bottom:1px solid var(--line)}
+.home-demo h2{font-family:var(--serif);font-weight:600;font-size:1.95rem;line-height:1.14;margin:0 0 12px;color:var(--ink);text-wrap:balance}
+.home-demo p{margin:0 0 18px}
+.home-demo .eyebrow{margin-bottom:8px}
+.home-demo .home-note{margin:14px 0 0;color:var(--muted);font-size:.92rem}
+.home-shots{display:flex;gap:20px}
+.home-shots figure{margin:0;text-align:center}
+.home-shots img{display:block;width:clamp(150px,15vw,200px);height:auto;filter:drop-shadow(0 14px 22px rgba(0,0,0,.34))}
+.home-shots figcaption{margin-top:12px;font-size:.84rem;color:var(--muted)}
+@media(max-width:1120px){.home-demo{grid-template-columns:minmax(0,1fr)}.home-shots{justify-content:center}.home-shots img{width:min(230px,38vw)}}
+
 .doc-grid{display:grid;grid-template-columns:minmax(0,1fr);gap:48px;margin-top:24px}
 @media(min-width:1180px){.doc-grid{grid-template-columns:minmax(0,72ch) 220px;justify-content:start}}
 .doc{min-width:0;max-width:72ch;overflow-wrap:break-word}
 .doc h1{font-family:var(--serif);font-size:2.6rem;line-height:1.08;letter-spacing:0;margin:0 0 .4em;font-weight:600;color:var(--ink)}
-body:not(.home) .doc>h1:first-child{display:none}
+.doc>h1:first-child{display:none}
 .doc h2{font-family:var(--serif);font-size:1.55rem;line-height:1.2;margin:2em 0 .5em;font-weight:600;letter-spacing:0;color:var(--ink);position:relative}
 .doc h3{font-family:var(--serif);font-size:1.2rem;margin:1.7em 0 .35em;position:relative;font-weight:600;color:var(--ink);letter-spacing:0}
 .doc h4{font-size:1rem;margin:1.4em 0 .25em;color:var(--ink);position:relative;font-weight:600}
@@ -237,7 +265,14 @@ body:not(.home) .doc>h1:first-child{display:none}
   .doc-grid{margin-top:18px;gap:24px}
   .doc :is(h2,h3,h4) .anchor{display:none}
 }
+@media(max-width:640px){
+  .home-hero{background-position:right -34px top 6px;background-size:auto 250px;padding-top:206px}
+  .home-hero::before{background:linear-gradient(180deg,rgba(2,8,23,0) 110px,rgba(2,8,23,.86) 215px,#020817 262px)}
+}
 @media(max-width:520px){
+  .home-hero h1{font-size:clamp(1.85rem,9.4vw,2.6rem)}
+  .home-install{font-size:.84rem;white-space:pre-wrap;overflow-wrap:anywhere}
+  .home-shots{gap:12px}
   main{padding:60px 14px 48px}
   .doc th,.doc td{padding-inline:5px}
   .doc pre{margin-left:-14px;margin-right:-14px;border-radius:0;border-left:0;border-right:0}
@@ -309,6 +344,7 @@ const input=document.getElementById('doc-search');
 input?.addEventListener('input',()=>{const q=input.value.trim().toLowerCase();document.querySelectorAll('nav section').forEach(sec=>{let any=false;sec.querySelectorAll('.nav-link').forEach(a=>{const m=!q||a.textContent.toLowerCase().includes(q);a.style.display=m?'block':'none';if(m)any=true});sec.style.display=any?'block':'none'})});
 function attachCopy(target,getText){const btn=document.createElement('button');btn.type='button';btn.className='copy';btn.textContent='Copy';btn.addEventListener('click',async()=>{try{await navigator.clipboard.writeText(getText());btn.textContent='Copied';btn.classList.add('copied');setTimeout(()=>{btn.textContent='Copy';btn.classList.remove('copied')},1400)}catch{btn.textContent='Failed';setTimeout(()=>{btn.textContent='Copy'},1400)}});target.appendChild(btn)}
 document.querySelectorAll('.doc pre').forEach(pre=>attachCopy(pre,()=>pre.querySelector('code')?.textContent??''));
+document.querySelectorAll('.home-install').forEach(pre=>attachCopy(pre,()=>pre.querySelector('code')?.textContent??''));
 const tocLinks=document.querySelectorAll('.toc a');
 if(tocLinks.length){const map=new Map();tocLinks.forEach(a=>{const id=a.getAttribute('href').slice(1);const el=document.getElementById(id);if(el)map.set(el,a)});const setActive=l=>{tocLinks.forEach(x=>x.classList.remove('active'));l.classList.add('active')};const obs=new IntersectionObserver(entries=>{const visible=entries.filter(e=>e.isIntersecting).sort((a,b)=>a.boundingClientRect.top-b.boundingClientRect.top);if(visible.length){const link=map.get(visible[0].target);if(link)setActive(link)}},{rootMargin:'-15% 0px -65% 0px',threshold:0});map.forEach((_,el)=>obs.observe(el))}
 `;
@@ -316,16 +352,12 @@ if(tocLinks.length){const map=new Map();tocLinks.forEach(a=>{const id=a.getAttri
 
 export function faviconSvg() {
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Peekaboo">
-<defs>
-<radialGradient id="g" cx="0.45" cy="0.32" r="0.65">
-<stop offset="0" stop-color="#00f5a0"/>
-<stop offset="0.6" stop-color="#00c08f"/>
-<stop offset="1" stop-color="#053826"/>
-</radialGradient>
-</defs>
-<rect width="64" height="64" rx="14" fill="#07080a"/>
-<circle cx="32" cy="32" r="22" fill="url(#g)"/>
-<circle cx="32" cy="32" r="10" fill="#04130c"/>
-<circle cx="28" cy="28" r="3.6" fill="rgba(255,255,255,0.85)"/>
+<defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#7dffd0"/><stop offset="1" stop-color="#00a87c"/></linearGradient></defs>
+<rect width="64" height="64" rx="14" fill="#04101c"/>
+<path d="M15 53V29a17 17 0 0 1 34 0v24l-5.7-5-5.6 5-5.7-5-5.7 5-5.6-5z" fill="url(#g)"/>
+<ellipse cx="26" cy="27" rx="3" ry="4.4" fill="#04101c"/><ellipse cx="38" cy="27" rx="3" ry="4.4" fill="#04101c"/>
+<circle cx="32" cy="39" r="5.4" fill="#04101c"/><circle cx="33.7" cy="37.4" r="1.6" fill="#d9fff0"/>
 </svg>`;
 }
+
+const ghostMark = `data:image/svg+xml,${encodeURIComponent(faviconSvg())}`;
