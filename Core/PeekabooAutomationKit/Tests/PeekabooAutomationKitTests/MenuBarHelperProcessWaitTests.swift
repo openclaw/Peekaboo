@@ -5,6 +5,16 @@ import Testing
 @MainActor
 struct MenuBarHelperProcessWaitTests {
     @Test
+    func `menu helper belongs to the application bundle`() {
+        let directory = FileManager.default.temporaryDirectory
+        let app = directory.appendingPathComponent("Sample.app", isDirectory: true)
+        let executable = app.appendingPathComponent("Contents/Helpers/MenubarHelper.app/Contents/MacOS/menubar-helper")
+
+        #expect(MenuService.menuBarHelperPath(in: directory) == nil)
+        #expect(MenuService.menuBarHelperPath(in: app) == executable.path)
+    }
+
+    @Test
     func `wedged menubar helper does not block menu listing`() throws {
         let helper = try Self.writeExecutableHelper(
             contents: "#!/bin/sh\nexec /bin/sleep 3\n")

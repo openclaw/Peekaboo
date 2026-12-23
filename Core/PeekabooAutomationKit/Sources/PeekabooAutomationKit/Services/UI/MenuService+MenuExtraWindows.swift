@@ -183,28 +183,27 @@ extension MenuService {
             .max() ?? fallbackHeight + 12
     }
 
-    /// Invoke the LSUIElement helper (if built) to enumerate menu bar windows from a GUI context.
+    static func menuBarHelperPath(in bundleURL: URL) -> String? {
+        guard bundleURL.isFileURL, bundleURL.pathExtension == "app" else { return nil }
+        return bundleURL
+            .appendingPathComponent("Contents/Helpers/MenubarHelper.app/Contents/MacOS/menubar-helper")
+            .path
+    }
+
     func getMenuBarItemsViaHelper(
         displayBounds: [CGRect],
         helperPath: String? = nil,
         timeoutSeconds: TimeInterval = 15) -> [MenuExtraInfo]?
     {
-        let resolvedHelperPath = helperPath ?? [
-            FileManager.default.currentDirectoryPath,
-            "Helpers",
-            "MenuBarHelper",
-            "build",
-            "MenubarHelper.app",
-            "Contents",
-            "MacOS",
-            "menubar-helper",
-        ].joined(separator: "/")
-        guard FileManager.default.isExecutableFile(atPath: resolvedHelperPath) else {
+        guard let resolvedHelperPath = helperPath ?? Self.menuBarHelperPath(in: Bundle.main.bundleURL),
+              resolvedHelperPath.hasPrefix("/"),
+              FileManager.default.isExecutableFile(atPath: resolvedHelperPath)
+        else {
             return nil
         }
 
         let process = Process()
-        process.launchPath = resolvedHelperPath
+        process.executableURL = URL(fileURLWithPath: resolvedHelperPath)
 
         let pipe = Pipe()
         process.standardOutput = pipe
