@@ -27,6 +27,7 @@ read_when:
 | Global flags | `--json` returns structured payloads; `--verbose` adds descriptions when listing. |
 
 ## Implementation notes
+- Listing uses the optional menu helper inside the host app’s `Contents/Helpers` directory when available. Standalone CLI builds use the system window list.
 - The command name is `menubar` (no hyphen). `list` and `click` are real Commander subcommands.
 - Listing uses `MenuServiceBridge.listMenuBarItems`, and verbose mode prints extra diagnostics (owner name, hidden state). JSON mode always includes the raw title, bundle ID, owner name, identifier, visibility, and description.
 - `click` refuses before status-item lookup unless `--foreground` is present. Missing names and stale indices then fail before dispatch as `MENU_ITEM_NOT_FOUND` with `effect: refused`, `retry_safe: true`, and `mutation_dispatched: false` in JSON.
