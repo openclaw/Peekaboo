@@ -413,7 +413,7 @@ test('binary verification requires x86_64 only in universal mode', (t) => {
   assert.ok(arm.messages.includes('Binary is arm64-only (set PEEKABOO_REQUIRE_UNIVERSAL=1 to enforce universal)'));
 });
 
-function cliProbeFixture({ failArgs, errorCode = 'ETIMEDOUT' } = {}) {
+function cliProbeFixture({ failArgs, errorCode = 'ETIMEDOUT', removedExit = 1 } = {}) {
   const messages = [];
   const calls = [];
   const replacements = new Map(REMOVED_ROOT_COMMANDS.map((command) => [command, `replacement ${command}`]));
@@ -426,14 +426,17 @@ function cliProbeFixture({ failArgs, errorCode = 'ETIMEDOUT' } = {}) {
     logStep() {}, logSuccess() {}, logError(message) { messages.push(message); },
     spawnSync(binary, args, options) {
       calls.push({ args: Array.from(args), options });
+      const removed = replacements.has(args[0]) && !args.includes('--help');
       let stdout;
       if (args[0] === 'invalid-command') stdout = "Unknown command 'invalid-command'";
-      else if (replacements.has(args[0])) stdout = `Command 'peekaboo ${args[0]}' was removed in v4. Use '${replacements.get(args[0])}'.`;
+      else if (removed) stdout = `Command 'peekaboo ${args[0]}' was removed in v4. Use '${replacements.get(args[0])}'.`;
+      else if (replacements.has(args[0])) stdout = 'peekaboo <command> [options] [runtime flags]';
       else if (args.includes('--json')) stdout = JSON.stringify({ success: true, data: { apps: [], windows: [], screens: [] } });
       else stdout = '--no-elements --tree --no-screenshot --at --wait-for --long-press --delay --hold cmd+shift+t AXPress --on --from --to --button --duration --foreground peekaboo app list --include-hidden peekaboo window list --group-by-space peekaboo screen list';
       const failed = JSON.stringify(Array.from(args)) === JSON.stringify(failArgs);
+      const exitCode = removed ? removedExit : (args[0] === 'invalid-command' ? 1 : 0);
       return {
-        stdout, status: failed ? null : (args[0] === 'invalid-command' || replacements.has(args[0]) ? 1 : 0),
+        stdout, status: failed ? null : exitCode,
         ...(failed ? { error: Object.assign(new Error('fixture process error'), { code: errorCode }) } : {})
       };
     }
@@ -443,7 +446,7 @@ function cliProbeFixture({ failArgs, errorCode = 'ETIMEDOUT' } = {}) {
 
 test('CLI probe failures cannot pass on partial expected diagnostics or JSON', () => {
   for (const failArgs of [
-    ['invalid-command'], ['image', '--help'], ['see', '--help'],
+    ['invalid-command'], ['image'], ['image', '--help'], ['commander', '--help'], ['see', '--help'],
     ['app', 'list', '--json', '--no-remote']
   ]) {
     const result = cliProbeFixture({ failArgs });
@@ -456,10 +459,23 @@ test('CLI probe failures cannot pass on partial expected diagnostics or JSON', (
   assert.ok(unavailable.messages.some((message) => message.includes('fixture process error')));
 });
 
+test('a correct migration hint cannot mask the wrong removed-command exit code', () => {
+  for (const removedExit of [0, 2, null]) {
+    const result = cliProbeFixture({ removedExit });
+    assert.equal(result.passed, false);
+    assert.deepEqual(result.calls.at(-1).args, ['image']);
+    assert.match(result.messages.at(-1), /Expected exit 1/);
+  }
+});
+
 test('successful CLI contracts retain bounded probes and expected nonzero diagnostics', () => {
   const result = cliProbeFixture();
   assert.equal(result.passed, true, result.messages.join('\n'));
-  assert.equal(result.calls.length, 23);
+  assert.equal(result.calls.length, 13 + 2 * REMOVED_ROOT_COMMANDS.length);
+  for (const command of REMOVED_ROOT_COMMANDS) {
+    const calls = result.calls.filter(({ args }) => args[0] === command);
+    assert.deepEqual(calls.map(({ args }) => args), [[command], [command, '--help']]);
+  }
   for (const call of result.calls) {
     assert.equal(call.options.timeout, 30_000);
     assert.equal(call.options.killSignal, 'SIGKILL');
