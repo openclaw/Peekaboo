@@ -1,5 +1,6 @@
 ---
 title: Peekaboo documentation
+layout: home
 summary: 'Entry point for installing, configuring, and using Peekaboo across CLI, MCP, app, and library surfaces.'
 description: macOS automation that sees the screen and does the clicks. Native CLI, MCP server, and agent runtime for OpenAI, Claude, Grok, Gemini, and Ollama.
 read_when:
@@ -9,10 +10,14 @@ read_when:
 
 # Peekaboo documentation
 
-Peekaboo is a macOS automation toolkit for humans and agents. It captures pixels, reads the accessibility tree, drives input, and ships an agent runtime plus an MCP server so AI clients (Codex, Claude Code, Cursor) can drive the desktop with the same primitives you'd use from the shell.
+Peekaboo captures the screen, reads the accessibility tree, and clicks and types for you. Use it from the shell, let its built-in agent plan the steps, or connect Codex, Claude Code, Cursor and other AI clients through MCP. They all share the same commands.
 
-> **TL;DR** — `brew install openclaw/tap/peekaboo`, grant Screen Recording + Accessibility, then
-> `peekaboo agent "open Safari and search for Peekaboo" --allow-foreground`.
+After installing, grant Screen Recording and Accessibility. Then take your first screenshot or hand over a whole task:
+
+```sh
+peekaboo see --app Finder --annotate --path finder.png
+peekaboo agent "Open Safari and search for Peekaboo" --allow-foreground
+```
 
 ## Where to start
 
@@ -27,7 +32,7 @@ Peekaboo is a macOS automation toolkit for humans and agents. It captures pixels
 - **[Capture & vision](commands/capture.md)** — pixel-accurate screen, window, and menu-bar capture; annotated AX maps.
 - **[Automation](automation.md)** — click, type, scroll, drag, hotkeys, menus, dialogs, windows, Spaces.
 - **[Agent](commands/agent.md)** — natural-language plan/act loop with provider switching, resumable sessions, and visualizer feedback.
-- **[MCP](MCP.md)** — expose every Peekaboo tool over stdio for Codex, Claude Code, and Cursor.
+- **[MCP](MCP.md)** — expose every Peekaboo tool to Codex, Claude Code, and Cursor, over stdio or opt-in local HTTP.
 - **[Daemon](daemon.md)** — warm CLI runtime, lifecycle, sockets, and migration.
 - **[Bridge host](bridge-host.md)** — TCC broker transport, discovery, security, and troubleshooting.
 

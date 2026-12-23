@@ -6,6 +6,20 @@ Peekaboo is a macOS CLI and menu-bar app for screen capture, accessibility inspe
 
 ![Peekaboo banner](assets/peekaboo.png)
 
+## See it work
+
+Peekaboo numbers everything it can use in a window. You, your script or your agent picks a number and clicks it. In this real run it worked out 6 × 7 while another app stayed in front:
+
+| What Peekaboo sees | Five clicks later |
+| :---: | :---: |
+| <img src="docs/static/demo/calculator-see.png" width="230" alt="The Calculator window with a numbered frame around every button"> | <img src="docs/static/demo/calculator-result.png" width="230" alt="Calculator showing 6 times 7 and the result 42"> |
+
+```sh
+peekaboo see --app Calculator --annotate   # elem_17 is the 6 button
+peekaboo click --on elem_17                # clicks in the background
+peekaboo see --app Calculator              # look again: numbers can change after a click
+```
+
 ## Install
 
 The released CLI and app require macOS 15 or later.
@@ -50,12 +64,6 @@ peekaboo see --app Finder --json
 ```
 
 That is the core loop: observe the current screen, choose an element from the result, and act on it.
-
-## What's new in 4.11.1
-
-When you target an exact window, [`type`](docs/commands/type.md) can confirm an insertion or selection replacement by checking the same field. This prevents a false failure from prompting a second attempt.
-
-[`menu click`](docs/commands/menu.md#checking-a-click) rejects disabled items. An accepted click still exits 0. If the effect is unconfirmed, check the app before clicking again. See the [changelog](CHANGELOG.md) for script compatibility and security fixes.
 
 ## Automate an app
 
