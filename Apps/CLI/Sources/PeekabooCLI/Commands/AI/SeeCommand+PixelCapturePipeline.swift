@@ -328,30 +328,7 @@ extension SeeCommand {
     }
 
     func areaCaptureRect() throws -> CGRect {
-        guard let region = self.region?.trimmingCharacters(in: .whitespacesAndNewlines),
-              !region.isEmpty
-        else {
-            throw ValidationError("Region must be provided when using --mode area")
-        }
-
-        let values = region
-            .split(separator: ",", omittingEmptySubsequences: false)
-            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-        guard values.count == 4,
-              let x = Double(values[0]),
-              let y = Double(values[1]),
-              let width = Double(values[2]),
-              let height = Double(values[3]),
-              [x, y, width, height].allSatisfy(\.isFinite)
-        else {
-            throw ValidationError("Region must be x,y,width,height")
-        }
-
-        guard width > 0, height > 0 else {
-            throw ValidationError("Region width and height must be greater than zero")
-        }
-
-        return CGRect(x: x, y: y, width: width, height: height)
+        try ObservationCommandSupport.areaCaptureRect(self.region)
     }
 
     private func captureMenuBar() async throws -> [ImageCapturedFile] {

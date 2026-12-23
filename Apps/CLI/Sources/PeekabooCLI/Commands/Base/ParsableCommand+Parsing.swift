@@ -10,7 +10,8 @@ extension ParsableCommand {
         }
         let signature = declaredSignature.withPeekabooRuntimeFlags()
         let parser = CommandParser(signature: signature)
-        let parsedValues = try parser.parse(arguments: arguments)
+        let input = CommanderArguments(arguments, captureAction: Self.self == CaptureActionCommand.self)
+        let parsedValues = try input.validated(parser.parse(arguments: input.tokens), signature: signature.flattened())
         return try CommanderCLIBinder.instantiateCommand(ofType: Self.self, parsedValues: parsedValues)
     }
 }

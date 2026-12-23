@@ -64,7 +64,7 @@ enum RuntimeHostResolver {
             }
         }
 
-        guard self.shouldResolveKnownRemoteEndpoints(
+        guard !options.diagnosesBridgeHosts, self.shouldResolveKnownRemoteEndpoints(
             options: options,
             environment: environment,
             configurationInput: configurationInput
@@ -138,7 +138,6 @@ enum RuntimeHostResolver {
                knownSnapshotInvalidationRemoteSocketPaths: snapshotInvalidationRemoteSocketPaths
            ) {
             if let explicitSocket,
-               !options.permitsExplicitSocketDiagnosticFallback,
                self.inputPolicyRequiresLocal(
                    options: options,
                    environment: environment,
@@ -446,7 +445,6 @@ enum RuntimeHostResolver {
         }
 
         if let explicitSocket,
-           !options.permitsExplicitSocketDiagnosticFallback,
            options.requiresStatelessClickVariants ||
            options.requiresForegroundModifierClickSnapshotLease ||
            options.requiresExactWindowPixelFocusTyping ||

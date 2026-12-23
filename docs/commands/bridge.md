@@ -34,7 +34,7 @@ read_when:
 - For commands without a concrete snapshot, caller-local input-policy overrides conflict with an explicit socket
   and fail before local service construction. Remove the input-policy overrides to use the selected host, or use
   `--no-remote` deliberately. Concrete snapshot producer affinity and read-only Bridge diagnostics are unchanged.
-- Status probes run concurrently and give each candidate one second to complete its read-only diagnostic handshake. A `timeout` entry means that host missed the diagnostic deadline; other candidates are still reported and normal runtime selection order is unchanged.
+- `bridge status` skips normal host selection and probes candidates concurrently. Each candidate has one second to complete its read-only diagnostic handshake. A `timeout` entry means that host missed the diagnostic deadline; other candidates are still reported and normal runtime selection order is unchanged.
 - Hosts validate callers by code signature TeamID. If the host rejects the client (`unauthorizedClient`), install a signed Peekaboo CLI build or enable the debug-only escape hatch on the host.
 - If a trusted host refuses the connection before the CLI finishes writing its initial handshake, the CLI reports
   a complete queued `unauthorizedClient` or `serverBusy` reply. Without a verifiable refusal, the original write

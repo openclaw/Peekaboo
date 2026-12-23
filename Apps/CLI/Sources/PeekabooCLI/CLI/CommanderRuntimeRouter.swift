@@ -19,14 +19,23 @@ enum CommanderRuntimeRouter {
             self.printRootHelp()
             throw ExitCode.success
         }
-        if Self.handleRootEarlyExitRequest(arguments: trimmedArgs) {
+        if try Self.handleHelpRequest(arguments: trimmedArgs, cache: cache) {
+            throw ExitCode.success
+        }
+        if rootName.hasPrefix("-") {
+            do {
+                _ = try CommandParser(signature: Self.rootSignature).parse(arguments: trimmedArgs)
+            } catch let error as CommanderError {
+                if case .missingValue = error {
+                    throw CommanderProgramError.parsingError(error)
+                }
+            }
+        }
+        if Self.handleVersionRequest(arguments: trimmedArgs) {
             throw ExitCode.success
         }
         if let migrationError = CommanderMigrationAdvisor.commandError(for: trimmedArgs) {
             throw migrationError
-        }
-        if try Self.handleHelpRequest(arguments: trimmedArgs, cache: cache) {
-            throw ExitCode.success
         }
         guard let root = cache.root(named: rootName) else {
             throw CommanderProgramError.unknownCommand(rootName)
@@ -35,12 +44,16 @@ enum CommanderRuntimeRouter {
             throw ExitCode.success
         }
         let program = Program(descriptors: [root.metadata])
+        let input = CommanderArguments(
+            self.normalizedDefaultSubcommandArguments(trimmedArgs),
+            captureAction: trimmedArgs.starts(with: ["capture", "action"])
+        )
         let invocation: CommandInvocation
         do {
-            invocation = try program.resolve(arguments: self.normalizedDefaultSubcommandArguments(trimmedArgs))
+            invocation = try program.resolve(arguments: input.tokens)
         } catch let error as CommanderProgramError {
             let shouldAdviseOptions = switch error {
-            case .parsingError:
+            case .parsingError(.unknownOption):
                 true
             case .missingSubcommand(command: "clipboard"):
                 true
@@ -57,11 +70,15 @@ enum CommanderRuntimeRouter {
         guard match.path == invocation.path else {
             throw CommanderProgramError.unknownCommand(invocation.path.joined(separator: ":"))
         }
-        return CommanderResolvedCommand(
-            metadata: match.descriptor.metadata,
-            type: match.descriptor.type,
-            parsedValues: invocation.parsedValues
-        )
+        do {
+            return try CommanderResolvedCommand(
+                metadata: match.descriptor.metadata,
+                type: match.descriptor.type,
+                parsedValues: input.validated(invocation.parsedValues, signature: invocation.descriptor.signature)
+            )
+        } catch {
+            throw CommanderProgramError.parsingError(error)
+        }
     }
 
     private static func matchingPrefix(
@@ -92,44 +109,67 @@ enum CommanderRuntimeRouter {
         return normalized
     }
 
+    static func helpPath(
+        arguments: [String],
+        cache: CommanderRegistryBuilder.Cache = .shared
+    ) throws -> [String]? {
+        let tokens = arguments.prefix { $0 != "--" }
+        let explicit = tokens.first?.caseInsensitiveCompare("help") == .orderedSame
+        let hasHelpFlag = tokens.contains(where: Self.isHelpToken)
+        guard explicit || hasHelpFlag else { return nil }
+        var remaining = tokens.dropFirst(explicit ? 1 : 0)
+        var path: [String] = []
+        var descriptor: CommanderCommandDescriptor?
+        while let token = remaining.popFirst() {
+            if self.isHelpToken(token) {
+                continue
+            }
+            if token.hasPrefix("-") {
+                if self.runtimeOptionConsumesFollowingValue(token), let next = remaining.first {
+                    let parser = CommandParser(signature: Self.rootSignature)
+                    if next.allSatisfy(\.isWhitespace) || (try? parser.parse(arguments: [token, next])) != nil {
+                        remaining.removeFirst()
+                    }
+                } else if descriptor != nil, !self.runtimeFlagNames.contains(token),
+                          !self.runtimeValueOptionNames.contains(String(token.prefix { $0 != "=" })) {
+                    break
+                }
+                continue
+            }
+            if let parent = descriptor {
+                guard let child = parent.subcommands.first(where: { $0.metadata.name == token }) else { break }
+                descriptor = child
+            } else {
+                guard let root = cache.root(named: token) else {
+                    if hasHelpFlag {
+                        return []
+                    }
+                    throw CommanderProgramError.unknownCommand(token)
+                }
+                descriptor = root
+            }
+            path.append(token)
+        }
+        return path
+    }
+
     private static func handleHelpRequest(
         arguments: [String],
         cache: CommanderRegistryBuilder.Cache
     ) throws -> Bool {
-        let tokens: [String]
-        if arguments.first?.caseInsensitiveCompare("help") == .orderedSame {
-            tokens = Array(arguments.dropFirst())
+        guard let path = try self.helpPath(arguments: arguments, cache: cache) else { return false }
+        if let name = path.first, let root = cache.root(named: name) {
+            self.printCommandHelp(self.matchingPrefix(of: path, from: root).descriptor, path: path)
         } else {
-            let searchable = arguments.prefix { $0 != "--" }
-            guard let index = searchable.firstIndex(where: Self.isHelpToken) else { return false }
-            tokens = Array(searchable.prefix(upTo: index))
-        }
-
-        let path = self.droppingLeadingRuntimeOptions(from: tokens)
-        guard let name = path.first else {
             self.printRootHelp()
-            return true
         }
-        guard let root = cache.root(named: name) else {
-            throw CommanderProgramError.unknownCommand(path.joined(separator: " "))
-        }
-        let match = self.matchingPrefix(of: path, from: root)
-        self.printCommandHelp(match.descriptor, path: match.path)
         return true
     }
 
-    private static func handleRootEarlyExitRequest(arguments: [String]) -> Bool {
+    private static func handleVersionRequest(arguments: [String]) -> Bool {
         let searchable = Array(arguments.prefix { $0 != "--" })
-        guard let index = searchable.firstIndex(where: { self.isHelpToken($0) || self.isVersionToken($0) }) else {
-            return false
-        }
-        guard self.containsOnlyLeadingRuntimeOptions(Array(searchable.prefix(index))) else { return false }
-
-        let token = searchable[index]
-        if self.isHelpToken(token) {
-            self.printRootHelp()
-            return true
-        }
+        guard let index = searchable.firstIndex(where: Self.isVersionToken),
+              self.containsOnlyLeadingRuntimeOptions(Array(searchable.prefix(index))) else { return false }
 
         let jsonTokens = Set(["--json", "-j", "--json-output", "--jsonOutput"])
         if searchable.contains(where: jsonTokens.contains) {
@@ -140,19 +180,18 @@ enum CommanderRuntimeRouter {
         return true
     }
 
-    private static let runtimeValueOptionNames: Set<String> = {
-        let signature = CommandSignature().withPeekabooRuntimeFlags().flattened()
-        return Set(signature.options.flatMap { option in
+    private static let rootSignature = CommandSignature(
+        flags: [.make(label: "version", names: [.long("version"), .short("V")])]
+    ).withPeekabooRuntimeFlags()
+
+    private static let runtimeValueOptionNames: Set<String> = Set(CommanderRuntimeRouter.rootSignature.options
+        .flatMap { option in
             option.names.map(\.commandLineToken)
         })
-    }()
 
-    private static let runtimeFlagNames: Set<String> = {
-        let signature = CommandSignature().withPeekabooRuntimeFlags().flattened()
-        return Set(signature.flags.flatMap { flag in
-            flag.names.map(\.commandLineToken)
-        })
-    }()
+    private static let runtimeFlagNames: Set<String> = Set(CommanderRuntimeRouter.rootSignature.flags.flatMap { flag in
+        flag.names.map(\.commandLineToken)
+    })
 
     private static func runtimeOptionConsumesFollowingValue(_ token: String) -> Bool {
         !token.contains("=") && self.runtimeValueOptionNames.contains(token)
@@ -172,41 +211,9 @@ enum CommanderRuntimeRouter {
         return true
     }
 
-    /// Empty-input detection must not inherit root help/version's intentional tolerance for unknown options.
     private static func containsOnlyRecognizedRuntimeOptions(_ tokens: [String]) -> Bool {
-        var index = 0
-        while index < tokens.count {
-            let token = tokens[index]
-            let components = token.split(separator: "=", maxSplits: 1, omittingEmptySubsequences: false)
-            let name = String(components[0])
-            if self.runtimeFlagNames.contains(name) {
-                guard components.count == 1 else { return false }
-                index += 1
-                continue
-            }
-            guard self.runtimeValueOptionNames.contains(name) else { return false }
-            if components.count == 2 {
-                guard !components[1].isEmpty else { return false }
-                index += 1
-                continue
-            }
-            index += 1
-            guard index < tokens.count, !tokens[index].hasPrefix("-") else { return false }
-            index += 1
-        }
-        return true
-    }
-
-    private static func droppingLeadingRuntimeOptions(from tokens: [String]) -> [String] {
-        var index = 0
-        while index < tokens.count, tokens[index].hasPrefix("-") {
-            let token = tokens[index]
-            index += 1
-            if self.runtimeOptionConsumesFollowingValue(token), index < tokens.count {
-                index += 1
-            }
-        }
-        return Array(tokens.dropFirst(index))
+        let signature = CommandSignature().withPeekabooRuntimeFlags()
+        return (try? CommandParser(signature: signature).parse(arguments: tokens)) != nil
     }
 
     private static func handleBareInvocation(

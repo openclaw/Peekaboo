@@ -110,6 +110,9 @@ struct PreRuntimeSemanticValidationTests {
     }
 
     @Test(arguments: [
+        ["see", "--region", "1e20,0,1,1"],
+        ["capture", "live", "--region", "0,0,1e20,1"],
+        ["capture", "action", "--region", "0,9223372036854774784,1,2048", "--", "echo"],
         ["move", "--at", "1e20,0", "--foreground"],
         ["move", "--at", "0,-1e20", "--foreground"],
         ["move", "--at", "9223372036854775808,0", "--foreground"],

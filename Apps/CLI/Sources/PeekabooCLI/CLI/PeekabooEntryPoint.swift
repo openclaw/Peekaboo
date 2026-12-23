@@ -18,24 +18,19 @@ public func runPeekabooCLI() async {
 /// Expects full argv, including an executable name or path at index zero.
 @MainActor
 func executePeekabooCLI(arguments: [String]) async -> Int32 {
-    // Publish owner-lease awareness before any long-lived CLI mode can reach ScreenCaptureKit.
-    // Capture still fails closed later if registration itself was not possible.
-    try? ScreenCaptureKitOwnerLease.registerCurrentProcessCapability()
-
-    #if DEBUG
-    checkBuildStaleness()
-    #endif
-
-    // Initialize CoreGraphics silently to prevent CGS_REQUIRE_INIT error
-    _ = CGMainDisplayID()
-
     let shouldEmitJSONErrors = containsJSONOutputFlag(arguments)
     let isActionCommand = shouldEmitJSONErrors && CommanderRuntimeRouter.isActionInvocation(argv: arguments)
 
     return await ResultEnvelopeContext.$isActionCommand.withValue(isActionCommand) {
         do {
+            let resolved = try CommanderRuntimeRouter.resolve(argv: arguments)
+            try? ScreenCaptureKitOwnerLease.registerCurrentProcessCapability()
+            #if DEBUG
+            checkBuildStaleness()
+            #endif
+            _ = CGMainDisplayID()
             try await PeekabooAutomation.ConfigurationManager.withDeduplicatedDiagnostics {
-                try await CommanderRuntimeExecutor.resolveAndRun(arguments: arguments)
+                try await CommanderRuntimeExecutor.run(resolved: resolved)
             }
             return EXIT_SUCCESS
         } catch let exit as ExitCode {
@@ -57,7 +52,16 @@ private func containsJSONOutputFlag(_ arguments: [String]) -> Bool {
 }
 
 func commanderErrorMessage(_ error: CommanderProgramError) -> String {
-    error.description
+    switch error {
+    case let .parsingError(.missingValue(option)) where option == "--bridge-socket" || option == "--bridgeSocket":
+        "\(option) needs a value. Supply a socket path or omit it for automatic host selection."
+    case let .parsingError(.missingValue(option)):
+        "\(option) needs a value. Pass a nonblank argument after \(option)."
+    case let .parsingError(.missingArgument(label)):
+        "\(label) needs a value. Supply a nonblank argument."
+    default:
+        error.description
+    }
 }
 
 func commanderErrorHint(_ error: CommanderProgramError) -> String? {

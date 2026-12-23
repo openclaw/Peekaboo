@@ -57,7 +57,12 @@ struct ClickCommandTests {
             let result = try await InProcessCommandRunner.run(arguments + ["--json"], services: context.services)
 
             #expect(result.exitStatus == 1)
-            #expect(result.combinedOutput.contains("click target") || result.combinedOutput.contains("element query"))
+            if arguments.last == " " {
+                #expect(result.combinedOutput.contains("--on needs a value"))
+            } else {
+                #expect(result.combinedOutput.contains("click target") || result.combinedOutput
+                    .contains("element query"))
+            }
             #expect(await self.automationState(context) { $0.clickCalls }.isEmpty)
             #expect(await self.automationState(context) { $0.targetedClickCalls }.isEmpty)
             #expect(context.snapshots.invalidationCutoffs.isEmpty)
@@ -250,7 +255,7 @@ struct ClickCommandTests {
     func `Click command refuses PID only background coordinates without snapshot`() async throws {
         let cases = [
             (snapshotArguments: [String](), expectedMessage: "require --snapshot"),
-            (snapshotArguments: ["--snapshot", ""], expectedMessage: "Invalid snapshot reference"),
+            (snapshotArguments: ["--snapshot", ""], expectedMessage: "--snapshot needs a value"),
         ]
         for testCase in cases {
             let context = await makeContext()
