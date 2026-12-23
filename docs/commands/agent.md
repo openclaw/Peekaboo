@@ -50,6 +50,9 @@ read_when:
   model-requested tool observations, restrict tools to one application, or change foreground authority. It is not an
   application sandbox. `--no-cache` remains a separate session-persistence choice; neither flag disables ordinary
   runtime initialization or snapshot/coordination storage.
+- When you resume a session with an OpenAI-compatible custom provider, Peekaboo sends the conversation without
+  private reasoning or empty reasoning-only turns. This also applies when the configured model name contains
+  `claude`. The saved history stays intact.
 - Copy the full ID printed by `agent sessions`; shortened prefixes are display hints, not valid resume identifiers. A status
   of `active` means the saved session is resumable, not that a process is currently executing or that the session is
   free for concurrent use. Use one process per session; if another run is using it, wait and retry the same full ID.
