@@ -1,5 +1,9 @@
 /// Human presentation of reported action evidence, without creating an outcome or receipt.
 public enum ActionOutcomeHumanRenderer {
+    public static func unverifiedMenuClick(item: String) -> String {
+        "Clicked '\(item)', but the effect is unconfirmed, so check before clicking again."
+    }
+
     public static func statusLine(for outcome: DesktopActionOutcome?, operation: String) -> String {
         guard let outcome else {
             return "⚠️ \(operation) request completed; receiver effect was not reported; " +

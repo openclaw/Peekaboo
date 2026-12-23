@@ -3,7 +3,7 @@
 ## Unreleased
 
 - Confirm exact-window `type` insertions and selection replacements when the same non-secure field reports the expected changed value, without repeating input.
-- Confirm `menu click` when the item's Accessibility mark changes. Unverified dispatch now exits 1 and warns in text and JSON that the command may already have run.
+- Keep `menu click` at exit 0 for accepted clicks, confirm changes to the item's Accessibility mark, and warn before retrying when the effect is unknown. Disabled items return an error.
 
 - Reject missing or blank CLI values before choosing a host or writing files. An empty `--path` on `capture live` or `capture video` could leave screenshots and video frames in the working directory outside automatic cleanup. Separate values such as `--text "- milk"` now work, and help takes precedence before `--`.
 - Keep provider request bodies, streaming responses and tool arguments out of agent debug logs with Tachikoma 0.7.1.

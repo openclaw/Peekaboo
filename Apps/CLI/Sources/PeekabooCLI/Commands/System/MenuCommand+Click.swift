@@ -7,7 +7,7 @@ extension MenuCommand {
     // MARK: - Click Menu Item
 
     @MainActor
-    struct ClickSubcommand: ConfirmedActionOutputFormattable, OutputFormattable, InjectedRuntimeBackedCommand {
+    struct ClickSubcommand: ActionOutputFormattable, OutputFormattable, InjectedRuntimeBackedCommand {
         @OptionGroup var target: InteractionTargetOptions
 
         @Option(help: "Menu item to click (for simple, non-nested items)")
@@ -59,17 +59,14 @@ extension MenuCommand {
                             services: self.services,
                             beginMutation: { self.resolvedRuntime.beginInteractionMutation() }
                         )
-                        try actionSequence.record(
+                        _ = try UIAutomationActionResultSemantics.requireAcceptedOutcome(
                             focusResult,
-                            receiptlessStep: .dispatched(
-                                route: actionRoute,
-                                delivery: .init(
-                                    mechanism: .accessibilityAction,
-                                    mode: .foreground
-                                ),
-                                unitCount: .one
-                            )
+                            policy: .confirmed(requiring: .foreground),
+                            targetRequirement: .required,
+                            operation: "Foreground menu focus",
+                            rejectedOutcomeMessage: "Foreground focus was not confirmed. No menu item was clicked."
                         )
+                        try actionSequence.record(focusResult)
                     }
 
                     let canonicalPath: String? = normalizedPath.map(Self.canonicalizeMenuPath)
@@ -145,61 +142,43 @@ extension MenuCommand {
             }
 
             let result = actionSequence.result(payload: data)
-            guard menuOutcome?.state == .confirmedChange, result.outcome?.state == .confirmedChange else {
-                self.renderUnverified(result, menuOutcome: menuOutcome)
+            let message: String
+            switch (menuOutcome?.state, result.outcome?.state) {
+            case (.confirmedChange, .confirmedChange):
+                message = "✓ Menu item state changed: \(data.menu_path)"
+            case (.dispatchedUnverified, .dispatchedUnverified):
+                message = ActionOutcomeHumanRenderer.unverifiedMenuClick(item: data.menu_path)
+            default:
+                self.renderDeliveryFailure(result, menuOutcome: menuOutcome)
                 throw ExitCode(1)
             }
-            if self.jsonOutput {
-                outputSuccessCodable(
-                    data: data,
-                    outcome: result.outcome,
-                    targetIdentity: result.targetIdentity,
-                    logger: self.outputLogger
-                )
-            } else {
-                print("✓ Menu item state changed: \(data.menu_path)")
+            self.output(data, outcome: result.outcome, targetIdentity: result.targetIdentity) {
+                print(message)
             }
         }
 
-        private func renderUnverified(
+        private func renderDeliveryFailure(
             _ result: UIAutomationActionResult<MenuClickResult>,
             menuOutcome: DesktopActionOutcome?
         ) {
-            let path = result.payload.menu_path
-            let message = switch menuOutcome?.state {
-            case .confirmedChange:
-                "Menu item '\(path)' changed, but foreground focus could not be verified."
-            case .confirmedNoChange:
-                "No menu action was dispatched for '\(path)'."
-            case .dispatchedUnverified where menuOutcome?.delivery?.mechanism == .accessibilityAction:
-                "Accessibility accepted AXPress for '\(path)', but the menu command's effect could not be verified."
-            default:
-                "The menu command's effect could not be verified for '\(path)'."
-            }
-            let dispatched = result.outcome?.dispatchState.mutationDispatched ?? true
-            let hint = dispatched
-                ? "Inspect the application before clicking again. The command may already have run."
-                : "Inspect the current menu item state before deciding what to do next."
-            guard self.jsonOutput else {
-                fputs("⚠️ \(message) \(hint)\n", stderr)
-                return
-            }
-            outputJSONCodable(ResultEnvelope(
-                success: false,
-                effect: result.outcome?.effect,
-                outcome: result.outcome?.projection,
-                data: result.payload,
-                target_identity: result.targetIdentity?.projection,
-                target_receipt: result.targetIdentity?.actionTargetReceipt,
-                debug_logs: self.outputLogger.getDebugLogs(),
-                error: ErrorInfo(
+            let message = menuOutcome?.state == .confirmedNoChange
+                ? "No menu action was dispatched for '\(result.payload.menu_path)'."
+                : "Menu delivery could not be established for '\(result.payload.menu_path)'."
+            let hint = "Inspect the application before clicking again."
+            if self.jsonOutput {
+                outputError(
                     message: message,
                     code: .INTERACTION_FAILED,
                     hint: hint,
                     retrySafe: false,
-                    mutationDispatched: dispatched
+                    mutationDispatched: result.outcome?.dispatchState.mutationDispatched ?? true,
+                    actionOutcome: result.outcome,
+                    targetIdentity: result.targetIdentity,
+                    logger: self.outputLogger
                 )
-            ), logger: self.outputLogger)
+            } else {
+                fputs("\(message) \(hint)\n", stderr)
+            }
         }
 
         private func normalizedSelection() throws -> (item: String?, path: String?) {
@@ -207,12 +186,7 @@ extension MenuCommand {
             // execution and enabled-state validation stay aligned.
             let normalization = normalizeMenuSelection(item: self.item, path: self.path)
             if normalization.convertedFromItem, let resolvedPath = normalization.path {
-                let note = "Interpreting --item value as menu path: \(resolvedPath)"
-                if self.jsonOutput {
-                    self.logger.info(note)
-                } else {
-                    print("ℹ️ \(note)")
-                }
+                self.logger.debug("Interpreting --item value as menu path: \(resolvedPath)")
             }
             guard normalization.item != nil || normalization.path != nil else {
                 throw ValidationError("Must specify either --item or --path")

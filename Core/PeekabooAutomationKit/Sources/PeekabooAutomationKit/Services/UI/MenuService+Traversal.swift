@@ -125,6 +125,7 @@ extension MenuService {
             action: action,
             target: target,
             delivery: delivery,
+            isEnabled: element.isEnabled(),
             validateTarget: {
                 guard SystemIdentityResolver.processStartIdentity(processIdentity.processIdentifier) ==
                     processIdentity.processStartIdentity
@@ -151,6 +152,7 @@ extension MenuService {
         delivery: DesktopActionOutcome.Delivery = .init(
             mechanism: .accessibilityAction,
             mode: .foreground),
+        isEnabled: Bool? = nil,
         checkCancellation: () throws -> Void = { try Task.checkCancellation() },
         validateTarget: () throws -> Void,
         submit: () throws -> Void) throws
@@ -162,6 +164,18 @@ extension MenuService {
                 submittedUnitCount: submittedUnitCount,
                 itemPath: target,
                 delivery: delivery)
+        }
+
+        if isEnabled == false {
+            let message = "Menu item '\(target)' is disabled."
+            guard submittedUnitCount > 0 else {
+                throw DesktopActionFailure.preDispatchRefusal(reason: .targetUnavailable, message: message)
+            }
+            throw DesktopActionFailure.partial(
+                delivery: delivery,
+                unitCount: self.menuDispatchUnitCount(submittedUnitCount),
+                message: message,
+                hint: "Observe or dismiss the open menu before trying again.")
         }
 
         do {

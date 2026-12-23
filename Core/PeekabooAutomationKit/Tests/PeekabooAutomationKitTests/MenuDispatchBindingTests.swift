@@ -239,6 +239,24 @@ struct MenuDispatchBindingTests {
         #expect(try JSONDecoder().decode(KeyboardShortcut.self, from: data).modifiers == shortcut.modifiers)
     }
 
+    @Test(arguments: [0, 1])
+    func `a disabled item is never pressed and retains any submenu dispatch`(prior: Int) throws {
+        var units = prior
+        let failure = try #require(throws: DesktopActionFailure.self) {
+            try MenuService.dispatchMenuPress(
+                submittedUnitCount: &units,
+                action: "click menu item",
+                target: "Unavailable",
+                isEnabled: false,
+                validateTarget: {},
+                submit: { Issue.record("Pressed a disabled item") })
+        }
+        #expect(units == prior)
+        #expect(failure.outcome.state == (prior == 0 ? .refused : .partial))
+        #expect(failure.outcome.dispatchState.mutationDispatched == (prior > 0))
+        #expect(failure.message.contains("disabled"))
+    }
+
     @Test
     func `menu press validates immediately before one submission`() throws {
         var submittedUnitCount = 0

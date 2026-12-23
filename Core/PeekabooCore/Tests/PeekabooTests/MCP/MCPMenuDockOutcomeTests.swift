@@ -347,6 +347,25 @@ struct MCPMenuDockOutcomeTests {
     }
 
     @Test
+    func `unverified foreground focus never dispatches the menu command`() async throws {
+        let windows = ForegroundMenuWindowService()
+        windows.focusOutcome = .dispatchedUnverified(
+            delivery: .init(mechanism: .nativeFramework, mode: .foreground),
+            evidence: .deliveryAccepted,
+            unitCount: .one)
+        let menu = ResultMenuService()
+        let context = await Self.makeContext(menu: menu, windows: windows)
+        let response = try await MenuTool(context: context).execute(arguments: ToolArguments(raw: [
+            "action": "click", "app": "Fixture", "item": "Save", "foreground": true,
+        ]))
+
+        #expect(response.isError)
+        #expect(response.meta?.objectValue?["state"] == .string("dispatched_unverified"))
+        #expect(response.meta?.objectValue?["retry_safe"] == .bool(false))
+        #expect(menu.nameResultCalls == 0)
+    }
+
+    @Test
     func `foreground focus refusal dispatches no menu action`() async throws {
         let windows = ForegroundMenuWindowService()
         windows.focusFailure = .preDispatchRefusal(
@@ -532,7 +551,9 @@ struct MCPMenuDockOutcomeTests {
                 Issue.record("Missing menu dispatch warning")
                 continue
             }
-            #expect(message.contains("may already have run"))
+            #expect(message.contains("effect is unconfirmed"))
+            #expect(message.contains("check before clicking again"))
+            #expect(response.meta?.objectValue?["requires_fresh_observation"] == .bool(true))
             try MCPToolTestHelpers.expectCanonicalOutcomeMetadata(outcome, in: response)
             #expect(response.meta?.objectValue?["retry_safe"] == .bool(false))
             #expect(response.meta?.objectValue?["mutation_dispatched"] == .bool(true))

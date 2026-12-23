@@ -222,6 +222,14 @@ public struct MenuTool: MCPTool {
             focusResult = try await self.foregroundFocusResult(
                 target: target,
                 requested: foreground)
+            if let focusResult {
+                _ = try UIAutomationActionResultSemantics.requireAcceptedOutcome(
+                    focusResult,
+                    policy: .confirmed(requiring: .foreground),
+                    targetRequirement: .required,
+                    operation: "Foreground menu focus",
+                    rejectedOutcomeMessage: "Foreground focus was not confirmed. No menu item was clicked.")
+            }
         } catch let failure as DesktopActionFailure {
             return try await MCPDesktopActionFailureHandler.response(
                 for: failure,
@@ -536,8 +544,7 @@ public struct MenuTool: MCPTool {
             case .confirmedNoChange:
                 "No menu action was dispatched for '\(item)'."
             default:
-                "Menu click dispatched for '\(item)', but the command's effect could not be verified. " +
-                    "Inspect the application before clicking again. The command may already have run."
+                ActionOutcomeHumanRenderer.unverifiedMenuClick(item: item)
             }
             return ToolResponse.error(message, meta: responseMeta)
         }
