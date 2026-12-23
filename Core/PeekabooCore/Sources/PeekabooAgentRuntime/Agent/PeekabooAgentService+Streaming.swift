@@ -227,7 +227,12 @@ extension PeekabooAgentService {
                     let streamResult = try await streamText(
                         model: configuration.model,
                         provider: configuration.provider,
-                        messages: AgentToolMCPBridge.providerContextMessages(state.messages),
+                        messages: AgentToolMCPBridge.providerContextMessages(state.messages)
+                            .sanitizedForProviderContext(
+                                model: configuration.model,
+                                configuration: resolvedConfiguration,
+                                peekabooConfiguration: self.services.configuration,
+                                provider: configuration.provider),
                         tools: configuration.tools.isEmpty ? nil : configuration.tools,
                         settings: self.generationSettings(for: configuration.model))
                     return try await self.collectStreamOutput(

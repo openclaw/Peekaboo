@@ -5,6 +5,10 @@ All notable changes to Peekaboo CLI will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## Unreleased
+
+- Resume a streaming agent session without sending another model's private thinking turns to the next provider. Thanks @SebTardif!
+
 ## 4.11.1 - 2026-12-23
 
 **Highlights:** `type` can confirm text in an exact window so agents don’t type it twice. `menu click` reports disabled items as errors. Security fixes keep captures out of unintended folders and sensitive provider data out of debug logs.
