@@ -37,14 +37,19 @@ struct CaptureActionCommandBindingTests {
     }
 
     @Test
-    func `Capture action commander signature captures remaining command`() {
+    func `Capture action commander signature validates the executable and forwards the tail`() throws {
         let signature = CaptureActionCommand.commanderSignature()
         #expect(signature.options.contains { $0.label == "durationLimit" })
-        #expect(signature.options.contains { $0.label == "command" && $0.parsing == .remaining })
+        #expect(signature.options.contains { $0.label == "command" && $0.parsing == .singleValue })
         #expect(signature.arguments.last?.label == "command...")
         #expect(signature.arguments.last?.isOptional == true)
         #expect(signature.arguments.last?.parsing == .remaining)
         #expect(!signature.options.contains { $0.label == "duration" })
+        let resolved = try CommanderRuntimeRouter.resolve(
+            argv: ["peekaboo", "capture", "action", "--command", "echo", "", "--json"]
+        )
+        #expect(resolved.parsedValues.options["command"] == ["echo", "", "--json"])
+        #expect(resolved.parsedValues.flags.isEmpty)
     }
 
     @Test
