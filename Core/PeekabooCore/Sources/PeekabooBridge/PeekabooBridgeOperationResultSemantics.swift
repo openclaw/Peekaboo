@@ -607,7 +607,7 @@ extension PeekabooBridgeOperationResultSemantics {
         case .agentExecutionTrace:
             return [.dispatchedUnverified]
         case .requestPostEventPermission, .browserExecute, .swipe, .drag, .moveMouse,
-             .clickMenuItem, .clickMenuItemByName, .clickMenuExtra,
+             .clickMenuExtra,
              .clickMenuBarItemNamed, .clickMenuBarItemIndex,
              .launchDockItem, .rightClickDockItem,
              .detectElements, .inspectAccessibilityTree,
@@ -623,7 +623,7 @@ extension PeekabooBridgeOperationResultSemantics {
             return [.confirmedChange]
         case .exactDialogEnterText:
             return [.confirmedNoChange, .dispatchedUnverified]
-        case .relaunchApplicationWithOptions:
+        case .clickMenuItem, .clickMenuItemByName, .relaunchApplicationWithOptions:
             return [.confirmedChange, .dispatchedUnverified]
         case .launchApplication, .launchApplicationWithOptions, .activateApplication, .hideApplication:
             return [.confirmedChange, .confirmedNoChange, .dispatchedUnverified]

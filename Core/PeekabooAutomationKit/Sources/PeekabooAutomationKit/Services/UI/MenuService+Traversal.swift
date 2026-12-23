@@ -64,11 +64,21 @@ extension MenuService {
         context.menuPath.append(component)
 
         if isLastComponent {
+            let identity = context.processIdentity
+            let title = candidateTitles[matchingIndex].first ?? component
+            let mark = Self.menuItemMark(
+                menuItem,
+                title: title,
+                owner: identity,
+                deadline: .now + .milliseconds(50))
             try self.pressMenuItem(
                 menuItem,
                 action: "click menu item",
                 target: component,
                 context: &context)
+            context.itemMarkChanged = await Self.waitForMenuItemChange(from: mark) { deadline in
+                Self.menuItemMark(menuItem, title: title, owner: identity, deadline: deadline)
+            }
             return currentElement
         }
 

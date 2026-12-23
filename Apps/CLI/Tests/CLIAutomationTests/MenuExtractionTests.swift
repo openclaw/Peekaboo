@@ -259,7 +259,7 @@ struct MenuDialogLocalHarnessTests {
     @Test(
         .timeLimit(.minutes(2))
     )
-    func `TextEdit menu list and click succeed via CLI`() async throws {
+    func `TextEdit menu list and dispatch via CLI`() async throws {
         try self.ensureAppLaunched("TextEdit")
         try await self.ensureUntitledTextEditDocument()
 
@@ -273,7 +273,6 @@ struct MenuDialogLocalHarnessTests {
         )
 
         let clickResponse = try self.runMenuClick(appName: "TextEdit", path: "File > New")
-        #expect(clickResponse.success == true)
         #expect(clickResponse.data.menu_path == "File > New")
     }
 
@@ -293,7 +292,6 @@ struct MenuDialogLocalHarnessTests {
         )
 
         let clickResponse = try self.runMenuClick(appName: "Calculator", path: "View > Scientific")
-        #expect(clickResponse.success == true)
         #expect(clickResponse.data.menu_path == "View > Scientific")
     }
 
@@ -325,8 +323,7 @@ struct MenuDialogLocalHarnessTests {
             )
         }
 
-        let clickResponse = try self.runMenuClick(appName: "TextEdit", path: "File > New")
-        #expect(clickResponse.success == true)
+        _ = try self.runMenuClick(appName: "TextEdit", path: "File > New")
     }
 
     @Test(
@@ -411,14 +408,17 @@ struct MenuDialogLocalHarnessTests {
         appName: String,
         path: String
     ) throws -> CodableJSONResponse<MenuClickResult> {
-        try self.runJSONCommand(
-            [
-                "menu", "click",
-                "--app", appName,
-                "--path", path,
-                "--json",
-            ]
+        let result = try ExternalCommandRunner.runPeekabooCLI(
+            ["menu", "click", "--app", appName, "--path", path, "--json", "--no-remote"],
+            allowedExitCodes: [0, 1]
         )
+        let response = try ExternalCommandRunner.decodeJSONResponse(
+            from: result, as: CodableJSONResponse<MenuClickResult>.self
+        )
+        #expect(response.outcome?.state == (response.success ? .confirmedChange : .dispatchedUnverified))
+        #expect(result.exitStatus == (response.success ? 0 : 1))
+        #expect(response.outcome?.mutationDispatched == true)
+        return response
     }
 
     private func runJSONCommand<T: Decodable>(_ arguments: [String]) throws -> T {
@@ -427,8 +427,7 @@ struct MenuDialogLocalHarnessTests {
     }
 
     private func ensureUntitledTextEditDocument() async throws {
-        let response = try self.runMenuClick(appName: "TextEdit", path: "File > New")
-        #expect(response.success == true)
+        _ = try self.runMenuClick(appName: "TextEdit", path: "File > New")
         try await Task.sleep(for: .milliseconds(500), clock: .suspending)
     }
 
@@ -464,7 +463,6 @@ struct MenuDialogLocalHarnessTests {
             #expect(listResponse.success == true, "Iteration \(iteration) failed to list menus for \(appName)")
 
             let clickResponse = try self.runMenuClick(appName: appName, path: menuPath)
-            #expect(clickResponse.success == true, "Iteration \(iteration) failed to click \(menuPath)")
             verification(clickResponse)
 
             if iteration.isMultiple(of: 3) {

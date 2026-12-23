@@ -35,6 +35,8 @@ extension MenuCommand {
 
             let actionSequence = CommandActionSequenceAccumulator()
             let actionRoute = commandActionRoute(for: runtime.services)
+            let data: MenuClickResult
+            let menuOutcome: DesktopActionOutcome?
             do {
                 do {
                     try self.target.validate()
@@ -95,33 +97,13 @@ extension MenuCommand {
                             unitCount: .one
                         )
                     )
-                    let compositeResult = actionSequence.result(payload: ())
-
-                    try withPreservedActionResultOnFailure(
-                        compositeResult,
-                        targetIdentity: compositeResult.targetIdentity,
-                        operation: "Menu click"
-                    ) {
-                        if self.jsonOutput {
-                            let data = MenuClickResult(
-                                action: "menu_click",
-                                app: preparedTarget.application.name,
-                                menu_path: clickedPath,
-                                clicked_item: clickedPath
-                            )
-                            outputSuccessCodable(
-                                data: data,
-                                effect: .confirmed,
-                                outcome: compositeResult.outcome,
-                                targetIdentity: compositeResult.targetIdentity,
-                                logger: self.outputLogger
-                            )
-                        } else if let outcome = compositeResult.outcome {
-                            print(ActionOutcomeHumanRenderer.statusLine(for: outcome, operation: "Menu click"))
-                        } else {
-                            print("✓ Clicked menu item: \(clickedPath)")
-                        }
-                    }
+                    menuOutcome = actionResult.outcome
+                    data = MenuClickResult(
+                        action: "menu_click",
+                        app: preparedTarget.application.name,
+                        menu_path: clickedPath,
+                        clicked_item: clickedPath
+                    )
                 } catch {
                     throw actionSequence.preservingFailure(
                         error,
@@ -161,6 +143,63 @@ extension MenuCommand {
                 )
                 throw ExitCode(1)
             }
+
+            let result = actionSequence.result(payload: data)
+            guard menuOutcome?.state == .confirmedChange, result.outcome?.state == .confirmedChange else {
+                self.renderUnverified(result, menuOutcome: menuOutcome)
+                throw ExitCode(1)
+            }
+            if self.jsonOutput {
+                outputSuccessCodable(
+                    data: data,
+                    outcome: result.outcome,
+                    targetIdentity: result.targetIdentity,
+                    logger: self.outputLogger
+                )
+            } else {
+                print("✓ Menu item state changed: \(data.menu_path)")
+            }
+        }
+
+        private func renderUnverified(
+            _ result: UIAutomationActionResult<MenuClickResult>,
+            menuOutcome: DesktopActionOutcome?
+        ) {
+            let path = result.payload.menu_path
+            let message = switch menuOutcome?.state {
+            case .confirmedChange:
+                "Menu item '\(path)' changed, but foreground focus could not be verified."
+            case .confirmedNoChange:
+                "No menu action was dispatched for '\(path)'."
+            case .dispatchedUnverified where menuOutcome?.delivery?.mechanism == .accessibilityAction:
+                "Accessibility accepted AXPress for '\(path)', but the menu command's effect could not be verified."
+            default:
+                "The menu command's effect could not be verified for '\(path)'."
+            }
+            let dispatched = result.outcome?.dispatchState.mutationDispatched ?? true
+            let hint = dispatched
+                ? "Inspect the application before clicking again. The command may already have run."
+                : "Inspect the current menu item state before deciding what to do next."
+            guard self.jsonOutput else {
+                fputs("⚠️ \(message) \(hint)\n", stderr)
+                return
+            }
+            outputJSONCodable(ResultEnvelope(
+                success: false,
+                effect: result.outcome?.effect,
+                outcome: result.outcome?.projection,
+                data: result.payload,
+                target_identity: result.targetIdentity?.projection,
+                target_receipt: result.targetIdentity?.actionTargetReceipt,
+                debug_logs: self.outputLogger.getDebugLogs(),
+                error: ErrorInfo(
+                    message: message,
+                    code: .INTERACTION_FAILED,
+                    hint: hint,
+                    retrySafe: false,
+                    mutationDispatched: dispatched
+                )
+            ), logger: self.outputLogger)
         }
 
         private func normalizedSelection() throws -> (item: String?, path: String?) {

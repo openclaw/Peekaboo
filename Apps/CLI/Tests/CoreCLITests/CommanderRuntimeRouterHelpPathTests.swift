@@ -120,6 +120,18 @@ struct CommanderRuntimeRouterHelpPathTests {
     }
 
     @Test(arguments: [
+        ["config", "credential", "set", "FIXTURE", "--help"],
+        ["config", "credential", "set", "FIXTURE", "-h"],
+        ["config", "provider", "add", "fixture", "--api-key", "--help"],
+    ])
+    func `credential help exits before binding deprecated argv inputs`(arguments: [String]) throws {
+        #expect(try CommanderRuntimeRouter.helpPath(arguments: arguments) == Array(arguments.prefix(3)))
+        #expect(throws: ExitCode.success) {
+            _ = try CommanderRuntimeRouter.resolve(argv: ["peekaboo"] + arguments)
+        }
+    }
+
+    @Test(arguments: [
         ["peekaboo", "--log-level=--help"],
         ["peekaboo", "--logLevel=--help"],
     ])

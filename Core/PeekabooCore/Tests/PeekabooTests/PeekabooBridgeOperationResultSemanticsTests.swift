@@ -178,6 +178,23 @@ struct PeekabooBridgeOperationResultSemanticsTests {
     }
 
     @Test
+    func `menu mark changes require the requested delivery mode and a press`() {
+        let identity = ApplicationProcessIdentity(processIdentifier: 701, processStartIdentity: 9001)
+        let requests: [PeekabooBridgeRequest] = [
+            .clickMenuItem(.init(appIdentifier: "PID:701", itemPath: "File > Mark", expectedIdentity: identity)),
+            .clickMenuItemByName(.init(appIdentifier: "PID:701", itemName: "Mark", expectedIdentity: identity)),
+        ]
+        for request in requests {
+            for mode in [DesktopActionOutcome.Delivery.Mode.background, .foreground] {
+                let changed = DesktopActionOutcome.confirmedChange(
+                    route: .bridge, delivery: .init(mechanism: .accessibilityAction, mode: mode), unitCount: .one)
+                #expect(PeekabooBridgeOperationResultSemantics.successfulOutcomeMatchesContract(
+                    changed, response: .ok, request: request) == (mode == .background))
+            }
+        }
+    }
+
+    @Test
     func `Default generation-pinned menu request admits only background delivery`() {
         let request = PeekabooBridgeRequest.clickMenuItem(.init(
             appIdentifier: "PID:701",

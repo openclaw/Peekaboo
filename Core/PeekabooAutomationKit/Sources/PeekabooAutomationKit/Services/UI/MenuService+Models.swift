@@ -71,4 +71,5 @@ struct MenuTraversalContext {
     let delivery: DesktopActionOutcome.Delivery
     var budget: MenuTraversalBudget
     var submittedUnitCount: Int = 0
+    var itemMarkChanged = false
 }

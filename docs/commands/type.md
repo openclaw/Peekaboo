@@ -109,13 +109,17 @@ cleanup. If any input was accepted, observe the field before retrying to avoid r
   Missing, refused, partial, indeterminate, suspected-no-op, and confirmed-no-change results remain non-success.
   `typedText`, `totalCharacters`, and `keyPresses` claim completed work
   only when the typing effect is a confirmed change. `confirmed_no_change` and missing outcomes are also non-success.
-  Exact-window `--clear` followed only by printable literal text can confirm when a generation-bound, readable,
-  non-secure AX value changes from its private pre-dispatch value to the exact requested value during a short bounded
+  For printable literal text in an exact window, Peekaboo reads the non-secure field value and UTF-16 selection
+  before typing. It predicts the full value after insertion at the caret or replacement of the selected range.
+  With `--clear`, it expects the entire field to equal the supplied text and needs no selection.
+  It confirms only a changed, byte-for-byte match on the same receiver within a 250 ms
   settlement window. Readback retains the pre-dispatch native receiver and permits that same field to reflow without
   selecting a replacement by label or position; field contents never enter the result. Pixel-focus typing applies the same private readback after
   its focus write; confirmed focus alone never confirms the typing leaf. Parent windows with attached sheets are refused;
   a sheet with its own exact window receipt remains eligible. An already-equal value remains unverifiable. Requested
-  actions remain available for diagnosis.
+  actions remain available for diagnosis. Missing or invalid selections, autocorrection, and normalization that
+  changes the expected bytes leave insertion unverified. Inspect the field before sending more input.
+  Peekaboo polls only the readback and never repeats the input.
   For other plain fields where replacement semantics are acceptable, prefer
   `set-value`: it verifies the AX value readback without exposing field contents in the result. Secure fields, special
   keys, IME-dependent input, and controls without readable values remain intentionally unverifiable.
@@ -134,11 +138,11 @@ peekaboo type "status report ready" --app TextEdit --foreground
 # Accept dispatch for a script that performs its own follow-up observation
 peekaboo type "status report ready" --app TextEdit --foreground --accept-dispatched --json
 
-# Cadence options also require follow-up observation unless the exact replacement shape above applies
+# Observe again unless an exact-window value change is confirmed
 peekaboo type "status report ready" --app TextEdit --wpm 140
 peekaboo type "fast" --app TextEdit --profile linear --delay 10ms
 
-# Pixel-focus dispatch stays retry-unsafe and requires fresh observation
+# Pixel focus alone cannot confirm the subsequent text change
 peekaboo type "hello" --at 320,180 --coordinate-space image_pixels --snapshot "$SNAPSHOT_ID"
 ```
 

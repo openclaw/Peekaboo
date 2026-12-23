@@ -15,6 +15,17 @@ read_when:
 | `click` | Activate an application menu item via `--item` (single-level) or `--path "File > Export > PDF"`. | Background delivery requires `--app` or `--pid`; `--foreground` explicitly permits the frontmost app fallback and focus options. Paths are normalized automatically if you accidentally pass a `'>'` string to `--item`. |
 | `list` | Dump the menu tree for a specific app (optionally showing disabled items). | Same target flags as `click`, plus `--include-disabled`; remains background unless `--foreground` is explicit. |
 
+## Checking a click
+
+A changed Accessibility mark on the same menu item confirms an item state change (`confirmed_change`, exit 0).
+Peekaboo checks the mark for up to 150 ms after pressing the item once. An accepted `AXPress` or a menu closing
+alone cannot prove what the command did. For example, a command can create a window without changing its own mark.
+
+If only dispatch is known, `menu click` exits 1. JSON retains the menu path and target receipt, with `success: false`,
+`outcome.state: dispatched_unverified`, `retry_safe: false` and `requires_fresh_observation: true`.
+Read the error and inspect the intended effect, such as a new window, **before clicking again**.
+A nonzero exit after dispatch does not mean the command failed to run.
+
 ## Implementation notes
 - Background clicks require `--app` or `--pid`. Clicks and foreground lists require an exact app name, exact bundle ID, or PID when specifying an app. Background read-only lists also accept partial names.
 - Menu actions such as File > Close can affect the active document. To target a window with `--window-id`, `--window-title`, or `--window-index`, use `menu click --foreground` and leave automatic focus enabled. Background clicks and clicks with `--no-auto-focus` reject window selectors before dispatch. The JSON error reports `mutation_dispatched: false` and `retry_safe: true`.

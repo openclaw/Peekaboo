@@ -32,6 +32,8 @@ struct TypeCommandTruthTests {
         #expect(payload.success == false)
         #expect(payload.outcome?.state == .dispatchedUnverified)
         #expect(payload.outcome?.mutationDispatched == true)
+        #expect(payload.error?.message.contains("requested text change could not be verified") == true)
+        #expect(payload.error?.hint?.contains("may already be present") == true)
         #expect(!result.combinedOutput.contains("typedText"))
         #expect(!result.combinedOutput.contains("totalCharacters"))
     }

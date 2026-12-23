@@ -595,7 +595,7 @@ public final class TypeService {
                 }
                 verifiedExecutionResult.outcome = await self.confirmExactLiteralTypingEffect(
                     from: executionResult.outcome,
-                    confirmation: effectConfirmation,
+                    confirmation: payloadSummary.typedIntoSecureField ? nil : effectConfirmation,
                     baseline: confirmationBaseline)
                 let completedSummary = TypeActionExecutionSummary(
                     result: payloadSummary.result,
@@ -1361,7 +1361,7 @@ extension TypeService {
                         unitCount: typingUnits)
                     typingOutcome = await self.confirmExactLiteralTypingEffect(
                         from: typingOutcome,
-                        confirmation: effectConfirmation,
+                        confirmation: typed.typedIntoSecureField ? nil : effectConfirmation,
                         baseline: confirmationBaseline)
                     sequence.record(.reportedOutcome(
                         typingOutcome,
@@ -1479,7 +1479,7 @@ extension TypeService {
               let baseline,
               let retainedElement = baseline.nativeElement,
               let preflightValue = baseline.value,
-              !confirmation.expectedValueMatches(preflightValue)
+              let expected = confirmation.expectedChange(from: preflightValue, selection: baseline.selection)
         else { return outcome }
         let timing = self.effectConfirmationTiming
         let deadline = timing.now().advanced(by: timing.timeout)
@@ -1496,10 +1496,11 @@ extension TypeService {
                 let observedValue = observed.value,
                 !Task.isCancelled
             else { return outcome }
-            if confirmation.expectedValueMatches(observedValue) {
+            if observedValue.utf8.elementsEqual(expected.utf8) {
                 return confirmation.confirmedOutcome(
                     from: outcome,
                     previousValue: preflightValue,
+                    selection: baseline.selection,
                     observedValue: observedValue)
             }
             let now = timing.now()

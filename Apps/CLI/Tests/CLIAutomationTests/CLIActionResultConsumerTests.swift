@@ -361,7 +361,14 @@ struct CLIActionResultConsumerTests {
 
         let object = try Self.jsonObject(result.stdout)
         let projection = try #require(object["outcome"] as? [String: Any])
-        #expect(result.exitStatus == 0)
+        #expect(result.exitStatus == 1)
+        let error = try #require(object["error"] as? [String: Any])
+        #expect(object["success"] as? Bool == false)
+        #expect(error["retry_safe"] as? Bool == false)
+        #expect(error["mutation_dispatched"] as? Bool == true)
+        #expect((error["message"] as? String)?.contains("could not be verified") == true)
+        #expect((error["hint"] as? String)?.contains("may already have run") == true)
+        #expect(projection["requires_fresh_observation"] as? Bool == true)
         #expect(object["effect"] as? String == "unverifiable")
         #expect(projection["state"] as? String == "dispatched_unverified")
         #expect(projection["route"] as? String == "bridge")
@@ -369,6 +376,27 @@ struct CLIActionResultConsumerTests {
         #expect(projection["dispatched_unit_count"] as? Int == 1)
         try Self.expectProcessTarget(in: object)
         #expect(menu.clickItemCalls.map(\.item) == ["Open"])
+    }
+
+    @Test(arguments: [true, false])
+    func `menu click confirms only observed item changes`(changed: Bool) async throws {
+        let fixture = Self.menuFixture()
+        let menu = OutcomeStubMenuService(menusByApp: [fixture.application.name: fixture.structure])
+        let delivery = DesktopActionOutcome.Delivery(mechanism: .accessibilityAction, mode: .background)
+        menu.actionOutcome = changed
+            ? .confirmedChange(delivery: delivery, unitCount: .one)
+            : .dispatchedUnverified(delivery: delivery, evidence: .deliveryAccepted, unitCount: .one)
+        menu.actionTargetIdentity = try Self.processTarget()
+        let result = try await InProcessCommandRunner.run(
+            ["menu", "click", "--app", fixture.application.name, "--path", "File > Open", "--no-remote"],
+            services: TestServicesFactory.makePeekabooServices(
+                applications: StubApplicationService(applications: [fixture.application]),
+                menu: menu
+            )
+        )
+        #expect(result.exitStatus == (changed ? 0 : 1))
+        #expect(result.combinedOutput.contains(changed ? "item state changed" : "may already have run"))
+        #expect(menu.menuItemRequests.count == 1)
     }
 
     @Test
@@ -900,8 +928,8 @@ extension CLIActionResultConsumerTests {
         let object = try Self.jsonObject(result.stdout)
         let projection = try #require(object["outcome"] as? [String: Any])
         let data = try #require(object["data"] as? [String: Any])
-        #expect(result.exitStatus == 0)
-        #expect(object["success"] as? Bool == true)
+        #expect(result.exitStatus == 1)
+        #expect(object["success"] as? Bool == false)
         #expect(projection["state"] as? String == outcome.state.rawValue)
         #expect(data["app"] as? String == fixture.application.name)
         #expect(data["clicked_item"] as? String == "Quit")
@@ -1064,7 +1092,7 @@ extension CLIActionResultConsumerTests {
         let object = try Self.jsonObject(result.stdout)
         let projection = try #require(object["outcome"] as? [String: Any])
         let request = try #require(menu.namedMenuItemRequests.first)
-        #expect(result.exitStatus == 0)
+        #expect(result.exitStatus == 1)
         #expect(projection["state"] as? String == "dispatched_unverified")
         #expect(projection["delivery_mechanism"] as? String == "accessibility_action")
         #expect(projection["delivery_mode"] as? String == "foreground")
@@ -1333,7 +1361,7 @@ extension CLIActionResultConsumerTests {
         )
 
         let request = try #require(menu.menuItemRequests.first)
-        #expect(result.exitStatus == 0)
+        #expect(result.exitStatus == 1)
         #expect(menu.listMenusRequests.isEmpty)
         #expect(menu.menuItemRequests.count == 1)
         #expect(menu.namedMenuItemRequests.isEmpty)
@@ -1371,7 +1399,7 @@ extension CLIActionResultConsumerTests {
             services: services
         )
 
-        #expect(result.exitStatus == 0)
+        #expect(result.exitStatus == 1)
         #expect(applications.activateCalls == ["PID:\(fixture.application.processIdentifier)"])
         #expect(menu.namedMenuItemRequests.first?.expectedIdentity == fixture.application.processIdentity)
     }
@@ -1472,7 +1500,7 @@ extension CLIActionResultConsumerTests {
             services: services
         )
 
-        #expect(result.exitStatus == 0, "\(result.combinedOutput)")
+        #expect(result.exitStatus == 1, "\(result.combinedOutput)")
         let focused = try #require(windows.focusCalls.first)
         let request = try #require(menu.namedMenuItemRequests.first)
         #expect(windows.focusCalls.count == 1)

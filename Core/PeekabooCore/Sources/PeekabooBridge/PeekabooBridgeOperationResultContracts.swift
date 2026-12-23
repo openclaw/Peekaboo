@@ -254,7 +254,7 @@ enum PeekabooBridgeOperationResultSemantics {
             self.noChangeCapableAccessibilityKeys = noChangeCapableAccessibilityKeys
             self.flexibleClearCount = flexibleClearCount
             self.additionalAccessibilityUnits = additionalAccessibilityUnits
-            self.allowsConfirmedChange = allowsConfirmedChange && TypeAction.hasDeterministicReplacementValue(actions)
+            self.allowsConfirmedChange = allowsConfirmedChange && TypeAction.supportsLiteralValueReadback(actions)
             precondition(additionalAccessibilityUnits >= 0)
         }
 

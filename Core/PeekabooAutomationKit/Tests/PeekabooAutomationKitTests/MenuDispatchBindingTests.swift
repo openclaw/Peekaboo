@@ -8,6 +8,38 @@ import Testing
 @Suite("Menu dispatch binding")
 struct MenuDispatchBindingTests {
     @Test
+    func `a missing mark is unchecked only on the same live menu item`() {
+        func unmarked(role: String?, title: String?) -> String? {
+            MenuService.verifiedMenuMark(
+                error: .noValue,
+                mark: nil,
+                role: role,
+                title: title,
+                expectedTitle: "Toggle")
+        }
+        #expect(unmarked(role: "AXMenuItem", title: "Toggle")?.isEmpty == true)
+        #expect(unmarked(role: nil, title: nil) == nil)
+        #expect(unmarked(role: "AXMenuItem", title: "Replacement") == nil)
+        #expect(unmarked(role: "AXMenuItem", title: nil) == nil)
+        #expect(unmarked(role: "AXMenu", title: "Toggle") == nil)
+    }
+
+    @Test
+    func `menu mark readback requires a transition and stops on unavailable evidence`() async {
+        var reads = 0
+        let toggled = await MenuService.waitForMenuItemChange(from: "") { _ in
+            reads += 1
+            return reads == 1 ? "" : "✓"
+        }
+        #expect(toggled)
+        #expect(reads == 2)
+        #expect(await MenuService.waitForMenuItemChange(from: "✓") { _ in "" })
+        #expect(await !(MenuService.waitForMenuItemChange(from: "✓") { _ in nil }))
+        #expect(await !(MenuService.waitForMenuItemChange(from: nil) { _ in "✓" }))
+        #expect(await !(MenuService.waitForMenuItemChange(from: "") { _ in "" }))
+    }
+
+    @Test
     func `generation-pinned menu validation accepts the selected process generation`() throws {
         let application = ServiceApplicationInfo(
             processIdentifier: 42,

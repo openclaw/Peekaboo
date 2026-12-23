@@ -112,7 +112,8 @@ struct MenuCommandTests {
             "--json",
         ]
         let (result, context) = try await self.runMenuCommandWithContext(args)
-        #expect(result.exitStatus == 0)
+        #expect(result.exitStatus == 1)
+        #expect(result.combinedOutput.contains("dispatched_unverified"))
         let requests = await MainActor.run { context.menuService.namedMenuItemRequests }
         let request = try #require(requests.first)
         #expect(requests.count == 1)
@@ -132,7 +133,8 @@ struct MenuCommandTests {
             "--json",
         ]
         let (result, context) = try await self.runMenuCommandWithContext(args)
-        #expect(result.exitStatus == 0)
+        #expect(result.exitStatus == 1)
+        #expect(result.combinedOutput.contains("dispatched_unverified"))
         let requests = await MainActor.run { context.menuService.menuItemRequests }
         let request = try #require(requests.first)
         #expect(requests.count == 1)
