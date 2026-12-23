@@ -237,10 +237,15 @@ struct SeeCommandPlaygroundTests {
                 ("Scroll Fixture", [("vertical-scroll-offset", nil)]),
             ]
             for fixture in fixtures {
-                _ = try SeeCommandPlaygroundHarness.run([
+                let dispatch = try SeeCommandPlaygroundHarness.run([
                     "menu", "click", "--pid", String(launch.pid),
                     "--path", "Fixtures > Open \(fixture.title)", "--no-remote", "--json",
-                ])
+                ], allowedExitStatuses: [0, 1])
+                let receipt = try JSONDecoder().decode(
+                    CodableJSONResponse<MenuClickResult>.self,
+                    from: Data(dispatch.utf8)
+                )
+                #expect(receipt.outcome?.mutationDispatched == true)
             }
 
             let windowOutput = try SeeCommandPlaygroundHarness.run([

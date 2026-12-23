@@ -71,7 +71,11 @@ extension MenuCommand.ClickSubcommand: ParsableCommand {
         MainActorCommandDescription.describe {
             CommandDescription(
                 commandName: "click",
-                abstract: "Click a menu item"
+                abstract: "Click a menu item",
+                discussion: """
+                A changed Accessibility mark confirms the item state. If only dispatch is known, the command
+                exits 1 with a retry-unsafe outcome. Inspect the app before clicking again.
+                """
             )
         }
     }

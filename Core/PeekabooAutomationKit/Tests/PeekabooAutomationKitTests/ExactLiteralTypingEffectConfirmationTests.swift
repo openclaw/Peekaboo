@@ -74,13 +74,82 @@ struct ExactLiteralTypingEffectConfirmationTests {
     }
 
     @Test(arguments: [
-        [TypeAction.text("text without clear")],
+        [TypeAction.text("")],
+        [.text("x"), .clear],
+        [.text("x"), .key(.return)],
         [.clear, .key(.return)],
         [.clear, .text("line\nbreak")],
         [.clear, .text("tab\tvalue")],
     ])
-    func `selection-dependent and special-key shapes remain unverifiable`(_ actions: [TypeAction]) throws {
+    func `empty, mixed and special-key shapes remain unverifiable`(_ actions: [TypeAction]) throws {
         #expect(try ExactLiteralTypingEffectConfirmation.plan(actions: actions, target: self.target()) == nil)
+    }
+
+    @Test
+    func `insertion confirms only a changed full value at a valid UTF16 selection`() throws {
+        let confirmation = try #require(ExactLiteralTypingEffectConfirmation.plan(
+            actions: [.text("syn"), .text("thetic")],
+            target: self.target()))
+        let dispatched = DesktopActionOutcome.dispatchedUnverified(
+            delivery: .init(mechanism: .accessibilityValue, mode: .background),
+            evidence: .deliveryAccepted,
+            unitCount: .init(9))
+        let original = "A🦞oldZ"
+        let expected = "A🦞syntheticZ"
+        let range = TextSelectionRange(location: 3, length: 3)
+        let confirmed = confirmation.confirmedOutcome(
+            from: dispatched, previousValue: original, selection: range, observedValue: expected)
+        #expect(confirmed.state == .confirmedChange)
+        #expect(confirmed.dispatchState == dispatched.dispatchState)
+        for selection in [
+            nil,
+            .init(location: 2, length: 4),
+            .init(location: 3, length: 40),
+            .init(location: 3, length: 0),
+        ] as [TextSelectionRange?] {
+            #expect(confirmation.confirmedOutcome(
+                from: dispatched, previousValue: original, selection: selection, observedValue: expected) == dispatched)
+        }
+        for observed in ["synthetic", "A🦞SyntheticZ", original, expected + "synthetic"] {
+            #expect(confirmation.confirmedOutcome(
+                from: dispatched, previousValue: original, selection: range, observedValue: observed) == dispatched)
+        }
+        #expect(confirmation.confirmedOutcome(
+            from: dispatched,
+            previousValue: "synthetic",
+            selection: .init(location: 0, length: 9),
+            observedValue: "synthetic") == dispatched)
+    }
+
+    @Test
+    @MainActor
+    func `delayed insertion settles on the retained receiver without repeating input`() async throws {
+        let value = TypingLockedValue("ab")
+        let sent = TypingLockedValue("")
+        let clock = TypingEffectPollClock { _ in value.set("axxb") }
+        let service = TypeService(
+            randomSource: SystemTypingCadenceRandomSource(),
+            focusedElementSecurityProbe: { _ in false },
+            targetedCharacterTyper: { character, _, delivery in
+                sent.update { $0.append(character) }
+                return .dispatched(delivery: delivery, keyPressCount: 1)
+            },
+            exactFocusedElementValueReader: { focus, retained in
+                .success(Self.focusSnapshot(
+                    focus, value: value.get(), selection: retained == nil ? .init(location: 1, length: 0) : nil))
+            },
+            processStartIdentityProvider: { _ in 33 },
+            effectConfirmationTiming: clock.timing())
+        let summary = try await service.typeActionsTrackingSecureInput(
+            [.text("xx")],
+            cadence: .fixed(milliseconds: 0),
+            snapshotId: nil,
+            automationTarget: .exactWindow(self.target()),
+            deliveryValidator: {},
+            validatedReceiverProvider: Self.validatedReceiver)
+        #expect(summary.executionResult.outcome.state == .confirmedChange)
+        #expect(clock.sleepCount == 1)
+        #expect(sent.get() == "xx")
     }
 
     @Test
@@ -720,7 +789,8 @@ struct ExactLiteralTypingEffectConfirmationTests {
 
     private static func focusSnapshot(
         _ focusedElement: FocusedElementIdentity,
-        value: String) -> ExactWindowFocusSnapshot
+        value: String,
+        selection: TextSelectionRange? = nil) -> ExactWindowFocusSnapshot
     {
         ExactWindowFocusSnapshot(
             processIdentifier: focusedElement.processIdentifier,
@@ -729,6 +799,7 @@ struct ExactLiteralTypingEffectConfirmationTests {
             role: focusedElement.role,
             identifier: focusedElement.identifier,
             value: value,
+            selection: selection,
             nativeElement: RetainedFocusElement(element: AXUIElementCreateApplication(focusedElement
                     .processIdentifier)))
     }

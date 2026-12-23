@@ -433,12 +433,15 @@ struct TypeCommand: ActionOutputFormattable, ErrorHandlingCommand, OutputFormatt
         targetRequirement: UIAutomationActionResultSemantics.TargetRequirement = .optional,
         operation: String
     ) throws {
-        if self.acceptDispatched, result.outcome?.state == .dispatchedUnverified {
+        if result.outcome?.state == .dispatchedUnverified {
             _ = try UIAutomationActionResultSemantics.requireAcceptedOutcome(
                 result,
-                policy: .confirmedOrDispatched(requiring: deliveryMode),
+                policy: self.acceptDispatched ? .confirmedOrDispatched(requiring: deliveryMode) :
+                    .confirmed(requiring: deliveryMode),
                 targetRequirement: targetRequirement,
-                operation: operation
+                operation: operation,
+                rejectedOutcomeMessage: "Typing was dispatched, but the requested text change could not be verified.",
+                rejectedOutcomeHint: "Inspect the field before typing again. The text may already be present."
             )
         } else {
             _ = try UIAutomationActionResultSemantics.requireConfirmedChange(
@@ -693,8 +696,9 @@ extension TypeCommand: ParsableCommand {
 
                     KEY PRESSES:
                       Chain `type` with `press` for Return, Tab, Escape, Delete, or chords.
-                      An exact-window snapshot plus --clear and literal text can confirm through
-                      private non-secure AX value readback. Other shapes require fresh observation.
+                      Exact-window literal typing can confirm through private non-secure AX value readback.
+                      Without --clear, Peekaboo also needs the original caret or selection.
+                      If verification fails, inspect the field before typing again.
 
                     ESCAPE SEQUENCES:
                       Supported escape sequences in text:

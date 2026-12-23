@@ -18,9 +18,9 @@ public struct TypeTool: MCPTool {
             """
             Default background-only MCP/Agent delivery requires an explicit fresh exact non-dialog snapshot receipt.
             An optional element ID must come from that snapshot. App/PID/window-only, implicit-latest, competing
-            selector, targetless, and foreground forms are refused before dispatch. Use clear=true with literal text
-            when replacement is intended and a confirmed typing result is required; other event injection remains
-            honestly unverifiable and requires fresh observation.
+            selector, targetless, and foreground forms are refused before dispatch. Literal typing can confirm an exact
+            change using the field's original selection and private value readback. Use clear=true only to
+            replace the entire value. Inspect the field before repeating any unverified input.
             """
         } else {
             """
@@ -68,8 +68,8 @@ public struct TypeTool: MCPTool {
             "wpm": SchemaBuilder.integer(
                 description: "Optional. Human typing speed (80-220 WPM). Overrides delay when set."),
             "clear": SchemaBuilder.boolean(
-                description: "Optional. Clear before typing. Clear plus literal text can be confirmed by private " +
-                    "non-secure AX value readback; clear=false typing remains unverifiable.",
+                description: "Optional. Replace the entire value. Otherwise insert at the caret or replace the " +
+                    "selection. Literal typing can confirm through exact non-secure AX value readback.",
                 default: false),
         ]
         if !backgroundOnly {

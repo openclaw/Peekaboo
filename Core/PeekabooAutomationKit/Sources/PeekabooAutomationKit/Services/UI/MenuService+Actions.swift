@@ -61,14 +61,10 @@ extension MenuService {
         return try await self.withPinnedMenuFailureAttribution(processIdentity: request.expectedIdentity) {
             try await self.operationLaneCoordinator.run(scope: .process(request.expectedIdentity), access: .write) {
                 let delivery = Self.menuActionDelivery(mode: request.deliveryMode)
-                let submittedUnitCount = try await self.performMenuItemClick(
+                return try await self.performMenuItemClick(
                     appInfo: appInfo,
                     processIdentity: request.expectedIdentity,
                     itemPath: request.itemPath,
-                    delivery: delivery)
-                return try Self.menuActionResult(
-                    processIdentity: request.expectedIdentity,
-                    submittedUnitCount: submittedUnitCount,
                     delivery: delivery)
             }
         }
@@ -116,14 +112,10 @@ extension MenuService {
         return try await self.withPinnedMenuFailureAttribution(processIdentity: request.expectedIdentity) {
             try await self.operationLaneCoordinator.run(scope: .process(request.expectedIdentity), access: .write) {
                 let delivery = Self.menuActionDelivery(mode: request.deliveryMode)
-                let submittedUnitCount = try await self.performMenuItemClick(
+                return try await self.performMenuItemClick(
                     appInfo: appInfo,
                     processIdentity: request.expectedIdentity,
                     itemPath: itemPath,
-                    delivery: delivery)
-                return try Self.menuActionResult(
-                    processIdentity: request.expectedIdentity,
-                    submittedUnitCount: submittedUnitCount,
                     delivery: delivery)
             }
         }
@@ -191,7 +183,7 @@ extension MenuService {
         appInfo: ServiceApplicationInfo,
         processIdentity: ApplicationProcessIdentity,
         itemPath: String,
-        delivery: DesktopActionOutcome.Delivery) async throws -> DesktopActionOutcome.DispatchUnitCount
+        delivery: DesktopActionOutcome.Delivery) async throws -> UIAutomationActionResult<Void>
     {
         let pathComponents = itemPath
             .split(separator: ">")
@@ -251,20 +243,13 @@ extension MenuService {
                 hint: "Observe or dismiss the open application menu before retrying.",
                 causeDescription: error.localizedDescription)
         }
-        return Self.menuDispatchUnitCount(traversalContext.submittedUnitCount)
-    }
-
-    private static func menuActionResult(
-        processIdentity: ApplicationProcessIdentity,
-        submittedUnitCount: DesktopActionOutcome.DispatchUnitCount,
-        delivery: DesktopActionOutcome.Delivery) throws -> UIAutomationActionResult<Void>
-    {
-        try UIAutomationActionResult(
+        let units = Self.menuDispatchUnitCount(traversalContext.submittedUnitCount)
+        let outcome: DesktopActionOutcome = traversalContext.itemMarkChanged
+            ? .confirmedChange(delivery: delivery, unitCount: units)
+            : .dispatchedUnverified(delivery: delivery, evidence: .deliveryAccepted, unitCount: units)
+        return try UIAutomationActionResult(
             payload: (),
-            outcome: .dispatchedUnverified(
-                delivery: delivery,
-                evidence: .deliveryAccepted,
-                unitCount: submittedUnitCount),
+            outcome: outcome,
             targetIdentity: DesktopTargetIdentity(processIdentity: processIdentity))
     }
 

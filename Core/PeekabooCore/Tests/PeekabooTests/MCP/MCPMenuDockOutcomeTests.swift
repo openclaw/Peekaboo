@@ -527,7 +527,12 @@ struct MCPMenuDockOutcomeTests {
                 tool: tool,
                 arguments: ToolArguments(raw: request))
 
-            #expect(!response.isError)
+            #expect(response.isError)
+            guard case let .text(message, _, _)? = response.content.first else {
+                Issue.record("Missing menu dispatch warning")
+                continue
+            }
+            #expect(message.contains("may already have run"))
             try MCPToolTestHelpers.expectCanonicalOutcomeMetadata(outcome, in: response)
             #expect(response.meta?.objectValue?["retry_safe"] == .bool(false))
             #expect(response.meta?.objectValue?["mutation_dispatched"] == .bool(true))

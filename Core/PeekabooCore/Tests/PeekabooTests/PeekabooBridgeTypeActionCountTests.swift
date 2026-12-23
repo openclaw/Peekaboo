@@ -116,6 +116,17 @@ struct PeekabooBridgeTypeActionCountTests {
     }
 
     @Test
+    func `only eligible exact receivers can confirm literal insertions`() {
+        let inserted = DesktopActionOutcome.confirmedChange(
+            route: .bridge, delivery: .init(mechanism: .accessibilityValue, mode: .background), unitCount: .one)
+        for exact in [true, false] {
+            let rule = PeekabooBridgeOperationResultSemantics.TypeActionResultRule(
+                actions: [.text("x")], allowsAccessibilityValueDelivery: true, allowsConfirmedChange: exact)
+            #expect(rule.accepts(keyPresses: 0, specialKeyPresses: 0, outcome: inserted) == exact)
+        }
+    }
+
+    @Test
     func `inserting and committing actions cannot claim a zero-dispatch success`() {
         for action: TypeAction in [.text("x"), .key(.space), .key(.return)] {
             let rule = PeekabooBridgeOperationResultSemantics.TypeActionResultRule(

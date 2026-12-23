@@ -178,11 +178,19 @@ public enum TypeAction: Sendable, Codable {
 
     /// Shared action-shape eligibility; confirmation still requires exact receiver and value evidence.
     public static func hasDeterministicReplacementValue(_ actions: [Self]) -> Bool {
-        guard actions.first?.isClear == true else { return false }
-        return actions.dropFirst().allSatisfy { action in
-            guard case let .text(text) = action else { return false }
-            return text.unicodeScalars.allSatisfy { !CharacterSet.controlCharacters.contains($0) }
+        actions.first?.isClear == true && self.supportsLiteralValueReadback(actions)
+    }
+
+    public static func supportsLiteralValueReadback(_ actions: [Self]) -> Bool {
+        let clear = actions.first?.isClear == true
+        var hasContent = clear
+        for action in actions.dropFirst(clear ? 1 : 0) {
+            guard case let .text(text) = action,
+                  !text.unicodeScalars.contains(where: CharacterSet.controlCharacters.contains)
+            else { return false }
+            hasContent = hasContent || !text.isEmpty
         }
+        return hasContent
     }
 
     private enum CodingKeys: String, CodingKey { case kind, text, key }

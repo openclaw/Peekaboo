@@ -521,11 +521,6 @@ public struct MenuTool: MCPTool {
         {
             metadata["invalidated_snapshot"] = .string(invalidated)
         }
-        let message = if outcome.state == .confirmedNoChange {
-            "\(AgentDisplayTokens.Status.success) Menu item already matched the requested state: \(item)"
-        } else {
-            "\(AgentDisplayTokens.Status.success) Clicked menu item: \(item)"
-        }
         let summary = ToolEventSummary(
             targetApp: app,
             actionDescription: "Menu Click",
@@ -533,9 +528,22 @@ public struct MenuTool: MCPTool {
         let meta = try MCPToolResponseMetadataProjector.metadata(
             merging: metadata,
             outcome: outcome)
+        let responseMeta = ToolEventSummary.merge(summary: summary, into: meta)
+        guard menuOutcome.state == .confirmedChange, outcome.state == .confirmedChange else {
+            let message = switch menuOutcome.state {
+            case .confirmedChange:
+                "Menu item '\(item)' changed, but foreground focus could not be verified."
+            case .confirmedNoChange:
+                "No menu action was dispatched for '\(item)'."
+            default:
+                "Menu click dispatched for '\(item)', but the command's effect could not be verified. " +
+                    "Inspect the application before clicking again. The command may already have run."
+            }
+            return ToolResponse.error(message, meta: responseMeta)
+        }
         return ToolResponse.text(
-            message,
-            meta: ToolEventSummary.merge(summary: summary, into: meta))
+            "\(AgentDisplayTokens.Status.success) Menu item '\(item)' changed state.",
+            meta: responseMeta)
     }
 
     // MARK: - Formatting Helpers

@@ -33,13 +33,13 @@ struct ExactLiteralTypingEffectConfirmationTiming: Sendable {
     }
 }
 
-/// Internal postcondition for the one exact typing shape whose final value is deterministic.
 /// Text values stay inside the operation lane and are never added to public results or logs.
 struct ExactLiteralTypingEffectConfirmation {
     let focusedElement: FocusedElementIdentity
     let processStartIdentity: UInt64
     private let windowBounds: CGRect
-    private let expectedValue: String
+    private let literal: String
+    private let clearsField: Bool
 
     static func plan(
         actions: [TypeAction],
@@ -47,20 +47,21 @@ struct ExactLiteralTypingEffectConfirmation {
     {
         guard let focusedElement = target.focusedElement,
               focusedElement.role != "AXSecureTextField",
-              TypeAction.hasDeterministicReplacementValue(actions)
+              TypeAction.supportsLiteralValueReadback(actions)
         else { return nil }
 
-        var expectedValue = ""
-        for action in actions.dropFirst() {
+        var literal = ""
+        for action in actions {
             if case let .text(text) = action {
-                expectedValue += text
+                literal += text
             }
         }
         return Self(
             focusedElement: focusedElement,
             processStartIdentity: target.identity.ownerProcessStartIdentity,
             windowBounds: target.bounds,
-            expectedValue: expectedValue)
+            literal: literal,
+            clearsField: actions.first?.isClear == true)
     }
 
     func readableValue(
@@ -68,8 +69,7 @@ struct ExactLiteralTypingEffectConfirmation {
         retainedElement: RetainedFocusElement? = nil) -> String?
     {
         guard case let .success(snapshot) = observation,
-              snapshot.role != "AXSecureTextField",
-              snapshot.subrole != "AXSecureTextField",
+              DetachedExactWindowFocusReader.allowsValueRead(snapshot),
               let role = snapshot.role,
               let windowID = snapshot.windowID,
               !snapshot.frame.isEmpty,
@@ -94,13 +94,14 @@ struct ExactLiteralTypingEffectConfirmation {
     func confirmedOutcome(
         from outcome: DesktopActionOutcome,
         previousValue: String,
+        selection: TextSelectionRange? = nil,
         observedValue: String) -> DesktopActionOutcome
     {
         guard let delivery = outcome.delivery,
               outcome.state == .dispatchedUnverified,
               Self.supportsExactBackgroundDelivery(delivery),
-              !previousValue.utf8.elementsEqual(self.expectedValue.utf8),
-              observedValue.utf8.elementsEqual(self.expectedValue.utf8)
+              let expected = self.expectedChange(from: previousValue, selection: selection),
+              observedValue.utf8.elementsEqual(expected.utf8)
         else { return outcome }
         return .confirmedChange(
             route: outcome.route,
@@ -108,8 +109,19 @@ struct ExactLiteralTypingEffectConfirmation {
             unitCount: outcome.dispatchState.unitCount)
     }
 
-    func expectedValueMatches(_ value: String) -> Bool {
-        value.utf8.elementsEqual(self.expectedValue.utf8)
+    func expectedChange(from value: String, selection: TextSelectionRange?) -> String? {
+        let expected: String
+        if self.clearsField {
+            expected = self.literal
+        } else {
+            guard let selection,
+                  let edit = try? BackgroundInputDriver.FocusedTextSelection(
+                      in: value,
+                      selection: selection.nativeRange)
+            else { return nil }
+            expected = edit.replacing(with: self.literal).text
+        }
+        return value.utf8.elementsEqual(expected.utf8) ? nil : expected
     }
 
     private static func supportsExactBackgroundDelivery(_ delivery: DesktopActionOutcome.Delivery) -> Bool {

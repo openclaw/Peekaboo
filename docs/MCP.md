@@ -458,7 +458,7 @@ element ID must come from that snapshot. Snapshot typing cannot include competin
 implicit-latest, selector-only, and targetless forms are refused before dispatch. Direct CLI and explicitly
 foreground-capable runtimes retain their documented process-targeted typing routes.
 
-`type.coords` adds atomic pixel-focus typing for exact screenshot snapshots. Supply `snapshot`, optional matching `coordinate_reference`, and `coordinate_space` (`global_display_points`, `image_pixels`, or `normalized`). It cannot be combined with `on`, app/PID/window selectors, or foreground delivery. Bridge protocol 1.33 retains the focus-only Accessibility write and every keyboard unit under one process lane and exact target receipt; successful dispatch units equal keyboard units plus the focus write, and any completed prefix is reported retry-unsafe. The focus prelude never presses a button or selects a row, and its confirmation cannot confirm the separate typing leaf. Only deterministic clear-plus-literal typing can promote through an exact private value readback.
+`type.coords` adds atomic pixel-focus typing for exact screenshot snapshots. Supply `snapshot`, optional matching `coordinate_reference`, and `coordinate_space` (`global_display_points`, `image_pixels`, or `normalized`). It cannot be combined with `on`, app/PID/window selectors, or foreground delivery. Bridge protocol 1.33 retains the focus-only Accessibility write and every keyboard unit under one process lane and exact target receipt; successful dispatch units equal keyboard units plus the focus write, and any completed prefix is reported retry-unsafe. The focus prelude never presses a button or selects a row, and its confirmation cannot confirm the separate typing leaf. Printable literal input can confirm an exact private value change when the original caret or selection is readable, or when `clear=true` replaces the entire field.
 
 `press` preserves provider-authored `target_identity` and `target_receipt` in public `_meta` when its contributing
 phases attest a compatible common target. A missing or contradictory leaf target is not filled from setup focus
@@ -505,6 +505,10 @@ The default catalog includes `drag` only in its background-safe form: an explici
 Background process mutations resolve application selectors through the complete mutation inventory before rewriting them to a generation-pinned PID. Exact case-insensitive names, exact bundle IDs, and explicit PIDs are accepted; fuzzy partial application names are refused before the tool leaf runs. Read-only application/window discovery keeps its fuzzy compatibility behavior.
 
 MCP `menu` foreground click and list plan one exact application/window authority before focus. Path and named clicks carry that PID and process generation through dispatch, while foreground listing rejects a returned menu tree whose owner generation changed. If menu access fails after focus, the response retains the focus outcome and exact window receipt. Background menu listing remains read-only and keeps fuzzy selector compatibility.
+
+A `menu` click can confirm a changed mark on the same item. When only dispatch is known, the tool
+returns an error with `dispatched_unverified` and `retry_safe: false`. The command may already have run.
+Inspect the intended effect before issuing another click.
 
 ```json
 {
