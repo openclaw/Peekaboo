@@ -51,11 +51,11 @@ peekaboo see --app Finder --json
 
 That is the core loop: observe the current screen, choose an element from the result, and act on it.
 
-## What's new in 4.11.0
+## What's new in 4.11.1
 
-Several MCP clients can now share one Peekaboo process on this Mac. Stdio remains the default. To opt into Streamable HTTP, [configure a bearer token](docs/MCP.md#http-transport) and run `peekaboo mcp serve --transport http`.
+When you target an exact window, [`type`](docs/commands/type.md) can confirm an insertion or selection replacement by checking the same field. This prevents a false failure from prompting a second attempt.
 
-HTTP is off by default. It listens only on this Mac (`127.0.0.1` or `::1`) and requires a token on every request. Any local program with the token can control the desktop with Peekaboo’s permissions. See the [changelog](CHANGELOG.md) for release notes.
+[`menu click`](docs/commands/menu.md#checking-a-click) rejects disabled items. An accepted click still exits 0. If the effect is unconfirmed, check the app before clicking again. See the [changelog](CHANGELOG.md) for script compatibility and security fixes.
 
 ## Automate an app
 
@@ -85,6 +85,10 @@ peekaboo agent "Open Safari, go to github.com, and search for Peekaboo" --allow-
 ```
 
 Agent runs need a configured model provider. See [agent setup](docs/commands/agent.md) for providers and sessions, or [MCP setup](docs/MCP.md) to expose Peekaboo's tools to another client.
+
+Several MCP clients can share one Peekaboo process on this Mac. Stdio remains the default. To opt into Streamable HTTP, [configure a bearer token](docs/MCP.md#http-transport) and run `peekaboo mcp serve --transport http`.
+
+HTTP is off by default. It listens only on this Mac (`127.0.0.1` or `::1`) and requires a token on every request. Any local program with the token can control the desktop with Peekaboo’s permissions.
 
 ## Command map
 
