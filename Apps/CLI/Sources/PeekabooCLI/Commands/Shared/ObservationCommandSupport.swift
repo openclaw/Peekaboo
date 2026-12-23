@@ -3,6 +3,38 @@ import Foundation
 import PeekabooCore
 
 enum ObservationCommandSupport {
+    static func areaCaptureRect(_ raw: String?) throws(ValidationError) -> CGRect {
+        guard let region = raw?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !region.isEmpty
+        else {
+            throw ValidationError("Region must be provided when using --mode area")
+        }
+
+        let values = region
+            .split(separator: ",", omittingEmptySubsequences: false)
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+        guard values.count == 4,
+              let x = Double(values[0]),
+              let y = Double(values[1]),
+              let width = Double(values[2]),
+              let height = Double(values[3]),
+              [x, y, width, height].allSatisfy(\.isFinite)
+        else {
+            throw ValidationError("Region must be x,y,width,height")
+        }
+
+        guard width > 0, height > 0 else {
+            throw ValidationError("Region width and height must be greater than zero")
+        }
+
+        guard [x, y, width, height, x + width, y + height].allSatisfy({
+            Int(exactly: $0.rounded(.towardZero)) != nil
+        }) else {
+            throw ValidationError("Region coordinates and dimensions must fit in a 64-bit integer.")
+        }
+        return CGRect(x: x, y: y, width: width, height: height)
+    }
+
     private static let supportedCaptureEngineValues: Set<String> = [
         "auto",
         "modern", "modern-only", "sckit", "sc", "screen-capture-kit", "sck",

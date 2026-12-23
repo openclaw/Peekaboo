@@ -1263,8 +1263,7 @@ extension CaptureActionCommand: CommanderSignatureProviding {
             ),
             .commandOption(
                 "command",
-                help: "Command to run; usually pass after --",
-                parsing: .remaining
+                help: "Executable followed by its arguments. Alternatively, pass the command after --"
             ),
         ]
         return CommandSignature(

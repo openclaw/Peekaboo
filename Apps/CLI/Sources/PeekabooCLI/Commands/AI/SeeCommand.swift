@@ -401,6 +401,7 @@ RuntimeBackedCommand {
             if self.region == nil {
                 throw ValidationError("area mode requires --region x,y,width,height")
             }
+            _ = try self.areaCaptureRect()
             if hasProcessTarget || windowSelectorCount > 0 || self.screenIndex != nil {
                 throw ValidationError("area mode cannot be combined with app, window, or screen targets")
             }

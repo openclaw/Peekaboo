@@ -417,7 +417,7 @@ extension DialogCommand.FileSubcommand: AsyncRuntimeCommand {}
 @MainActor
 extension DialogCommand.FileSubcommand: CommanderBindableCommand {
     mutating func applyCommanderValues(_ values: CommanderBindableValues) throws {
-        self.path = values.singleOption("path")
+        self.path = values.singleOption("path").flatMap { $0.allSatisfy(\.isWhitespace) ? nil : $0 }
         self.name = values.singleOption("name")
         self.select = values.singleOption("select")
         if let timeout: CLIDuration = try values.decodeOption("timeout", as: CLIDuration.self) {

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Reject missing or blank CLI values before choosing a host or writing files. An empty `--path` on `capture live` or `capture video` could leave screenshots and video frames in the working directory outside automatic cleanup. Separate values such as `--text "- milk"` now work, and help takes precedence before `--`.
 - Keep provider request bodies, streaming responses and tool arguments out of agent debug logs with Tachikoma 0.7.1.
 - Fix cursor placement after Backspace and combining marks in the terminal, and keep wrapped Markdown links and styling within their cells. Thanks @SebTardif!
 - Peekaboo.app now asks for a relaunch when its bundle was replaced while running, instead of failing the update with an installer error.

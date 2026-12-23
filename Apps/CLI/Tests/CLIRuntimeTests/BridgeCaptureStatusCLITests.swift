@@ -78,6 +78,17 @@ struct BridgeCaptureStatusCLITests {
         try await Self.expectHandshakeOnlyRequests(peer)
     }
 
+    @Test(.timeLimit(.minutes(1)))
+    func `silent host reports the diagnostic deadline after one handshake`() async throws {
+        let peer = try ScriptedBridgePeer(steps: [.idle(seconds: 15)])
+        let start = ContinuousClock.now
+        let result = try await Self.runStatus(peer: peer, flags: [])
+        #expect(start.duration(to: .now) < .seconds(10))
+        #expect(result.status == .exited(1))
+        #expect(result.standardError.contains("Bridge diagnostic handshake timed out"))
+        try await Self.expectHandshakeOnlyRequests(peer)
+    }
+
     private static let captureCapabilities = [
         PeekabooBridgeHostCapability.screenCaptureKitOwnershipEnforcement,
         PeekabooBridgeHostCapability.classicCaptureWithoutScreenCaptureKit,
@@ -108,6 +119,9 @@ struct BridgeCaptureStatusCLITests {
                 ),
                 environment: .custom([
                     "PATH": "/usr/bin:/bin:/usr/sbin:/sbin",
+                    "HOME": directory.path,
+                    "CFFIXED_USER_HOME": directory.path,
+                    "TMPDIR": directory.path,
                     "LANG": "en_US.UTF-8",
                     "PEEKABOO_CONFIG_DIR": directory.path,
                     "PEEKABOO_DESKTOP_LANE_ROOT_FOR_TESTS": directory.appendingPathComponent("lanes").path,
@@ -149,12 +163,12 @@ struct BridgeCaptureStatusCLITests {
                 message: "Synthetic preparation blocker"
             ))
         )
-        return try ScriptedBridgePeer(responses: [.handshake(handshake), .handshake(handshake)])
+        return try ScriptedBridgePeer(responses: [.handshake(handshake)])
     }
 
     private static func expectHandshakeOnlyRequests(_ peer: ScriptedBridgePeer) async throws {
         let requests = await peer.requests
-        #expect(requests.count == 2)
+        #expect(requests.count == 1)
         for data in requests {
             let request = try JSONDecoder.peekabooBridgeDecoder().decode(PeekabooBridgeRequest.self, from: data)
             guard case .handshake = request else {

@@ -53,6 +53,9 @@ struct RootEarlyExitRuntimeTests {
         let cases = [
             (["click", "--help"], "peekaboo click"),
             (["app", "list", "--help"], "peekaboo app list"),
+            (["--help", "app", "list"], "peekaboo app list"),
+            (["capture", "-h", "video"], "peekaboo capture video"),
+            (["capture", "video", "fixture.mp4", "--path", "--help"], "peekaboo capture video"),
             (["bridge", "receipt", "validate", "--help"], "peekaboo bridge receipt validate"),
         ]
         for (arguments, usage) in cases {
@@ -203,7 +206,7 @@ struct RootEarlyExitRuntimeTests {
         ["--input-strategy", "--help"],
         ["--inputStrategy", "--help"],
     ])
-    func `missing runtime option value does not become root help`(arguments: [String]) async throws {
+    func `help wins over a missing runtime option value`(arguments: [String]) async throws {
         guard TestChildProcess.canLocatePeekabooBinary() else {
             Issue.record("Build peekaboo before running CLI runtime tests.")
             return
@@ -211,9 +214,9 @@ struct RootEarlyExitRuntimeTests {
 
         let result = try await TestChildProcess.runPeekaboo(arguments, isolateFromRemoteHosts: false)
 
-        #expect(result.status == .exited(1))
-        #expect(result.standardOutput.isEmpty)
-        #expect(result.standardError.contains("Runtime flags must follow the leaf command"))
+        #expect(result.status == .exited(0))
+        #expect(result.standardOutput.contains("Global Runtime Flags"))
+        #expect(result.standardError.isEmpty)
     }
 
     @Test(arguments: ["--log-level=--help", "--logLevel=--help"])

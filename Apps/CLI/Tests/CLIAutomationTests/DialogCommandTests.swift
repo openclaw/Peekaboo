@@ -475,8 +475,8 @@ struct DialogCommandTests {
         }
     }
 
-    @Test
-    func `exact dialog input defaults to background AXValue and returns its target receipt`() async throws {
+    @Test(arguments: ["hello", "- milk"])
+    func `exact dialog input defaults to background AXValue and returns its target receipt`(text: String) async throws {
         let bounds = CGRect(x: 10, y: 20, width: 400, height: 300)
         let identity = WindowMutationIdentity(
             windowID: 73,
@@ -507,7 +507,7 @@ struct DialogCommandTests {
         dialogService.enterTextResult = DialogActionResult(
             success: true,
             action: .enterText,
-            details: ["field": "Name", "text_length": "5"],
+            details: ["field": "Name", "text_length": String(text.count)],
             outcome: .confirmedChange(
                 delivery: .init(mechanism: .accessibilityValue, mode: .background),
                 unitCount: .one
@@ -521,7 +521,7 @@ struct DialogCommandTests {
 
         let result = try await InProcessCommandRunner.run(
             [
-                "dialog", "input", "--text", "hello", "--field", "Name",
+                "dialog", "input", "--text", text, "--field", "Name",
                 "--pid", "42", "--window-id", "73", "--json",
             ],
             services: self.makeTestServices(dialogs: dialogService)
@@ -531,7 +531,7 @@ struct DialogCommandTests {
             result.exitStatus == 0,
             "stdout=\(result.stdout) stderr=\(result.stderr)"
         )
-        #expect(dialogService.exactInputRequests.count == 1)
+        #expect(dialogService.exactInputRequests.map(\.text) == [text])
         #expect(dialogService.foregroundExactInputRequests.isEmpty)
         #expect(dialogService.exactInputRequests.first?.focus.autoFocus == false)
         let object = try #require(JSONSerialization.jsonObject(with: Data(result.stdout.utf8)) as? [String: Any])

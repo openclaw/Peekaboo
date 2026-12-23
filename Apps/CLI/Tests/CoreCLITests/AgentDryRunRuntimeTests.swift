@@ -47,7 +47,7 @@ struct AgentDryRunRuntimeTests {
 
     @Test(arguments: [
         ([], "Task argument is required for --dry-run."),
-        (["  \n  "], "Task argument is required for --dry-run."),
+        (["  \n  "], "task needs a value."),
         (["Inspect", "--audio"], "audio input would require transcription"),
         (["Inspect", "--audio-file", "/synthetic/missing.wav"], "audio input would require transcription"),
         (["Inspect", "--max-steps", "0"], "between 1 and 100"),
@@ -70,7 +70,8 @@ struct AgentDryRunRuntimeTests {
             }
         }
         #expect(caught != nil)
-        #expect(output.contains(message) || caught?.localizedDescription.contains(message) == true)
+        let reason = (caught as? CommanderProgramError).map(commanderErrorMessage) ?? caught?.localizedDescription
+        #expect(output.contains(message) || reason?.contains(message) == true)
         #expect(probe.runtimeConstructions == 0)
         #expect(probe.bridgeProbes == 0)
     }

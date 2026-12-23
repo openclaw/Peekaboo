@@ -15,7 +15,7 @@ read_when:
 
 Each command produces a "capture": a set of screenshots, a `contact.png` file with thumbnails, and a [`metadata.json`](#metadatajson) with a summary of the capture. For `capture action`, an `action.json` is also written with details of the action performed.
 
-When you use the default output location, `--autoclean` removes only expired, inactive sessions marked by Peekaboo. It leaves older unmarked sessions and unrelated files alone. Supplying `--path` keeps the output outside automatic cleanup and skips cleanup of other sessions.
+When you use the default output location, `--autoclean` removes only expired, inactive sessions marked by Peekaboo. It leaves older unmarked sessions and unrelated files alone. Omit `--path` for a managed session. An explicit `--path` needs a nonblank directory and keeps the output outside automatic cleanup and skips cleanup of other sessions.
 
 ## `capture live`
 
@@ -30,6 +30,8 @@ When you use the default output location, `--autoclean` removes only expired, in
 - **Limits:** `--max-frames` (default 800), `--max-mb`.
 - **Output:** `--highlight-changes`, `--resolution-cap` (default 1440), `--diff-strategy fast|quality`, `--diff-budget`, `--video-out <path>`.
 - **Save location:** `--path <dir>` (default: a temporary `capture-sessions/capture-<uuid>` folder), `--autoclean <duration>` (default `7200s`).
+
+Area coordinates, dimensions and far edges must fit signed 64-bit integers. Fractional points are supported.
 
 For all three commands, `--resolution-cap` limits the longest edge in pixels. The value must be finite and fit a positive 32-bit video dimension (1 through 2147483647). Fractional values round down to whole pixels. Peekaboo checks the cap before focusing a window, starting a child command, or creating capture files.
 
@@ -57,7 +59,7 @@ By default, capture goes through the Bridge route and uses the capture method th
 ## `capture action` flags
 - Targeting/focus/cadence/caps/output: same as `capture live`, except `--duration` is replaced by `--duration-limit` (default `60s`, max `180s`; bare values are milliseconds).
 - Action timing: `--pre-roll` (default `250ms`), `--post-roll` (default `500ms`), `--action-timeout` (defaults to the remaining duration after the startup gate, post-roll, and bounded process-group cleanup reserve).
-- Command: pass the child command after `--`, e.g. `peekaboo capture action -- echo smoke`. This keeps child flags separate from Peekaboo options.
+- Command: pass the child command after `--`, e.g. `peekaboo capture action -- echo smoke`. This keeps child flags separate from Peekaboo options. Use `capture action -- echo --help` for a literal child help switch. With `--command echo --help`, Peekaboo prints its own help and leaves the child unstarted.
 
 The command exits non-zero if the child command exits non-zero, times out, leaves a process-group descendant that Peekaboo cannot terminate, or the capture files are missing or fail validation. JSON output includes the child command exit code/stdout/stderr, the normal `CaptureResult`, artifact validation details, the canonical `outcome`, and the SHA-256 receipt for `action.json`. Command success is cross-checked against the child, validation, and manifest receipt; effect/dispatch/retry fields are derived from the canonical outcome. A released child reports dispatched-unverified evidence rather than claiming a verified partial desktop change. Failures before focus or child release report a canonical refused, retry-safe, not-dispatched outcome.
 

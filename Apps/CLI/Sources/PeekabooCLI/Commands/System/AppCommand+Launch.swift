@@ -201,7 +201,7 @@ extension AppCommand {
             request: ApplicationLaunchRequest,
             result: DesktopActionResult<ServiceApplicationInfo>
         ) {
-            let urls = try openTargets.map { try Self.resolveOpenTarget($0) }
+            let urls = self.openTargets.map { Self.resolveOpenTarget($0) }
             let applicationIdentifier = self.bundleId == nil
                 ? self.app.map { ApplicationIdentifierResolver.resolve($0) }
                 : nil
@@ -224,11 +224,8 @@ extension AppCommand {
         static func resolveOpenTarget(
             _ value: String,
             cwd: String = FileManager.default.currentDirectoryPath
-        ) throws -> URL {
+        ) -> URL {
             let trimmed = value.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !trimmed.isEmpty else {
-                throw ValidationError("Open target must not be empty")
-            }
 
             if let url = URL(string: trimmed), let scheme = url.scheme, !scheme.isEmpty {
                 return url

@@ -43,7 +43,12 @@ extension DialogCommand.FileSubcommand: CommanderSignatureProviding {
     static func commanderSignature() -> CommandSignature {
         CommandSignature(
             options: [
-                .commandOption("path", help: "Full file path to navigate to", long: "path"),
+                OptionDefinition(
+                    label: "path",
+                    names: [.long("path")],
+                    help: "File path to navigate to. Omit or leave blank for the current directory.",
+                    allowsEmptyValues: true
+                ),
                 .commandOption("name", help: "File name to enter", long: "name"),
                 .commandOption(
                     "select",

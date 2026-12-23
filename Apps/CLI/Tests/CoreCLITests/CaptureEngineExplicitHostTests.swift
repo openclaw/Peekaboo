@@ -107,22 +107,12 @@ struct CaptureEngineExplicitHostTests {
     }
 
     @Test(arguments: ["live", "action"], ["", " \n "])
-    func `empty CLI values do not hide ambient engine or socket`(command: String, empty: String) throws {
-        let environment = ["PEEKABOO_CAPTURE_ENGINE": "auto", "PEEKABOO_BRIDGE_SOCKET": Self.socket]
-        let options = try Self.bind(
-            command: command,
-            options: ["captureEngine": [empty], "bridge-socket": [empty]],
-            environment: environment
-        )
-
-        #expect(options.captureEnginePreference == "auto")
-        #expect(options.preferRemote)
-        #expect(options.requiresDesktopObservation)
-        #expect(options.transportsCaptureEnginePreference)
-        #expect(options.requiresCaptureEnginePreferenceHost)
-        #expect(options.requiresDesktopObservationInlinePixels)
-        #expect(!options.requiresCaptureEnginePreferenceCapability)
-        #expect(BridgeSocketResolver.explicitBridgeSocket(options: options, environment: environment) == Self.socket)
+    func `blank explicit engine and socket values fail before ambient fallback`(command: String, empty: String) {
+        for option in ["--capture-engine", "--bridge-socket"] {
+            #expect(throws: CommanderProgramError.parsingError(.missingValue(option: option))) {
+                _ = try CommanderRuntimeRouter.resolve(argv: ["peekaboo", "capture", command, option, empty])
+            }
+        }
     }
 
     @Test(arguments: ["live", "action"])

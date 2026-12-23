@@ -53,6 +53,13 @@ struct CommanderRuntimeRouterHelpPathTests {
     }
 
     @Test
+    func `help before the terminator wins over capture action arguments`() {
+        #expect(throws: ExitCode.success) {
+            _ = try CommanderRuntimeRouter.resolve(argv: ["peekaboo", "capture", "action", "--command", "echo", "-h"])
+        }
+    }
+
+    @Test
     func `help tokens after double dash stay in capture action command tail`() throws {
         let resolved = try CommanderRuntimeRouter.resolve(
             argv: ["peekaboo", "capture", "action", "--", "/bin/echo", "--help"]
@@ -64,14 +71,22 @@ struct CommanderRuntimeRouterHelpPathTests {
     }
 
     @Test(arguments: [
+        ["peekaboo", "--help", "does-not-exist"],
         ["peekaboo", "does-not-exist", "--help"],
         ["peekaboo", "--junk", "does-not-exist", "--help"],
     ])
-    func `unknown positional help target remains an error`(arguments: [String]) {
-        let error = #expect(throws: CommanderProgramError.self) {
+    func `unknown command with a help flag falls back to root help`(arguments: [String]) throws {
+        #expect(try CommanderRuntimeRouter.helpPath(arguments: Array(arguments.dropFirst())) == [])
+        #expect(throws: ExitCode.success) {
             _ = try CommanderRuntimeRouter.resolve(argv: arguments)
         }
-        #expect(error == .unknownCommand("does-not-exist"))
+    }
+
+    @Test
+    func `explicit help reports an unknown command without executing it`() {
+        #expect(throws: CommanderProgramError.unknownCommand("does-not-exist")) {
+            _ = try CommanderRuntimeRouter.resolve(argv: ["peekaboo", "help", "does-not-exist"])
+        }
     }
 
     @Test(arguments: [
@@ -82,11 +97,26 @@ struct CommanderRuntimeRouterHelpPathTests {
         ["peekaboo", "--input-strategy", "--help"],
         ["peekaboo", "--inputStrategy", "--help"],
     ])
-    func `missing runtime option value does not become root help`(arguments: [String]) {
-        let error = #expect(throws: CommanderUsageError.self) {
+    func `help wins even when a runtime option is missing its value`(arguments: [String]) {
+        #expect(throws: ExitCode.success) {
             _ = try CommanderRuntimeRouter.resolve(argv: arguments)
         }
-        #expect(error?.message.contains("Runtime flags must follow the leaf command") == true)
+    }
+
+    @Test(arguments: [
+        ["--help", "capture", "video"],
+        ["capture", "-h", "video"],
+        ["capture", "video", "fixture.mp4", "--path", "--help"],
+        ["--bridge-socket", "--help", "capture", "video"],
+        ["--bridge-socket", "--input-strategy", "actionOnly", "capture", "video", "--help"],
+        ["--bridge-socket", "", "capture", "video", "-h"],
+        ["help", "capture", "video", "--path", ""],
+    ])
+    func `help finds the deepest command without binding values`(arguments: [String]) throws {
+        #expect(try CommanderRuntimeRouter.helpPath(arguments: arguments) == ["capture", "video"])
+        #expect(throws: ExitCode.success) {
+            _ = try CommanderRuntimeRouter.resolve(argv: ["peekaboo"] + arguments)
+        }
     }
 
     @Test(arguments: [

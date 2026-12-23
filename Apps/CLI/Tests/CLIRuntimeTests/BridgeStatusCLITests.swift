@@ -28,7 +28,8 @@ struct BridgeStatusCLITests {
             ],
             isolateFromRemoteHosts: false
         )
-        await peer.waitUntilFinished()
+        await peer.stop()
+        #expect(await peer.requests.count == 1)
 
         #expect(result.status == .exited(0))
         #expect(result.standardError.isEmpty)
@@ -59,7 +60,8 @@ struct BridgeStatusCLITests {
             ],
             isolateFromRemoteHosts: false
         )
-        await peer.waitUntilFinished()
+        await peer.stop()
+        #expect(await peer.requests.count == 1)
 
         #expect(result.status == .exited(0))
         #expect(result.standardError.isEmpty)

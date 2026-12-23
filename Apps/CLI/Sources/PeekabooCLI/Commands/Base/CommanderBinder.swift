@@ -73,11 +73,8 @@ enum CommanderCLIBinder {
             commandType,
             parsedValues: parsedValues
         )
-        let resolvedSnapshotOption = commandValues.singleOption("snapshot").flatMap { value in
-            value.isEmpty ? nil : value
-        } ?? parsedValues.options["snapshot"]?.last
         if options.requiresImplicitSnapshotInvalidation,
-           let snapshotID = resolvedSnapshotOption,
+           let snapshotID = commandValues.singleOption("snapshot"),
            !InteractionSnapshotReference.isLatestAlias(snapshotID) {
             guard SnapshotReference(rawValue: snapshotID) != nil else {
                 throw ValidationError(
@@ -211,8 +208,7 @@ enum CommanderCLIBinder {
     ) throws {
         let values = CommanderBindableValues(parsedValues: parsedValues)
         if let rawInputStrategy = values.singleOption("inputStrategy")?
-            .trimmingCharacters(in: .whitespacesAndNewlines),
-            !rawInputStrategy.isEmpty {
+            .trimmingCharacters(in: .whitespacesAndNewlines) {
             guard let strategy = UIInputStrategy(rawValue: rawInputStrategy) else {
                 throw CommanderBindingError.invalidArgument(
                     label: "input-strategy",
@@ -226,10 +222,7 @@ enum CommanderCLIBinder {
             options.preferRemote = false
             options.remoteIsolationRequested = true
         }
-        let explicitBridgeSocket = values.singleOption("bridge-socket")?.trimmingCharacters(in: .whitespacesAndNewlines)
-        if let socketPath = explicitBridgeSocket, !socketPath.isEmpty {
-            options.bridgeSocketPath = socketPath
-        }
+        options.bridgeSocketPath = values.singleOption("bridge-socket")?.trimmingCharacters(in: .whitespacesAndNewlines)
         let hasExplicitBridgeSocket = BridgeSocketResolver.hasNonblankExplicitBridgeSocket(
             options: options,
             environment: environment
@@ -252,12 +245,12 @@ enum CommanderCLIBinder {
         }
         if commandType == BridgeCommand.StatusSubcommand.self {
             options.autoStartDaemon = false
-            options.permitsExplicitSocketDiagnosticFallback = true
+            options.diagnosesBridgeHosts = true
         }
         if Self.requiresCallerLocalRuntime(commandType, parsedValues: parsedValues) {
             options.preferRemote = false
         } else if Self.prefersLocalRuntime(commandType), !values.flag("no-remote"),
-                  explicitBridgeSocket?.isEmpty ?? true {
+                  options.bridgeSocketPath == nil {
             options.preferRemote = false
         }
         try Self.validateLiveCaptureEnginePreference(options, environment: environment)

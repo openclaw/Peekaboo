@@ -347,13 +347,17 @@ struct ExplicitSocketInputPolicyRuntimeTests {
         #expect(fixture.probedSockets.isEmpty)
     }
 
-    @Test
-    func `Bridge diagnostics retain their local reporting escape hatch`() async throws {
+    @Test(arguments: [false, true])
+    func `Bridge diagnostics probe only in the status command`(overrideStrategy: Bool) async throws {
         let fixture = Fixture()
-        var options = CommandRuntimeOptions()
-        options.bridgeSocketPath = Self.socket
-        options.inputStrategy = .synthOnly
-        options.permitsExplicitSocketDiagnosticFallback = true
+        var options = try CommanderCLIBinder.makeRuntimeOptions(
+            from: ParsedValues(positional: [], options: ["bridge-socket": [Self.socket]], flags: []),
+            commandType: BridgeCommand.StatusSubcommand.self,
+            environment: [:]
+        )
+        if overrideStrategy {
+            options.inputStrategy = .synthOnly
+        }
 
         let result = try await RuntimeHostResolver.resolveServices(
             options: options, environment: [:], configurationInput: nil, dependencies: fixture.dependencies()

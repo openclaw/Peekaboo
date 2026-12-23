@@ -5,7 +5,7 @@ import PeekabooCore
 import PeekabooFoundation
 
 @MainActor
-protocol CaptureCommandSettings: InjectedRuntimeBackedCommand {
+protocol CaptureCommandSettings: InjectedRuntimeBackedCommand, PreRuntimeValidatingCommand {
     static var captureSubcommand: String { get }
     var app: String? { get set }
     var pid: Int32? { get set }
@@ -176,28 +176,18 @@ extension CaptureCommandSettings {
         return .frontmost
     }
 
+    func validateBeforeRuntime() throws {
+        if try self.resolveMode() == .area {
+            _ = try ObservationCommandSupport.areaCaptureRect(self.region)
+        }
+    }
+
     func parseRegion() throws -> CGRect {
-        guard let region = self.region?.trimmingCharacters(in: .whitespacesAndNewlines),
-              !region.isEmpty
-        else {
-            throw PeekabooError.invalidInput("Region must be provided when --mode area is set")
+        do {
+            return try ObservationCommandSupport.areaCaptureRect(self.region)
+        } catch {
+            throw PeekabooError.invalidInput(error.localizedDescription)
         }
-        let parts = region
-            .split(separator: ",", omittingEmptySubsequences: false)
-            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-        guard parts.count == 4,
-              let x = Double(parts[0]),
-              let y = Double(parts[1]),
-              let width = Double(parts[2]),
-              let height = Double(parts[3]),
-              [x, y, width, height].allSatisfy(\.isFinite)
-        else {
-            throw PeekabooError.invalidInput("Region must be x,y,width,height")
-        }
-        guard width > 0, height > 0 else {
-            throw PeekabooError.invalidInput("Region width and height must be greater than zero")
-        }
-        return CGRect(x: x, y: y, width: width, height: height)
     }
 
     func displayInfo(for index: Int?) async throws -> (index: Int, uuid: String)? {
