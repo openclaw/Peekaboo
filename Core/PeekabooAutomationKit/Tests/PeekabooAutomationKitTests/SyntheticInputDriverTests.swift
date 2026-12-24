@@ -355,9 +355,11 @@ struct SyntheticInputDriverTests {
             break
         }
         operation.cancel()
-        await #expect(throws: CancellationError.self) {
+        let error = await #expect(throws: InputDeliveryIndeterminateError.self) {
             _ = try await operation.value
         }
+        #expect(error?.emittedUnitCount == 1)
+        #expect(error?.retrySafe == false)
         #expect(synthetic.events == [.type("a", delayPerCharacter: 0)])
     }
 

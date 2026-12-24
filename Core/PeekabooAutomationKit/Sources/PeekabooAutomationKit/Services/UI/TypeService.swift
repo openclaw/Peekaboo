@@ -1072,7 +1072,14 @@ extension TypeService {
                 keyboardDelivery: .init(mechanism: .globalEvents, mode: .foreground))
 
             if delay > 0 {
-                try await Task.sleep(for: .seconds(delay))
+                do {
+                    try await Task.sleep(for: .seconds(delay))
+                } catch {
+                    throw Self.indeterminateDeliveryError(
+                        from: error,
+                        emittedUnitCount: priorEmittedUnitCount + index + 1,
+                        delivery: .init(mechanism: .globalEvents, mode: .foreground))
+                }
             }
         }
     }
