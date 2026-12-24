@@ -1457,6 +1457,7 @@ private struct ReasoningReplayTarget {
     let baseURL: String?
     let allowsReasoningBoundaries: Bool
     let allowsLegacyUnknown: Bool
+    private var requiresSignature = false
     private var verifiedEndpointIdentity: String?
 
     init?(
@@ -1532,30 +1533,18 @@ private struct ReasoningReplayTarget {
                 registeredIDs.append(adapter.modelId)
             }
             for modelId in registeredIDs {
-                guard let parsed = ProviderParser.parse(modelId) else {
+                guard let parsed = ProviderParser.parse(modelId),
+                      let registeredProvider = CustomProviderRegistry.shared.get(parsed.provider),
+                      registeredProvider.kind == .anthropic
+                else {
                     continue
                 }
-                if let registeredProvider = CustomProviderRegistry.shared.get(parsed.provider),
-                   registeredProvider.kind == .anthropic
-                {
-                    self.provider = "custom-anthropic"
-                    self.modelId = parsed.model
-                    self.baseURL = registeredProvider.baseURL
-                    self.allowsReasoningBoundaries = true
-                    self.allowsLegacyUnknown = !LanguageModel.Anthropic.isFable(modelId: parsed.model)
-                    return
-                }
-                if Self.isAnthropicCustomProvider(
-                    providerID: parsed.provider,
-                    peekabooConfiguration: peekabooConfiguration)
-                {
-                    self.provider = "custom-anthropic"
-                    self.modelId = modelId
-                    self.baseURL = adapter.baseURL
-                    self.allowsReasoningBoundaries = true
-                    self.allowsLegacyUnknown = !LanguageModel.Anthropic.isFable(modelId: modelId)
-                    return
-                }
+                self.provider = "custom-anthropic"
+                self.modelId = parsed.model
+                self.baseURL = registeredProvider.baseURL
+                self.allowsReasoningBoundaries = true
+                self.allowsLegacyUnknown = !LanguageModel.Anthropic.isFable(modelId: parsed.model)
+                return
             }
             if let compatibleProvider = adapter as? AnthropicCompatibleProvider {
                 self.provider = "anthropic-compatible"
@@ -1563,6 +1552,21 @@ private struct ReasoningReplayTarget {
                 self.baseURL = compatibleProvider.baseURL
                 self.allowsReasoningBoundaries = true
                 self.allowsLegacyUnknown = !LanguageModel.Anthropic.isFable(modelId: compatibleProvider.modelId)
+                return
+            }
+            for modelId in registeredIDs {
+                guard let parsed = ProviderParser.parse(modelId),
+                      Self.isAnthropicCustomProvider(
+                          providerID: parsed.provider,
+                          peekabooConfiguration: peekabooConfiguration)
+                else {
+                    continue
+                }
+                self.provider = "custom-anthropic"
+                self.modelId = modelId
+                self.baseURL = adapter.baseURL
+                self.allowsReasoningBoundaries = true
+                self.allowsLegacyUnknown = !LanguageModel.Anthropic.isFable(modelId: modelId)
                 return
             }
             if let identity = adapter as? any PeekabooCustomProviderIdentityProviding,
@@ -1576,6 +1580,7 @@ private struct ReasoningReplayTarget {
                 self.baseURL = adapter.baseURL
                 self.allowsReasoningBoundaries = true
                 self.allowsLegacyUnknown = false
+                self.requiresSignature = true
                 return
             }
             return nil
@@ -1596,9 +1601,18 @@ private struct ReasoningReplayTarget {
     }
 
     func matches(_ customData: [String: String]) -> Bool {
-        customData["tachikoma.reasoning.provider"] == self.provider &&
-            customData["tachikoma.reasoning.model"] == self.modelId &&
-            customData["tachikoma.reasoning.base_url"] == self.endpointIdentity
+        guard customData["tachikoma.reasoning.provider"] == self.provider,
+              customData["tachikoma.reasoning.model"] == self.modelId,
+              customData["tachikoma.reasoning.base_url"] == self.endpointIdentity
+        else {
+            return false
+        }
+        if self.requiresSignature {
+            guard let signature = customData["anthropic.thinking.signature"], !signature.isEmpty else {
+                return false
+            }
+        }
+        return true
     }
 
     var endpointIdentity: String? {

@@ -949,6 +949,118 @@ extension PeekabooAgentServiceTests {
 
     @Test
     @MainActor
+    func `Streaming resume drops unsigned thinking for an Anthropic-identity SDK adapter`() throws {
+        let provider = IdentityCapturingProvider(
+            providerID: "proxy",
+            resolvedModelID: "claude-opus-4-7",
+            providerTypeIdentity: "anthropic",
+            baseURL: "https://example.test/v1")
+        let endpointIdentity = try #require(
+            PeekabooAgentService.canonicalEndpointIdentity(provider.baseURL))
+        let sanitized = [
+            ModelMessage(role: .assistant, content: [.text("visible reply")]),
+            ModelMessage(
+                role: .assistant,
+                content: [.text("unsigned thinking")],
+                channel: .thinking,
+                metadata: .init(customData: [
+                    "anthropic.thinking.type": "thinking",
+                    "anthropic.thinking.model": provider.modelId,
+                    "tachikoma.reasoning.provider": "custom-anthropic",
+                    "tachikoma.reasoning.model": provider.modelId,
+                    "tachikoma.reasoning.base_url": endpointIdentity,
+                ])),
+            ModelMessage(
+                role: .assistant,
+                content: [.text("")],
+                metadata: .init(customData: ["tachikoma.internal.boundary": "reasoning_only"])),
+        ].sanitizedForProviderContext(
+            model: .custom(provider: provider),
+            configuration: TachikomaConfiguration(loadFromEnvironment: false),
+            peekabooConfiguration: nil,
+            provider: provider)
+        #expect(!sanitized.contains { $0.channel == .thinking })
+        #expect(!sanitized.contains {
+            $0.metadata?.customData?["tachikoma.internal.boundary"] == "reasoning_only"
+        })
+        #expect(sanitized.contains { message in
+            message.role == .assistant && message.content.contains { part in
+                if case let .text(text) = part {
+                    return text == "visible reply"
+                }
+                return false
+            }
+        })
+    }
+
+    @Test
+    @MainActor
+    func `Streaming resume keeps Anthropic-compatible thinking when Peekaboo config shares the prefix`() async throws {
+        try await self.withIsolatedAgentEnvironment(
+            ["PEEKABOO_CUSTOM_PROVIDER_KEY": "custom-secret"],
+            configurationJSON: """
+            {
+              "customProviders": {
+                "peekaboo-anthropic": {
+                  "name": "Custom Anthropic",
+                  "type": "anthropic",
+                  "enabled": true,
+                  "options": {
+                    "baseURL": "https://custom.anthropic.example/v1",
+                    "apiKey": "${PEEKABOO_CUSTOM_PROVIDER_KEY}"
+                  },
+                  "models": {
+                    "claude-opus-4-7": {
+                      "name": "Direct compatible overlap",
+                      "supportsTools": true
+                    }
+                  }
+                }
+              }
+            }
+            """) {
+                let selected = try AnthropicCompatibleProvider(
+                    modelId: "peekaboo-anthropic/claude-opus-4-7",
+                    baseURL: "https://direct.anthropic.example/v1",
+                    configuration: TachikomaConfiguration(loadFromEnvironment: false),
+                    apiKey: "test-key",
+                    reasoningProvider: "anthropic-compatible",
+                    reasoningModelId: "peekaboo-anthropic/claude-opus-4-7",
+                    reasoningBaseURL: "https://direct.anthropic.example/v1")
+                let endpointIdentity = try #require(
+                    PeekabooAgentService.canonicalEndpointIdentity("https://direct.anthropic.example/v1"))
+                let sanitized = [
+                    ModelMessage(role: .assistant, content: [.text("visible reply")]),
+                    ModelMessage(
+                        role: .assistant,
+                        content: [.text("private signed thinking")],
+                        channel: .thinking,
+                        metadata: .init(customData: [
+                            "anthropic.thinking.type": "thinking",
+                            "anthropic.thinking.model": selected.modelId,
+                            "anthropic.thinking.signature": "sig-private",
+                            "tachikoma.reasoning.provider": "anthropic-compatible",
+                            "tachikoma.reasoning.model": selected.modelId,
+                            "tachikoma.reasoning.base_url": endpointIdentity,
+                        ])),
+                    ModelMessage(
+                        role: .assistant,
+                        content: [.text("")],
+                        metadata: .init(customData: ["tachikoma.internal.boundary": "reasoning_only"])),
+                ].sanitizedForProviderContext(
+                    model: .custom(provider: selected),
+                    configuration: TachikomaConfiguration(loadFromEnvironment: false),
+                    peekabooConfiguration: self.makeServices().configuration,
+                    provider: selected)
+                #expect(sanitized.contains { $0.channel == .thinking })
+                #expect(sanitized.contains {
+                    $0.metadata?.customData?["tachikoma.internal.boundary"] == "reasoning_only"
+                })
+            }
+    }
+
+    @Test
+    @MainActor
     func `Streaming resume keeps registry Anthropic thinking through a resolved compatible adapter`() throws {
         let tempHome = FileManager.default.temporaryDirectory
             .appendingPathComponent("peekaboo-registry-compat-\(UUID().uuidString)", isDirectory: true)
@@ -3404,6 +3516,7 @@ private final class IdentityCapturingProvider: PeekabooCustomProviderIdentityPro
                 "channel": message.channel?.rawValue ?? "",
                 "text": text,
                 "boundary": message.metadata?.customData?["tachikoma.internal.boundary"] ?? "",
+                "signature": message.metadata?.customData?["anthropic.thinking.signature"] ?? "",
                 "identity": self.providerTypeIdentity,
             ]
         }
