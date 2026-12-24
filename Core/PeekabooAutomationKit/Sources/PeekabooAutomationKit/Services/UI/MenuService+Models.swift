@@ -27,6 +27,7 @@ private let menuClock = ContinuousClock()
 
 @_spi(Testing) public struct MenuTraversalBudget {
     private(set) var visitedChildren: Int = 0
+    private(set) var wasTruncated = false
     private let startInstant = menuClock.now
     let limits: MenuTraversalLimits
 
@@ -40,6 +41,7 @@ private let menuClock = ContinuousClock()
             1_000_000_000_000_000_000
         let budget = self.limits.timeBudget
         guard elapsedSeconds <= budget else {
+            self.wasTruncated = true
             let elapsedText = String(format: "%.2f", elapsedSeconds)
             logger.warning("Menu traversal aborted after \(elapsedText)s (budget: \(budget)s) @\(context)")
             return false
@@ -47,6 +49,7 @@ private let menuClock = ContinuousClock()
 
         let maxDepth = self.limits.maxDepth
         guard depth <= maxDepth else {
+            self.wasTruncated = true
             logger.warning("Menu traversal depth \(depth) exceeded limit \(maxDepth) @\(context)")
             return false
         }
@@ -54,6 +57,7 @@ private let menuClock = ContinuousClock()
         let maxChildren = self.limits.maxChildren
         let seen = self.visitedChildren
         guard seen < maxChildren else {
+            self.wasTruncated = true
             logger.warning("Menu traversal halted after \(seen) children (max: \(maxChildren)) @\(context)")
             return false
         }

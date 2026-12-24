@@ -506,6 +506,11 @@ Background process mutations resolve application selectors through the complete 
 
 MCP `menu` foreground click and list plan one exact application/window authority before focus. Path and named clicks carry that PID and process generation through dispatch, while foreground listing rejects a returned menu tree whose owner generation changed. If menu access fails after focus, the response retains the focus outcome and exact window receipt. Background menu listing remains read-only and keeps fuzzy selector compatibility.
 
+For `menu` clicks, `"item": "Open"` prefers an exact title anywhere in the menu tree, then tries
+normalized titles such as `Open…`. Multiple matches at the winning priority cause a refusal before
+a menu opens. Copy a suggested full path into `path` and keep the original punctuation. Each path
+component also prefers an exact title.
+
 A `menu` click reports `confirmed_change` when the same item's Accessibility mark changes.
 When macOS accepts the click but its effect remains unknown, MCP `menu` follows the default MCP `click`
 behavior and sets `isError: true`. The metadata preserves `dispatched_unverified`, `retry_safe: false`

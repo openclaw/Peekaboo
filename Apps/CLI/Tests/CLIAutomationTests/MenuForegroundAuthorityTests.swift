@@ -1,5 +1,6 @@
 import CoreGraphics
 import Foundation
+@_spi(Testing) import PeekabooAutomationKit
 import PeekabooFoundation
 import Testing
 @testable import PeekabooCLI
@@ -8,6 +9,40 @@ import Testing
 @MainActor
 @Suite(.serialized, .tags(.safe))
 struct MenuForegroundAuthorityTests {
+    #if DEBUG
+    @Test
+    func `background item ambiguity lists distinct paths without opening a menu`() async throws {
+        let fixture = Self.fixture()
+        let menu = MenuService(applicationService: fixture.applications)
+        let items = ["Open…", "Open..."].map { MenuItem(title: $0, path: "File > \($0)") }
+        menu.seedMenuCacheForTesting(
+            appId: "PID:42",
+            expiresAt: .distantFuture,
+            structure: MenuStructure(application: fixture.application, menus: [])
+        )
+        menu.observedMenusForTesting = [Menu(title: "File", items: items)]
+        let services = TestServicesFactory.makePeekabooServices(
+            applications: fixture.applications,
+            windows: fixture.windows,
+            menu: menu
+        )
+        let result = try await InProcessCommandRunner.run(
+            ["menu", "click", "--app", "Fixture", "--item", "Open", "--json", "--no-remote"],
+            services: services
+        )
+
+        let object = try Self.jsonObject(result.stdout)
+        let outcome = try #require(object["outcome"] as? [String: Any])
+        #expect(result.exitStatus == 1)
+        #expect(outcome["state"] as? String == "refused")
+        #expect(outcome["mutation_dispatched"] as? Bool == false)
+        #expect(outcome["retry_safe"] as? Bool == true)
+        #expect(result.stdout.contains("File > Open…"))
+        #expect(result.stdout.contains("File > Open..."))
+        #expect(fixture.windows.focusCalls.isEmpty)
+    }
+    #endif
+
     @Test
     func `foreground menu list publishes exact focus outcome and pinned menu target`() async throws {
         let fixture = Self.fixture()

@@ -3,29 +3,90 @@ import AXorcist
 import Foundation
 import PeekabooFoundation
 
-private struct NamedMenuPathSearch {
+struct NamedMenuPathSearch {
     let itemName: String
+    let normalizedItemName: String?
     let maxDepth: Int
+    let truncated: Bool
     var remaining: Int
-    var paths: [String] = []
+    var matches: [[String]] = []
+    var paths: [String] {
+        self.matches.map { $0.joined(separator: " > ") }
+    }
 
-    mutating func collect(in items: [MenuItem], currentPath: String, depth: Int) {
-        guard self.remaining > 0, depth <= self.maxDepth, self.paths.count <= 1 else { return }
+    var suggestions: [String] = []
+    var hasAmbiguousPath = false
 
+    var exhausted: Bool {
+        self.remaining == 0 || (self.truncated && self.matches.isEmpty)
+    }
+
+    mutating func collect(in menus: [Menu]) {
+        let counts = Dictionary(grouping: menus, by: \.title)
+        for menu in menus {
+            guard self.remaining > 0 else { break }
+            self.collect(
+                in: menu.items,
+                parent: [menu.title],
+                unique: counts[menu.title]?.count == 1,
+                enabled: menu.isEnabled)
+        }
+    }
+
+    private mutating func collect(in items: [MenuItem], parent: [String], unique: Bool, enabled: Bool) {
+        guard self.remaining > 0, parent.count < self.maxDepth else { return }
+        let counts = Dictionary(grouping: items.filter { !$0.isSeparator }, by: \.title)
         for item in items {
-            guard self.remaining > 0, self.paths.count <= 1 else { return }
+            guard self.remaining > 0 else { return }
             self.remaining -= 1
-            if item.title == self.itemName, !item.isSeparator {
-                self.paths.append("\(currentPath) > \(item.title)")
+            guard !item.isSeparator else { continue }
+            let path = parent + [item.title]
+            let uniquePath = unique && counts[item.title]?.count == 1
+            let enabledPath = enabled && item.isEnabled
+            if self.matchesTitle(item.title) {
+                self.matches.append(path)
+                if !uniquePath {
+                    self.hasAmbiguousPath = true
+                } else if enabledPath, path.allSatisfy(Self.isPathComponent) {
+                    self.suggestions.append(path.joined(separator: " > "))
+                }
             }
-
             if !item.submenu.isEmpty {
-                self.collect(
-                    in: item.submenu,
-                    currentPath: "\(currentPath) > \(item.title)",
-                    depth: depth + 1)
+                self.collect(in: item.submenu, parent: path, unique: uniquePath, enabled: enabledPath)
             }
         }
+    }
+
+    @MainActor
+    mutating func verifyPaths(
+        in menuBar: Element,
+        reader: MenuNodeReader = .init(),
+        limits: MenuTraversalLimits = .from(policy: .balanced)) throws
+    {
+        let needsSelection = self.matches.count == 1 && !self.hasAmbiguousPath && !self.exhausted
+        let verifier = MenuNodeReader.PathVerifier(reader: reader, limits: needsSelection ? nil : limits)
+        var remaining = Set(self.suggestions)
+        for path in self.matches {
+            let text = path.joined(separator: " > ")
+            guard needsSelection || remaining.remove(text) != nil else { continue }
+            let status = try verifier.status(in: menuBar, path: path)
+            if status == .ambiguous {
+                self.hasAmbiguousPath = true
+            }
+            if status != .available {
+                self.suggestions.removeAll { $0 == text }
+            }
+        }
+    }
+
+    private func matchesTitle(_ title: String) -> Bool {
+        guard let normalizedItemName else { return title == self.itemName }
+        return titlesMatch(candidate: title, target: self.itemName, normalizedTarget: normalizedItemName)
+    }
+
+    private static func isPathComponent(_ title: String) -> Bool {
+        !title.isEmpty && !title.contains(">") && !title.contains(where: \.isNewline) && title == title
+            .trimmingCharacters(in: .whitespaces)
     }
 }
 
@@ -97,26 +158,29 @@ extension MenuService {
             appInfo,
             expectedIdentity: request.expectedIdentity,
             operation: "named menu item click")
-        let menuStructure = try await listMenus(for: request.appIdentifier)
-
-        let resolution = Self.namedMenuPaths(
-            itemName: request.itemName,
-            in: menuStructure,
-            maxDepth: traversalLimits.maxDepth,
-            maxChildren: traversalLimits.maxChildren)
-        let itemPath = try Self.resolvedNamedMenuPath(
-            itemName: request.itemName,
-            applicationName: appInfo.name,
-            resolution: resolution)
-
         return try await self.withPinnedMenuFailureAttribution(processIdentity: request.expectedIdentity) {
             try await self.operationLaneCoordinator.run(scope: .process(request.expectedIdentity), access: .write) {
+                let observation = try self.readMenus(for: appInfo)
+                var resolution = Self.namedMenuPaths(
+                    itemName: request.itemName,
+                    in: observation.structure,
+                    maxDepth: self.traversalLimits.maxDepth,
+                    maxChildren: self.traversalLimits.maxChildren,
+                    truncated: observation.truncated)
+                if observation.truncated, let menuBar = observation.menuBar {
+                    try resolution.verifyPaths(in: menuBar, limits: self.traversalLimits)
+                }
+                let itemPath = try Self.resolvedNamedMenuPath(
+                    itemName: request.itemName,
+                    applicationName: appInfo.name,
+                    resolution: resolution)
                 let delivery = Self.menuActionDelivery(mode: request.deliveryMode)
                 return try await self.performMenuItemClick(
                     appInfo: appInfo,
                     processIdentity: request.expectedIdentity,
-                    itemPath: itemPath,
-                    delivery: delivery)
+                    itemPath: itemPath.joined(separator: " > "),
+                    delivery: delivery,
+                    namedComponents: itemPath)
             }
         }
     }
@@ -124,15 +188,25 @@ extension MenuService {
     static func resolvedNamedMenuPath(
         itemName: String,
         applicationName: String,
-        resolution: (paths: [String], exhausted: Bool)) throws -> String
+        resolution: NamedMenuPathSearch) throws -> [String]
     {
-        guard resolution.paths.count <= 1 else {
+        if resolution.truncated, resolution.matches.isEmpty {
+            throw DesktopActionFailure.preDispatchRefusal(
+                reason: .invalidRequest,
+                message: "Could not check all menu titles for '\(itemName)' in application '\(applicationName)'.",
+                hint: "Check the menu and use an exact title or explicit path.")
+        }
+        guard resolution.matches.count <= 1, !resolution.hasAmbiguousPath else {
+            let paths = resolution.suggestions.joined(separator: "\n")
+            let hint = paths.isEmpty
+                ? "Choose the item manually. No available path uniquely identifies it."
+                : "Use a full path with --path or the MCP path parameter.\n\(paths)"
             throw DesktopActionFailure.preDispatchRefusal(
                 reason: .invalidRequest,
                 message: "Menu item '\(itemName)' is ambiguous in application '\(applicationName)'.",
-                hint: "Use one explicit menu path: \(resolution.paths.joined(separator: ", ")).")
+                hint: hint)
         }
-        guard let itemPath = resolution.paths.first else {
+        guard let itemPath = resolution.matches.first else {
             var context = ErrorContext()
             context.add("application", applicationName)
             context.add("item", itemName)
@@ -183,9 +257,10 @@ extension MenuService {
         appInfo: ServiceApplicationInfo,
         processIdentity: ApplicationProcessIdentity,
         itemPath: String,
-        delivery: DesktopActionOutcome.Delivery) async throws -> UIAutomationActionResult<Void>
+        delivery: DesktopActionOutcome.Delivery,
+        namedComponents: [String]? = nil) async throws -> UIAutomationActionResult<Void>
     {
-        let pathComponents = itemPath
+        let pathComponents = namedComponents ?? itemPath
             .split(separator: ">")
             .map { $0.trimmingCharacters(in: .whitespaces) }
             .map { String($0) }
@@ -257,21 +332,24 @@ extension MenuService {
         itemName: String,
         in structure: MenuStructure,
         maxDepth: Int,
-        maxChildren: Int) -> (paths: [String], exhausted: Bool)
+        maxChildren: Int,
+        truncated: Bool = false) -> NamedMenuPathSearch
     {
-        var search = NamedMenuPathSearch(
-            itemName: itemName,
-            maxDepth: maxDepth,
-            remaining: maxChildren)
-        for menu in structure.menus {
-            search.collect(
-                in: menu.items,
-                currentPath: menu.title,
-                depth: 1)
-            if search.paths.count > 1 {
-                break
-            }
+        func search(normalized: String?) -> NamedMenuPathSearch {
+            var search = NamedMenuPathSearch(
+                itemName: itemName,
+                normalizedItemName: normalized,
+                maxDepth: maxDepth,
+                truncated: truncated,
+                remaining: maxChildren)
+            search.collect(in: structure.menus)
+            return search
         }
-        return (search.paths, search.remaining == 0)
+
+        let exact = search(normalized: nil)
+        guard exact.matches.isEmpty, !exact.exhausted, let normalized = normalizedMenuTitle(itemName) else {
+            return exact
+        }
+        return search(normalized: normalized)
     }
 }
