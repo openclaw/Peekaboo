@@ -230,7 +230,12 @@ extension PeekabooAgentService {
                         messages: self.providerRequestMessages(
                             state.messages,
                             model: configuration.model,
-                            provider: configuration.provider),
+                            provider: configuration.provider)
+                            .sanitizedForProviderContext(
+                                model: configuration.model,
+                                configuration: resolvedConfiguration,
+                                peekabooConfiguration: self.services.configuration,
+                                provider: configuration.provider),
                         tools: configuration.tools.isEmpty ? nil : configuration.tools,
                         settings: self.generationSettings(for: configuration.model))
                     return try await self.collectStreamOutput(

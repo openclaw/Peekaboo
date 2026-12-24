@@ -789,6 +789,80 @@ extension PeekabooAgentServiceTests {
     }
 
     @Test
+    @MainActor
+    func `Streaming resume strips thinking Tachikoma would replay for a claude-named custom model`() async throws {
+        try await self.withIsolatedAgentEnvironment([:], configurationJSON: "{}") {
+            let provider = CapturingRequestProvider(
+                modelId: "local-openai/claude-opus-4-7",
+                baseURL: "https://example.test/v1")
+            let configuration = TachikomaConfiguration(loadFromEnvironment: false)
+            configuration.setProviderFactoryOverride { _, _ in provider }
+
+            let previousConfiguration = TachikomaConfiguration.default
+            TachikomaConfiguration.default = configuration
+            defer {
+                TachikomaConfiguration.default = previousConfiguration
+            }
+
+            let sessionStore = try IsolatedAgentSessionStore()
+            defer { sessionStore.cleanup() }
+            let agentService = try PeekabooAgentService(
+                services: PeekabooServices(),
+                defaultModel: .custom(provider: provider),
+                sessionManager: sessionStore.manager)
+            let endpointIdentity = try #require(
+                PeekabooAgentService.canonicalEndpointIdentity(provider.baseURL))
+            let sessionId = "resume-streaming-claude-named-custom-\(UUID().uuidString)"
+            let now = Date()
+            try agentService.sessionManager.saveSession(AgentSession(
+                id: sessionId,
+                modelName: LanguageModel.anthropic(.fable5).description,
+                messages: [
+                    .system("Test system prompt"),
+                    .user("Test task"),
+                    ModelMessage(
+                        role: .assistant,
+                        content: [.text("private signed thinking")],
+                        channel: .thinking,
+                        metadata: .init(customData: [
+                            "anthropic.thinking.type": "thinking",
+                            "anthropic.thinking.model": provider.modelId,
+                            "anthropic.thinking.signature": "sig-private",
+                            "tachikoma.reasoning.provider": "custom-anthropic",
+                            "tachikoma.reasoning.model": provider.modelId,
+                            "tachikoma.reasoning.base_url": endpointIdentity,
+                        ])),
+                    ModelMessage(
+                        role: .assistant,
+                        content: [.text("")],
+                        metadata: .init(customData: ["tachikoma.internal.boundary": "reasoning_only"])),
+                ],
+                metadata: SessionMetadata(),
+                createdAt: now,
+                updatedAt: now))
+
+            do {
+                _ = try await agentService.resumeSession(
+                    sessionId: sessionId,
+                    model: .custom(provider: provider),
+                    maxSteps: 1,
+                    eventDelegate: CapturingAgentEventDelegate(),
+                    enhancementOptions: nil)
+                try await agentService.deleteSession(id: sessionId)
+            } catch {
+                try? await agentService.deleteSession(id: sessionId)
+                throw error
+            }
+
+            let requestMessages = try #require(provider.firstRequestMessages)
+            #expect(!requestMessages.contains { $0.channel == .thinking })
+            #expect(!requestMessages.contains {
+                $0.metadata?.customData?["tachikoma.internal.boundary"] == "reasoning_only"
+            })
+        }
+    }
+
+    @Test
     func `Provider sanitization preserves legacy signed thinking for non Fable Anthropic`() {
         let configuration = TachikomaConfiguration(loadFromEnvironment: false)
         let legacyThinking = ModelMessage(
