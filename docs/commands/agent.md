@@ -51,8 +51,10 @@ read_when:
   application sandbox. `--no-cache` remains a separate session-persistence choice; neither flag disables ordinary
   runtime initialization or snapshot/coordination storage.
 - When you resume a session, Peekaboo sends the conversation without private reasoning or empty reasoning-only
-  turns that belong to another model. This includes streaming resume (`peekaboo agent resume` with Opus or Grok)
-  and OpenAI-compatible custom providers whose model name contains `claude`. The saved history stays intact.
+  turns that belong to another model. Streaming resume (`peekaboo agent resume` with `grok-4.3`) uses the same
+  filter as generate. An SDK adapter whose model id contains `claude` drops that saved reasoning unless it
+  declares Anthropic identity and the signed thinking matches the selected model and endpoint. The saved history
+  stays intact.
 - Copy the full ID printed by `agent sessions`; shortened prefixes are display hints, not valid resume identifiers. A status
   of `active` means the saved session is resumable, not that a process is currently executing or that the session is
   free for concurrent use. Use one process per session; if another run is using it, wait and retry the same full ID.

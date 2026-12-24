@@ -863,6 +863,206 @@ extension PeekabooAgentServiceTests {
     }
 
     @Test
+    @MainActor
+    func `Streaming resume keeps matching thinking for an Anthropic-identity SDK adapter`() async throws {
+        try await self.withIsolatedAgentEnvironment([:], configurationJSON: "{}") {
+            let provider = IdentityCapturingProvider(
+                providerID: "proxy",
+                resolvedModelID: "claude-opus-4-7",
+                providerTypeIdentity: "anthropic",
+                baseURL: "https://example.test/v1")
+            let configuration = TachikomaConfiguration(loadFromEnvironment: false)
+            configuration.setProviderFactoryOverride { _, _ in provider }
+
+            let previousConfiguration = TachikomaConfiguration.default
+            TachikomaConfiguration.default = configuration
+            defer {
+                TachikomaConfiguration.default = previousConfiguration
+            }
+
+            let sessionStore = try IsolatedAgentSessionStore()
+            defer { sessionStore.cleanup() }
+            let agentService = try PeekabooAgentService(
+                services: PeekabooServices(),
+                defaultModel: .custom(provider: provider),
+                sessionManager: sessionStore.manager)
+            let endpointIdentity = try #require(
+                PeekabooAgentService.canonicalEndpointIdentity(provider.baseURL))
+            let sessionId = "resume-streaming-anthropic-identity-\(UUID().uuidString)"
+            let now = Date()
+            try agentService.sessionManager.saveSession(AgentSession(
+                id: sessionId,
+                modelName: LanguageModel.anthropic(.fable5).description,
+                messages: [
+                    .system("Test system prompt"),
+                    .user("Test task"),
+                    ModelMessage(role: .assistant, content: [.text("visible reply")]),
+                    ModelMessage(
+                        role: .assistant,
+                        content: [.text("private signed thinking")],
+                        channel: .thinking,
+                        metadata: .init(customData: [
+                            "anthropic.thinking.type": "thinking",
+                            "anthropic.thinking.model": provider.modelId,
+                            "anthropic.thinking.signature": "sig-private",
+                            "tachikoma.reasoning.provider": "custom-anthropic",
+                            "tachikoma.reasoning.model": provider.modelId,
+                            "tachikoma.reasoning.base_url": endpointIdentity,
+                        ])),
+                    ModelMessage(
+                        role: .assistant,
+                        content: [.text("")],
+                        metadata: .init(customData: ["tachikoma.internal.boundary": "reasoning_only"])),
+                ],
+                metadata: SessionMetadata(),
+                createdAt: now,
+                updatedAt: now))
+
+            do {
+                _ = try await agentService.resumeSession(
+                    sessionId: sessionId,
+                    model: .custom(provider: provider),
+                    maxSteps: 1,
+                    eventDelegate: CapturingAgentEventDelegate(),
+                    enhancementOptions: nil)
+                try await agentService.deleteSession(id: sessionId)
+            } catch {
+                try? await agentService.deleteSession(id: sessionId)
+                throw error
+            }
+
+            let requestMessages = try #require(provider.firstRequestMessages)
+            #expect(requestMessages.contains { $0.channel == .thinking })
+            #expect(requestMessages.contains {
+                $0.metadata?.customData?["tachikoma.internal.boundary"] == "reasoning_only"
+            })
+            #expect(requestMessages.contains { message in
+                message.role == .assistant && message.content.contains { part in
+                    if case let .text(text) = part {
+                        return text == "visible reply"
+                    }
+                    return false
+                }
+            })
+        }
+    }
+
+    @Test
+    @MainActor
+    func `Streaming SDK resume HTTP drop posts no thinking`() async throws {
+        guard let dumpURL = ProcessInfo.processInfo.environment["PEEKABOO_PROOF_DUMP_DROP"] else {
+            return
+        }
+        try await self.withIsolatedAgentEnvironment([:], configurationJSON: "{}") {
+            let provider = CapturingRequestProvider(
+                modelId: "proxy/claude-opus-4-7",
+                baseURL: "http://127.0.0.1:18771/v1",
+                dumpURL: dumpURL)
+            try await self.resumeStreamingSDKFixture(
+                provider: provider,
+                includeVisibleReply: true)
+            let requestMessages = try #require(provider.firstRequestMessages)
+            #expect(!requestMessages.contains { $0.channel == .thinking })
+            #expect(!requestMessages.contains {
+                $0.metadata?.customData?["tachikoma.internal.boundary"] == "reasoning_only"
+            })
+        }
+    }
+
+    @Test
+    @MainActor
+    func `Streaming SDK resume HTTP keep posts matching thinking`() async throws {
+        guard let dumpURL = ProcessInfo.processInfo.environment["PEEKABOO_PROOF_DUMP_KEEP"] else {
+            return
+        }
+        try await self.withIsolatedAgentEnvironment([:], configurationJSON: "{}") {
+            let provider = IdentityCapturingProvider(
+                providerID: "proxy",
+                resolvedModelID: "claude-opus-4-7",
+                providerTypeIdentity: "anthropic",
+                baseURL: "http://127.0.0.1:18772/v1",
+                dumpURL: dumpURL)
+            try await self.resumeStreamingSDKFixture(
+                provider: provider,
+                includeVisibleReply: true)
+            let requestMessages = try #require(provider.firstRequestMessages)
+            #expect(requestMessages.contains { $0.channel == .thinking })
+            #expect(requestMessages.contains {
+                $0.metadata?.customData?["tachikoma.internal.boundary"] == "reasoning_only"
+            })
+        }
+    }
+
+    @MainActor
+    private func resumeStreamingSDKFixture(
+        provider: some ModelProvider & RequestMessageCapturing,
+        includeVisibleReply: Bool) async throws
+    {
+        let configuration = TachikomaConfiguration(loadFromEnvironment: false)
+        configuration.setProviderFactoryOverride { _, _ in provider }
+
+        let previousConfiguration = TachikomaConfiguration.default
+        TachikomaConfiguration.default = configuration
+        defer {
+            TachikomaConfiguration.default = previousConfiguration
+        }
+
+        let sessionStore = try IsolatedAgentSessionStore()
+        defer { sessionStore.cleanup() }
+        let agentService = try PeekabooAgentService(
+            services: PeekabooServices(),
+            defaultModel: .custom(provider: provider),
+            sessionManager: sessionStore.manager)
+        let endpointIdentity = try #require(
+            PeekabooAgentService.canonicalEndpointIdentity(provider.baseURL))
+        let sessionId = "resume-streaming-http-\(UUID().uuidString)"
+        let now = Date()
+        var messages: [ModelMessage] = [
+            .system("Test system prompt"),
+            .user("Test task"),
+        ]
+        if includeVisibleReply {
+            messages.append(ModelMessage(role: .assistant, content: [.text("visible reply")]))
+        }
+        messages.append(ModelMessage(
+            role: .assistant,
+            content: [.text("private signed thinking")],
+            channel: .thinking,
+            metadata: .init(customData: [
+                "anthropic.thinking.type": "thinking",
+                "anthropic.thinking.model": provider.modelId,
+                "anthropic.thinking.signature": "sig-private",
+                "tachikoma.reasoning.provider": "custom-anthropic",
+                "tachikoma.reasoning.model": provider.modelId,
+                "tachikoma.reasoning.base_url": endpointIdentity,
+            ])))
+        messages.append(ModelMessage(
+            role: .assistant,
+            content: [.text("")],
+            metadata: .init(customData: ["tachikoma.internal.boundary": "reasoning_only"])))
+        try agentService.sessionManager.saveSession(AgentSession(
+            id: sessionId,
+            modelName: LanguageModel.anthropic(.fable5).description,
+            messages: messages,
+            metadata: SessionMetadata(),
+            createdAt: now,
+            updatedAt: now))
+
+        do {
+            _ = try await agentService.resumeSession(
+                sessionId: sessionId,
+                model: .custom(provider: provider),
+                maxSteps: 1,
+                eventDelegate: CapturingAgentEventDelegate(),
+                enhancementOptions: nil)
+            try await agentService.deleteSession(id: sessionId)
+        } catch {
+            try? await agentService.deleteSession(id: sessionId)
+            throw error
+        }
+    }
+
+    @Test
     func `Provider sanitization preserves legacy signed thinking for non Fable Anthropic`() {
         let configuration = TachikomaConfiguration(loadFromEnvironment: false)
         let legacyThinking = ModelMessage(
@@ -2997,18 +3197,24 @@ private final class NativeReasoningOnlyProvider: ModelProvider, @unchecked Senda
     }
 }
 
-private final class CapturingRequestProvider: ModelProvider, @unchecked Sendable {
+private protocol RequestMessageCapturing: ModelProvider {
+    var firstRequestMessages: [ModelMessage]? { get }
+}
+
+private final class CapturingRequestProvider: RequestMessageCapturing, @unchecked Sendable {
     let modelId: String
     let baseURL: String?
     let apiKey: String? = nil
     let capabilities = ModelCapabilities()
+    let dumpURL: String?
 
     private let lock = NSLock()
     private var capturedFirstRequestMessages: [ModelMessage]?
 
-    init(modelId: String = "capturing-request-provider", baseURL: String? = nil) {
+    init(modelId: String = "capturing-request-provider", baseURL: String? = nil, dumpURL: String? = nil) {
         self.modelId = modelId
         self.baseURL = baseURL
+        self.dumpURL = dumpURL
     }
 
     var firstRequestMessages: [ModelMessage]? {
@@ -3016,12 +3222,30 @@ private final class CapturingRequestProvider: ModelProvider, @unchecked Sendable
     }
 
     func generateText(request: ProviderRequest) async throws -> ProviderResponse {
-        self.captureFirstRequest(request)
+        await self.captureFirstRequest(request)
+        if self.dumpURL != nil, let baseURL = self.baseURL {
+            let configuration = TachikomaConfiguration(loadFromEnvironment: false)
+            let http = try OpenAICompatibleProvider(
+                modelId: self.modelId,
+                baseURL: baseURL,
+                configuration: configuration,
+                apiKey: "proof-key")
+            return try await http.generateText(request: request)
+        }
         return ProviderResponse(text: "done", finishReason: .stop)
     }
 
     func streamText(request: ProviderRequest) async throws -> AsyncThrowingStream<TextStreamDelta, any Error> {
-        self.captureFirstRequest(request)
+        await self.captureFirstRequest(request)
+        if self.dumpURL != nil, let baseURL = self.baseURL {
+            let configuration = TachikomaConfiguration(loadFromEnvironment: false)
+            let http = try OpenAICompatibleProvider(
+                modelId: self.modelId,
+                baseURL: baseURL,
+                configuration: configuration,
+                apiKey: "proof-key")
+            return try await http.streamText(request: request)
+        }
         return AsyncThrowingStream { continuation in
             continuation.yield(.text("done"))
             continuation.yield(.done(finishReason: .stop))
@@ -3029,12 +3253,95 @@ private final class CapturingRequestProvider: ModelProvider, @unchecked Sendable
         }
     }
 
-    private func captureFirstRequest(_ request: ProviderRequest) {
+    private func captureFirstRequest(_ request: ProviderRequest) async {
         self.lock.withLock {
             if self.capturedFirstRequestMessages == nil {
                 self.capturedFirstRequestMessages = request.messages
             }
         }
+    }
+}
+
+private final class IdentityCapturingProvider: PeekabooCustomProviderIdentityProviding, RequestMessageCapturing,
+    @unchecked Sendable
+{
+    let providerID: String
+    let resolvedModelID: String
+    let providerTypeIdentity: String
+    let modelId: String
+    let baseURL: String?
+    let apiKey: String? = nil
+    let capabilities = ModelCapabilities()
+    let dumpURL: String?
+
+    private let lock = NSLock()
+    private var capturedFirstRequestMessages: [ModelMessage]?
+
+    init(
+        providerID: String,
+        resolvedModelID: String,
+        providerTypeIdentity: String,
+        baseURL: String?,
+        dumpURL: String? = nil)
+    {
+        self.providerID = providerID
+        self.resolvedModelID = resolvedModelID
+        self.providerTypeIdentity = providerTypeIdentity
+        self.modelId = "\(providerID)/\(resolvedModelID)"
+        self.baseURL = baseURL
+        self.dumpURL = dumpURL
+    }
+
+    var firstRequestMessages: [ModelMessage]? {
+        self.lock.withLock { self.capturedFirstRequestMessages }
+    }
+
+    func generateText(request: ProviderRequest) async throws -> ProviderResponse {
+        await self.captureFirstRequest(request)
+        return ProviderResponse(text: "done", finishReason: .stop)
+    }
+
+    func streamText(request: ProviderRequest) async throws -> AsyncThrowingStream<TextStreamDelta, any Error> {
+        await self.captureFirstRequest(request)
+        return AsyncThrowingStream { continuation in
+            continuation.yield(.text("done"))
+            continuation.yield(.done(finishReason: .stop))
+            continuation.finish()
+        }
+    }
+
+    private func captureFirstRequest(_ request: ProviderRequest) async {
+        self.lock.withLock {
+            if self.capturedFirstRequestMessages == nil {
+                self.capturedFirstRequestMessages = request.messages
+            }
+        }
+        guard let dumpURL = self.dumpURL, let url = URL(string: dumpURL) else { return }
+        let payload: [[String: String]] = request.messages.map { message in
+            let text = message.content.compactMap { part -> String? in
+                if case let .text(value) = part {
+                    return value
+                }
+                return nil
+            }.joined()
+            return [
+                "role": message.role.rawValue,
+                "channel": message.channel?.rawValue ?? "",
+                "text": text,
+                "boundary": message.metadata?.customData?["tachikoma.internal.boundary"] ?? "",
+                "identity": self.providerTypeIdentity,
+            ]
+        }
+        var httpRequest = URLRequest(url: url)
+        httpRequest.httpMethod = "POST"
+        httpRequest.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        httpRequest.httpBody = try? JSONSerialization.data(withJSONObject: [
+            "providerTypeIdentity": self.providerTypeIdentity,
+            "modelId": self.modelId,
+            "messages": payload,
+        ])
+        let session = URLSession(configuration: .ephemeral)
+        _ = try? await session.data(for: httpRequest)
     }
 }
 

@@ -1517,8 +1517,9 @@ private struct ReasoningReplayTarget {
             self.allowsReasoningBoundaries = true
             self.allowsLegacyUnknown = false
             self.verifiedEndpointIdentity = replayIdentity
-        case let .custom(provider):
-            if let anthropicProvider = provider as? AnthropicProvider {
+        case let .custom(selected):
+            let adapter = provider ?? selected
+            if let anthropicProvider = adapter as? AnthropicProvider {
                 self.provider = "anthropic"
                 self.modelId = anthropicProvider.modelId
                 self.baseURL = anthropicProvider.baseURL ?? Provider.anthropic.defaultBaseURL
@@ -1526,7 +1527,7 @@ private struct ReasoningReplayTarget {
                 self.allowsLegacyUnknown = !LanguageModel.Anthropic.isFable(modelId: anthropicProvider.modelId)
                 return
             }
-            if let compatibleProvider = provider as? AnthropicCompatibleProvider {
+            if let compatibleProvider = adapter as? AnthropicCompatibleProvider {
                 self.provider = "anthropic-compatible"
                 self.modelId = compatibleProvider.modelId
                 self.baseURL = compatibleProvider.baseURL
@@ -1534,7 +1535,17 @@ private struct ReasoningReplayTarget {
                 self.allowsLegacyUnknown = !LanguageModel.Anthropic.isFable(modelId: compatibleProvider.modelId)
                 return
             }
-            guard let parsed = ProviderParser.parse(provider.modelId) else {
+            if let identity = adapter as? any PeekabooCustomProviderIdentityProviding,
+               identity.providerTypeIdentity == "anthropic"
+            {
+                self.provider = "custom-anthropic"
+                self.modelId = adapter.modelId
+                self.baseURL = adapter.baseURL
+                self.allowsReasoningBoundaries = true
+                self.allowsLegacyUnknown = !LanguageModel.Anthropic.isFable(modelId: adapter.modelId)
+                return
+            }
+            guard let parsed = ProviderParser.parse(adapter.modelId) else {
                 return nil
             }
             if let registeredProvider = CustomProviderRegistry.shared.get(parsed.provider),
@@ -1554,10 +1565,10 @@ private struct ReasoningReplayTarget {
                 return nil
             }
             self.provider = "custom-anthropic"
-            self.modelId = provider.modelId
-            self.baseURL = provider.baseURL
+            self.modelId = adapter.modelId
+            self.baseURL = adapter.baseURL
             self.allowsReasoningBoundaries = true
-            self.allowsLegacyUnknown = !LanguageModel.Anthropic.isFable(modelId: provider.modelId)
+            self.allowsLegacyUnknown = !LanguageModel.Anthropic.isFable(modelId: adapter.modelId)
         default:
             return nil
         }
