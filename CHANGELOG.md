@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Peekaboo.app uses Sparkle 2.11.1 to improve safety when applying delta updates and fix resuming updates with an informational notice.
 - `menu click --item Open` and MCP `menu` now find `Open…` when no exact `Open` exists. Ambiguous names stop before opening a menu and show the full paths you can use. Thanks @SebTardif! #1326.
 - `menubar list` now finds the helper bundled with Peekaboo.app. The standalone CLI uses the system window list when the helper is absent. #1325.
 - Keep saved reasoning out of requests to custom OpenAI-compatible providers when resuming an agent session, even if the model name contains `claude`. Thanks @SebTardif!
