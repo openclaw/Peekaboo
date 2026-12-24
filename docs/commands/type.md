@@ -40,7 +40,10 @@ those no-ops while separately accounting for subsequent text writes and keyboard
 or reject a delivered text edit merely because its preceding clear needed no work.
 Cancellation prevents starting keyboard fallback or another stroke. Foreground typing checks before every character,
 special key, and clear stroke, even with the default zero delay. An already-started stroke finishes its key-up
-cleanup. If any input was accepted, observe the field before retrying to avoid replaying the accepted prefix.
+cleanup. Cancelling during a delay after a focus click or keystroke reports indeterminate delivery.
+This includes the wait after the final character. All characters may have been sent without confirming the
+field's contents. A synthetic clear counts as two input units (Cmd+A and Delete).
+Observe the field before retrying to avoid replaying the accepted prefix.
 
 ## Key options
 | Flag | Description |

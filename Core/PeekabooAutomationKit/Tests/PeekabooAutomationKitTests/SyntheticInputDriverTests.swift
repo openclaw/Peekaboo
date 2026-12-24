@@ -5,6 +5,7 @@ import struct PeekabooFoundation.DesktopActionFailure
 import struct PeekabooFoundation.DesktopActionOutcome
 import enum PeekabooFoundation.PeekabooError
 import enum PeekabooFoundation.TypeAction
+import PeekabooFoundationTestSupport
 import Testing
 @testable import PeekabooAutomationKit
 
@@ -296,8 +297,8 @@ struct SyntheticInputDriverTests {
         #expect(synthetic.events.isEmpty)
     }
 
-    @Test(arguments: [false, true])
-    func `legacy zero delay typing preserves the accepted prefix on cancellation`(clear: Bool) async throws {
+    @Test(arguments: [false, true], [0, 60000])
+    func `legacy typing preserves the accepted prefix on cancellation`(clear: Bool, delay: Int) async throws {
         let synthetic = RecordingSyntheticInputDriver()
         synthetic.onType = { withUnsafeCurrentTask { $0?.cancel() } }
         let service = TypeService(
@@ -307,7 +308,7 @@ struct SyntheticInputDriverTests {
             randomSource: SystemTypingCadenceRandomSource(),
             focusedElementSecurityProbe: { _ in false })
         let operation = Task {
-            try await service.type(text: "ab", target: nil, clearExisting: clear, typingDelay: 0, snapshotId: nil)
+            try await service.type(text: "ab", target: nil, clearExisting: clear, typingDelay: delay, snapshotId: nil)
         }
 
         let error = await #expect(throws: InputDeliveryIndeterminateError.self) {
@@ -320,6 +321,94 @@ struct SyntheticInputDriverTests {
             .tapKey(.delete, modifiers: []),
         ] : []
         #expect(synthetic.events == prefix + [.type("a", delayPerCharacter: 0)])
+    }
+
+    @Test(arguments: [false, true])
+    func `cancellation during the final typing delay reports all emitted units`(useActions: Bool) async throws {
+        let synthetic = RecordingSyntheticInputDriver()
+        synthetic.onType = { withUnsafeCurrentTask { $0?.cancel() } }
+        let service = TypeService(
+            snapshotManager: InMemorySnapshotManager(),
+            inputPolicy: UIInputPolicy(defaultStrategy: .synthOnly),
+            syntheticInputDriver: synthetic,
+            randomSource: SystemTypingCadenceRandomSource(),
+            focusedElementSecurityProbe: { _ in false })
+        let operation = Task {
+            if useActions {
+                _ = try await service.typeActions([.text("a")], cadence: .fixed(milliseconds: 60000), snapshotId: nil)
+            } else {
+                _ = try await service.type(
+                    text: "a",
+                    target: nil,
+                    clearExisting: false,
+                    typingDelay: 60000,
+                    snapshotId: nil)
+            }
+        }
+
+        let error = await #expect(throws: InputDeliveryIndeterminateError.self) {
+            try await operation.value
+        }
+        #expect(error?.emittedUnitCount == 1)
+        #expect(error?.retrySafe == false)
+        #expect(error?.delivery == .init(mechanism: .globalEvents, mode: .foreground))
+        #expect(synthetic.events == [.type("a", delayPerCharacter: 0)])
+    }
+
+    @Test(arguments: [false, true])
+    func `targeted cancellation retains the focus click and subsequent keyboard prefix`(
+        cancelAfterTyping: Bool) async throws
+    {
+        let snapshotId = SnapshotReferenceFixtures.first.rawValue
+        let element = DetectedElement(
+            id: "B1",
+            type: .button,
+            label: "Search",
+            bounds: CGRect(x: 20, y: 30, width: 100, height: 40))
+        let snapshots = try await InMemorySnapshotManager.containing(ElementDetectionResult(
+            snapshotId: snapshotId,
+            screenshotPath: "fixture.png",
+            elements: DetectedElements(buttons: [element]),
+            metadata: DetectionMetadata(detectionTime: 0, elementCount: 1, method: "test")))
+        let synthetic = RecordingSyntheticInputDriver()
+        if cancelAfterTyping {
+            synthetic.onType = { withUnsafeCurrentTask { $0?.cancel() } }
+        } else {
+            synthetic.onClick = { withUnsafeCurrentTask { $0?.cancel() } }
+        }
+        let policy = UIInputPolicy(defaultStrategy: .synthOnly)
+        let resolver = RecordingTypeAutomationElementResolver()
+        let service = TypeService(
+            snapshotManager: snapshots,
+            clickService: ClickService(
+                snapshotManager: snapshots,
+                inputPolicy: policy,
+                syntheticInputDriver: synthetic,
+                automationElementResolver: resolver),
+            inputPolicy: policy,
+            syntheticInputDriver: synthetic,
+            automationElementResolver: resolver)
+        let operation = Task {
+            try await service.type(
+                text: "a",
+                target: "B1",
+                clearExisting: true,
+                typingDelay: 60000,
+                snapshotId: snapshotId)
+        }
+
+        let error = await #expect(throws: InputDeliveryIndeterminateError.self) {
+            _ = try await operation.value
+        }
+        let keyboard: [RecordingSyntheticInputDriver.Event] = cancelAfterTyping ? [
+            .hotkey(keys: ["cmd", "a"], holdDuration: 0.1),
+            .tapKey(.delete, modifiers: []),
+            .type("a", delayPerCharacter: 0),
+        ] : []
+        #expect(error?.emittedUnitCount == 1 + keyboard.count)
+        #expect(error?.retrySafe == false)
+        #expect(error?.delivery == .init(mechanism: .globalEvents, mode: .foreground))
+        #expect(synthetic.events == [.click(point: CGPoint(x: 70, y: 50), button: .left, count: 1)] + keyboard)
     }
 
     @Test(arguments: [60000, 9_007_199_254_740_992, Int.max])
@@ -494,6 +583,7 @@ private final class RecordingSyntheticInputDriver: SyntheticInputDriving {
 
     private let location: CGPoint?
     private(set) var events: [Event] = []
+    var onClick: (() -> Void)?
     var onType: (() -> Void)?
     var onScroll: (() -> Void)?
 
@@ -503,6 +593,7 @@ private final class RecordingSyntheticInputDriver: SyntheticInputDriving {
 
     func click(at point: CGPoint, button: MouseButton, count: Int) throws -> DesktopActionOutcome {
         self.events.append(.click(point: point, button: button, count: count))
+        self.onClick?()
         return Self.clickOutcome
     }
 
