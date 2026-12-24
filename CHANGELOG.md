@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- `menu click --item Save` now finds `Save…` and refuses when both exist, instead of missing the item or opening the parent menu.
+
 - Look for the optional menu bar helper in the host app and use the system window list when it is absent.
 
 - The website opens with a real Calculator run that shows what Peekaboo sees and clicks. Command pages no longer show stray backticks in their titles, and `llms.txt` describes the opt-in local HTTP transport.

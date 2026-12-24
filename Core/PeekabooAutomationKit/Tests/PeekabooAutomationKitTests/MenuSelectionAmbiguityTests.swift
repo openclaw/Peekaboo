@@ -76,6 +76,88 @@ struct MenuSelectionAmbiguityTests {
     }
 
     @Test
+    func `named selector matches an ellipsis title`() {
+        let structure = self.structure(menus: [
+            Menu(title: "File", items: [self.item("Save…", path: "File > Save…")]),
+        ])
+
+        let resolution = MenuService.namedMenuPaths(
+            itemName: "Save",
+            in: structure,
+            maxDepth: 8,
+            maxChildren: 100)
+
+        #expect(resolution.paths == ["File > Save…"])
+        #expect(!resolution.exhausted)
+    }
+
+    @Test
+    func `named selector matches a three-dot title`() {
+        let structure = self.structure(menus: [
+            Menu(title: "File", items: [self.item("Save...", path: "File > Save...")]),
+        ])
+
+        let resolution = MenuService.namedMenuPaths(
+            itemName: "Save",
+            in: structure,
+            maxDepth: 8,
+            maxChildren: 100)
+
+        #expect(resolution.paths == ["File > Save..."])
+    }
+
+    @Test
+    func `named selector does not treat Save As as Save`() {
+        let structure = self.structure(menus: [
+            Menu(title: "File", items: [
+                self.item("Save…", path: "File > Save…"),
+                MenuItem(title: "---", isSeparator: true, path: "File > ---"),
+                self.item("Save As…", path: "File > Save As…"),
+            ]),
+        ])
+
+        let resolution = MenuService.namedMenuPaths(
+            itemName: "Save",
+            in: structure,
+            maxDepth: 8,
+            maxChildren: 100)
+
+        #expect(resolution.paths == ["File > Save…"])
+        #expect(!resolution.exhausted)
+    }
+
+    @Test
+    func `named selector refuses Save and ellipsis Save as ambiguous`() {
+        let structure = self.structure(menus: [
+            Menu(title: "File", items: [
+                self.item("Save", path: "File > Save"),
+                self.item("Save…", path: "File > Save…"),
+            ]),
+        ])
+
+        let resolution = MenuService.namedMenuPaths(
+            itemName: "Save",
+            in: structure,
+            maxDepth: 8,
+            maxChildren: 100)
+
+        #expect(resolution.paths == ["File > Save", "File > Save…"])
+        do {
+            _ = try MenuService.resolvedNamedMenuPath(
+                itemName: "Save",
+                applicationName: "Fixture",
+                resolution: resolution)
+            Issue.record("Expected normalized name duplicates to refuse before dispatch")
+        } catch let failure as DesktopActionFailure {
+            #expect(failure.outcome.state == .refused)
+            #expect(failure.outcome.refusalReason == .invalidRequest)
+            #expect(failure.outcome.dispatchState == .none)
+        } catch {
+            Issue.record("Unexpected error: \(error)")
+        }
+    }
+
+    @Test
     func `explicit path level reports duplicate normalized sibling matches`() {
         let matches = MenuService.menuItemMatchIndexes(
             named: "Open…",

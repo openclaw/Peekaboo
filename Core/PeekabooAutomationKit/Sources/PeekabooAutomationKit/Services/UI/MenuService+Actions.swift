@@ -5,6 +5,7 @@ import PeekabooFoundation
 
 private struct NamedMenuPathSearch {
     let itemName: String
+    let normalizedItemName: String?
     let maxDepth: Int
     var remaining: Int
     var paths: [String] = []
@@ -15,7 +16,12 @@ private struct NamedMenuPathSearch {
         for item in items {
             guard self.remaining > 0, self.paths.count <= 1 else { return }
             self.remaining -= 1
-            if item.title == self.itemName, !item.isSeparator {
+            if !item.isSeparator,
+               titlesMatch(
+                   candidate: item.title,
+                   target: self.itemName,
+                   normalizedTarget: self.normalizedItemName)
+            {
                 self.paths.append("\(currentPath) > \(item.title)")
             }
 
@@ -261,6 +267,7 @@ extension MenuService {
     {
         var search = NamedMenuPathSearch(
             itemName: itemName,
+            normalizedItemName: normalizedMenuTitle(itemName),
             maxDepth: maxDepth,
             remaining: maxChildren)
         for menu in structure.menus {
