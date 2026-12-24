@@ -2,13 +2,10 @@
 
 ## Unreleased
 
-- `menu click --item Save` now finds `Save…` and refuses when both exist, instead of missing the item or opening the parent menu.
-
-- Look for the optional menu bar helper in the host app and use the system window list when it is absent.
-
-- The website opens with a real Calculator run that shows what Peekaboo sees and clicks. Command pages no longer show stray backticks in their titles, and `llms.txt` describes the opt-in local HTTP transport.
-
+- `menu click --item Open` and MCP `menu` now find `Open…` when no exact `Open` exists. Ambiguous names stop before opening a menu and show the full paths you can use. Thanks @SebTardif! #1326.
+- `menubar list` now finds the helper bundled with Peekaboo.app. The standalone CLI uses the system window list when the helper is absent. #1325.
 - Keep saved reasoning out of requests to custom OpenAI-compatible providers when resuming an agent session, even if the model name contains `claude`. Thanks @SebTardif!
+- The website opens with a real Calculator run that shows what Peekaboo sees and clicks. Command pages no longer show stray backticks in their titles, and `llms.txt` describes the opt-in local HTTP transport.
 
 ## 4.11.1 - 2026-12-23
 

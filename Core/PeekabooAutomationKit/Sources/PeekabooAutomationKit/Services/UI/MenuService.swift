@@ -75,6 +75,8 @@ public final class MenuService: MenuServiceProtocol, MenuServiceGenerationPinned
     }
 
     #if DEBUG
+    @_spi(Testing) public var observedMenusForTesting: [Menu]?
+
     @_spi(Testing) public func seedMenuCacheForTesting(
         appId: String,
         expiresAt: Date,

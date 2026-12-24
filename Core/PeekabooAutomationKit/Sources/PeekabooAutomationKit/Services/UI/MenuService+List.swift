@@ -12,17 +12,31 @@ extension MenuService {
         }
 
         let appInfo = try await applicationService.findApplication(identifier: appIdentifier)
+        let structure = try self.readMenus(for: appInfo).structure
+        menuCache[appIdentifier] = (expiresAt: Date().addingTimeInterval(cacheTTL), structure: structure)
+        return structure
+    }
+
+    func readMenus(for appInfo: ServiceApplicationInfo) throws
+        -> (structure: MenuStructure, truncated: Bool, menuBar: Element?)
+    {
+        #if DEBUG
+        if let observedMenusForTesting {
+            return (MenuStructure(application: appInfo, menus: observedMenusForTesting), false, nil)
+        }
+        #endif
         guard let runningApp = NSRunningApplication(processIdentifier: appInfo.processIdentifier) else {
-            throw NotFoundError.application(appIdentifier)
+            throw NotFoundError.application(appInfo.name)
         }
         let appElement = AXApp(runningApp).element
 
         let menuBar = try self.menuBar(for: appElement, appInfo: appInfo)
         var budget = MenuTraversalBudget(limits: traversalLimits)
-        let menus = self.collectMenus(from: menuBar, appInfo: appInfo, budget: &budget)
-        let structure = MenuStructure(application: appInfo, menus: menus)
-        menuCache[appIdentifier] = (expiresAt: Date().addingTimeInterval(cacheTTL), structure: structure)
-        return structure
+        var incomplete = false
+        var reader = MenuNodeReader()
+        reader.onIncompleteRead = { incomplete = true }
+        let menus = self.collectMenus(from: menuBar, appInfo: appInfo, budget: &budget, reader: reader)
+        return (MenuStructure(application: appInfo, menus: menus), budget.wasTruncated || incomplete, menuBar)
     }
 
     public func listFrontmostMenus() async throws -> MenuStructure {
@@ -52,7 +66,12 @@ extension MenuService {
         for element in reader.read(menuBar, as: .container).children {
             guard budget.allowVisit(depth: 1, logger: self.logger, context: "<menu>") else { break }
             let menu = reader.read(element, as: .barItem)
-            guard let title = menu.title else { continue }
+            guard let title = menu.title else {
+                if !menu.children.isEmpty {
+                    reader.onIncompleteRead()
+                }
+                continue
+            }
             guard budget.allowVisit(depth: 1, logger: self.logger, context: title) else { break }
 
             let items = self.extractMenuItems(
@@ -83,7 +102,11 @@ extension MenuService {
         var items: [MenuItem] = []
         for element in elements {
             guard budget.allowVisit(depth: depth, logger: self.logger, context: parentPath) else { break }
-            let node = reader.read(element, as: depth < budget.limits.maxDepth ? .item : .leaf)
+            let atLimit = depth >= budget.limits.maxDepth
+            if atLimit {
+                reader.onIncompleteRead()
+            }
+            let node = reader.read(element, as: atLimit ? .leaf : .item)
             if node.role == "AXSeparatorMenuItem" {
                 items.append(MenuItem(
                     title: "---",
@@ -93,7 +116,12 @@ extension MenuService {
                     path: "\(parentPath) > ---"))
                 continue
             }
-            guard let title = node.title ?? node.valueLabel, !title.isEmpty else { continue }
+            guard let title = node.candidateTitles.first, !title.isEmpty else {
+                if !node.children.isEmpty {
+                    reader.onIncompleteRead()
+                }
+                continue
+            }
 
             let path = "\(parentPath) > \(title)"
             let submenu = self.extractMenuItems(

@@ -36,10 +36,8 @@ extension MenuService {
         context: inout MenuTraversalContext) async throws -> Element
     {
         let children = currentElement.children() ?? []
-        let candidateTitles = children.map { element in
-            [element.title(), element.attribute(Attribute<String>(AXAttributeNames.kAXValueAttribute))]
-                .compactMap(\.self)
-        }
+        let reader = MenuNodeReader()
+        let candidateTitles = children.map { reader.read($0, as: .leaf).candidateTitles }
         let matchingIndexes = Self.menuItemMatchIndexes(
             named: component,
             candidateTitles: candidateTitles)
@@ -251,6 +249,8 @@ extension MenuService {
         named name: String,
         candidateTitles: [[String]]) -> [Int]
     {
+        let exact = candidateTitles.indices.filter { candidateTitles[$0].first == name }
+        guard exact.isEmpty else { return exact }
         let normalizedTarget = normalizedMenuTitle(name)
         return candidateTitles.indexed().compactMap { index, titles in
             titles.contains { title in

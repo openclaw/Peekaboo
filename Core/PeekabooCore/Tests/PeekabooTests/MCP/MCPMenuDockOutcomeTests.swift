@@ -1,6 +1,6 @@
 import CoreGraphics
 import Foundation
-import PeekabooAutomationKit
+@_spi(Testing) import PeekabooAutomationKit
 import PeekabooFoundation
 import TachikomaMCP
 import Testing
@@ -878,6 +878,36 @@ struct MCPMenuDockOutcomeTests {
         #expect(receipt["window_id"] == nil)
     }
 }
+
+#if DEBUG
+extension MCPMenuDockOutcomeTests {
+    @Test
+    func `named menu ambiguity returns both paths before dispatch`() async throws {
+        let applications = MenuGenerationApplicationService(generations: [7], processIdentifier: 42)
+        let menu = MenuService(applicationService: applications)
+        let items = ["Open…", "Open..."].map { MenuItem(title: $0, path: "File > \($0)") }
+        menu.seedMenuCacheForTesting(
+            appId: "PID:42",
+            expiresAt: .distantFuture,
+            structure: MenuStructure(application: Self.menuStructure().application, menus: []))
+        menu.observedMenusForTesting = [Menu(title: "File", items: items)]
+        let context = await Self.makeContext(menu: menu, applications: applications, executionPolicy: .backgroundOnly)
+        let response = try await context.execute(
+            tool: MenuTool(context: context),
+            arguments: ToolArguments(raw: ["action": "click", "app": "Fixture", "item": "Open"]))
+
+        #expect(response.isError)
+        #expect(response.meta?.objectValue?["mutation_dispatched"] == .bool(false))
+        #expect(response.meta?.objectValue?["retry_safe"] == .bool(true))
+        guard case let .text(message, _, _)? = response.content.first else {
+            Issue.record("Expected menu ambiguity guidance")
+            return
+        }
+        #expect(message.contains("File > Open…"))
+        #expect(message.contains("File > Open..."))
+    }
+}
+#endif
 
 enum ForegroundMenuFailure: CaseIterable, Sendable {
     case generic

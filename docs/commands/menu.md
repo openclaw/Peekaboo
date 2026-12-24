@@ -12,8 +12,20 @@ read_when:
 ## Subcommands
 | Subcommand | Purpose | Key options |
 | --- | --- | --- |
-| `click` | Activate an application menu item via `--item` (single-level) or `--path "File > Export > PDF"`. | Background delivery requires `--app` or `--pid`; `--foreground` explicitly permits the frontmost app fallback and focus options. Paths are normalized automatically if you accidentally pass a `'>'` string to `--item`. |
+| `click` | Activate an application menu item by name with `--item` or `--path "File > Export > PDF"`. | Background delivery requires `--app` or `--pid`; `--foreground` explicitly permits the frontmost app fallback and focus options. Paths are normalized automatically if you accidentally pass a `'>'` string to `--item`. |
 | `list` | Dump the menu tree for a specific app (optionally showing disabled items). | Same target flags as `click`, plus `--include-disabled`; remains background unless `--foreground` is explicit. |
+
+## Choosing a menu item
+
+`peekaboo menu click --app TextEdit --item Open` finds `File > Open…` when there is no exact `Open`.
+Peekaboo checks the whole menu tree for an exact title first. Only when none exists does it ignore
+case, accents, accelerators, and ellipses. `Save As…` stays distinct from `Save`. If a menu scan hits
+a limit, use the exact title or an explicit path. Peekaboo needs a complete scan to use a normalized name.
+
+If several items match, Peekaboo refuses before opening a menu. Copy one of the suggested paths
+into `--path`, keeping its spelling and punctuation. For example, `--path "File > Open…"` and
+`--path "File > Open..."` pick different siblings. Each path component prefers an exact title.
+Identical siblings cannot be distinguished by path. Select those manually.
 
 ## Checking a click
 
