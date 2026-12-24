@@ -43,7 +43,9 @@ special key, and clear stroke, even with the default zero delay. An already-star
 cleanup. Cancelling during a delay after a focus click or keystroke reports indeterminate delivery.
 This includes the wait after the final character. All characters may have been sent without confirming the
 field's contents. A synthetic clear counts as two input units (Cmd+A and Delete).
-Observe the field before retrying to avoid replaying the accepted prefix.
+The legacy SDK and Bridge host retain the dispatched count. A Bridge client that disconnects before
+receiving the reply reports a lost response without a count. Observe the field before retrying to avoid
+replaying the accepted prefix.
 
 ## Key options
 | Flag | Description |
