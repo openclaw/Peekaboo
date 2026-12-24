@@ -1527,6 +1527,36 @@ private struct ReasoningReplayTarget {
                 self.allowsLegacyUnknown = !LanguageModel.Anthropic.isFable(modelId: anthropicProvider.modelId)
                 return
             }
+            var registeredIDs = [selected.modelId]
+            if adapter.modelId != selected.modelId {
+                registeredIDs.append(adapter.modelId)
+            }
+            for modelId in registeredIDs {
+                guard let parsed = ProviderParser.parse(modelId) else {
+                    continue
+                }
+                if let registeredProvider = CustomProviderRegistry.shared.get(parsed.provider),
+                   registeredProvider.kind == .anthropic
+                {
+                    self.provider = "custom-anthropic"
+                    self.modelId = parsed.model
+                    self.baseURL = registeredProvider.baseURL
+                    self.allowsReasoningBoundaries = true
+                    self.allowsLegacyUnknown = !LanguageModel.Anthropic.isFable(modelId: parsed.model)
+                    return
+                }
+                if Self.isAnthropicCustomProvider(
+                    providerID: parsed.provider,
+                    peekabooConfiguration: peekabooConfiguration)
+                {
+                    self.provider = "custom-anthropic"
+                    self.modelId = modelId
+                    self.baseURL = adapter.baseURL
+                    self.allowsReasoningBoundaries = true
+                    self.allowsLegacyUnknown = !LanguageModel.Anthropic.isFable(modelId: modelId)
+                    return
+                }
+            }
             if let compatibleProvider = adapter as? AnthropicCompatibleProvider {
                 self.provider = "anthropic-compatible"
                 self.modelId = compatibleProvider.modelId
@@ -1538,37 +1568,17 @@ private struct ReasoningReplayTarget {
             if let identity = adapter as? any PeekabooCustomProviderIdentityProviding,
                identity.providerTypeIdentity == "anthropic"
             {
+                guard PeekabooAgentService.canonicalEndpointIdentity(adapter.baseURL) != nil else {
+                    return nil
+                }
                 self.provider = "custom-anthropic"
                 self.modelId = adapter.modelId
                 self.baseURL = adapter.baseURL
                 self.allowsReasoningBoundaries = true
-                self.allowsLegacyUnknown = !LanguageModel.Anthropic.isFable(modelId: adapter.modelId)
+                self.allowsLegacyUnknown = false
                 return
             }
-            guard let parsed = ProviderParser.parse(adapter.modelId) else {
-                return nil
-            }
-            if let registeredProvider = CustomProviderRegistry.shared.get(parsed.provider),
-               registeredProvider.kind == .anthropic
-            {
-                self.provider = "custom-anthropic"
-                self.modelId = parsed.model
-                self.baseURL = registeredProvider.baseURL
-                self.allowsReasoningBoundaries = true
-                self.allowsLegacyUnknown = !LanguageModel.Anthropic.isFable(modelId: parsed.model)
-                return
-            }
-            guard Self.isAnthropicCustomProvider(
-                providerID: parsed.provider,
-                peekabooConfiguration: peekabooConfiguration)
-            else {
-                return nil
-            }
-            self.provider = "custom-anthropic"
-            self.modelId = adapter.modelId
-            self.baseURL = adapter.baseURL
-            self.allowsReasoningBoundaries = true
-            self.allowsLegacyUnknown = !LanguageModel.Anthropic.isFable(modelId: adapter.modelId)
+            return nil
         default:
             return nil
         }

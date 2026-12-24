@@ -949,6 +949,81 @@ extension PeekabooAgentServiceTests {
 
     @Test
     @MainActor
+    func `Streaming resume keeps registry Anthropic thinking through a resolved compatible adapter`() throws {
+        let tempHome = FileManager.default.temporaryDirectory
+            .appendingPathComponent("peekaboo-registry-compat-\(UUID().uuidString)", isDirectory: true)
+        let profileDir = tempHome.appendingPathComponent(".tachikoma", isDirectory: true)
+        try FileManager.default.createDirectory(at: profileDir, withIntermediateDirectories: true)
+        try """
+        {
+          "customProviders": {
+            "claude-proxy": {
+              "type": "anthropic",
+              "options": {
+                "baseURL": "https://proxy.anthropic.example/v1",
+                "apiKey": "test-key"
+              }
+            }
+          }
+        }
+        """.write(to: profileDir.appendingPathComponent("config.json"), atomically: true, encoding: .utf8)
+
+        let previousProfileDirectoryName = TachikomaConfiguration.profileDirectoryName
+        TachikomaConfiguration.profileDirectoryName = profileDir.path
+        CustomProviderRegistry.shared.loadFromProfile()
+        defer {
+            try? "{}".write(
+                to: profileDir.appendingPathComponent("config.json"),
+                atomically: true,
+                encoding: .utf8)
+            CustomProviderRegistry.shared.loadFromProfile()
+            TachikomaConfiguration.profileDirectoryName = previousProfileDirectoryName
+            try? FileManager.default.removeItem(at: tempHome)
+        }
+
+        let selected = CapturingRequestProvider(
+            modelId: "claude-proxy/claude-opus-4-7",
+            baseURL: "https://proxy.anthropic.example/v1")
+        let resolved = try AnthropicCompatibleProvider(
+            modelId: "claude-opus-4-7",
+            baseURL: "https://proxy.anthropic.example/v1",
+            configuration: TachikomaConfiguration(loadFromEnvironment: false),
+            apiKey: "test-key",
+            reasoningProvider: "custom-anthropic",
+            reasoningBaseURL: "https://proxy.anthropic.example/v1")
+        let endpointIdentity = try #require(
+            PeekabooAgentService.canonicalEndpointIdentity("https://proxy.anthropic.example/v1"))
+        let sanitized = [
+            ModelMessage(role: .assistant, content: [.text("visible reply")]),
+            ModelMessage(
+                role: .assistant,
+                content: [.text("private signed thinking")],
+                channel: .thinking,
+                metadata: .init(customData: [
+                    "anthropic.thinking.type": "thinking",
+                    "anthropic.thinking.model": "claude-opus-4-7",
+                    "anthropic.thinking.signature": "sig-private",
+                    "tachikoma.reasoning.provider": "custom-anthropic",
+                    "tachikoma.reasoning.model": "claude-opus-4-7",
+                    "tachikoma.reasoning.base_url": endpointIdentity,
+                ])),
+            ModelMessage(
+                role: .assistant,
+                content: [.text("")],
+                metadata: .init(customData: ["tachikoma.internal.boundary": "reasoning_only"])),
+        ].sanitizedForProviderContext(
+            model: .custom(provider: selected),
+            configuration: TachikomaConfiguration(loadFromEnvironment: false),
+            peekabooConfiguration: nil,
+            provider: resolved)
+        #expect(sanitized.contains { $0.channel == .thinking })
+        #expect(sanitized.contains {
+            $0.metadata?.customData?["tachikoma.internal.boundary"] == "reasoning_only"
+        })
+    }
+
+    @Test
+    @MainActor
     func `Streaming SDK resume HTTP drop posts no thinking`() async throws {
         guard let dumpURL = ProcessInfo.processInfo.environment["PEEKABOO_PROOF_DUMP_DROP"] else {
             return
