@@ -401,6 +401,7 @@ public final class TypeService {
         typingDelay: Int,
         snapshotId: String?) async throws -> DesktopActionOutcome
     {
+        var focus: UIInputExecutionResult?
         if let target {
             var elementFound = false
             var elementFrame: CGRect?
@@ -426,30 +427,49 @@ public final class TypeService {
 
             if elementFound {
                 if let elementId {
-                    _ = try await self.clickService.clickOwned(
+                    focus = try await self.clickService.clickOwned(
                         target: .elementId(elementId),
                         clickType: .single,
                         snapshotId: snapshotId)
                 } else if let frame = elementFrame {
                     let center = CGPoint(x: frame.midX, y: frame.midY)
                     let adjusted = try await self.resolveAdjustedPoint(center, snapshotId: snapshotId)
-                    _ = try await self.clickService.clickOwned(
+                    focus = try await self.clickService.clickOwned(
                         target: .coordinates(adjusted),
                         clickType: .single,
                         snapshotId: snapshotId)
                 }
-
-                try await Task.sleep(for: .milliseconds(100))
             } else {
                 throw NotFoundError.element(target)
             }
         }
 
-        let clear = clearExisting ? try await self.clearCurrentField() : TypeActionDispatchSummary.noChange
-        try await self.typeTextWithDelay(
-            text,
-            delay: TimeInterval(typingDelay) / 1000.0,
-            priorEmittedUnitCount: clear.dispatchedUnitCount)
+        do {
+            if target != nil {
+                try await Task.sleep(for: .milliseconds(100))
+            }
+            let clear = clearExisting ? try await self.clearCurrentField() : TypeActionDispatchSummary.noChange
+            try await self.typeTextWithDelay(
+                text,
+                delay: TimeInterval(typingDelay) / 1000.0,
+                priorEmittedUnitCount: clear.dispatchedUnitCount)
+        } catch {
+            guard let focus = focus?.outcome, focus.dispatchState.mutationDispatched else { throw error }
+            var sequence = DesktopActionSequenceAccumulator()
+            sequence.record(.reportedOutcome(focus, defaultDispatchedUnitCount: .one))
+            let typingError = error as? InputDeliveryIndeterminateError
+            if let typingError {
+                sequence.record(.outcome(typingError.desktopActionFailure(delivery: nil).outcome))
+            } else if let failure = error as? DesktopActionFailure {
+                sequence.record(.outcome(failure.outcome))
+            }
+            let prefix = sequence.successResolution()
+            throw InputDeliveryIndeterminateError(
+                operation: .type,
+                emittedUnitCount: prefix.mutationDisposition.unitCount?.rawValue,
+                causeDescription: typingError?.causeDescription ?? error.localizedDescription,
+                delivery: prefix.outcome?.delivery)
+        }
 
         self.logger.debug("Successfully typed \(text.count) characters")
         return .dispatchedUnverified(
@@ -970,14 +990,10 @@ extension TypeService {
                     emittedUnitCount: priorEmittedUnitCount > 0 ? priorEmittedUnitCount : nil)
             }
         }
-        do {
-            try await Task.sleep(for: .milliseconds(50))
-        } catch {
-            throw Self.indeterminateDeliveryError(
-                from: error,
-                emittedUnitCount: priorEmittedUnitCount + 1,
-                delivery: fallbackDelivery)
-        }
+        try await Self.waitAfterDispatch(
+            for: .milliseconds(50),
+            emittedUnitCount: priorEmittedUnitCount + 1,
+            delivery: fallbackDelivery)
 
         do {
             try await self.validateDelivery(
@@ -1013,14 +1029,10 @@ extension TypeService {
                     delivery: fallbackDelivery)
             }
         }
-        do {
-            try await Task.sleep(for: .milliseconds(50))
-        } catch {
-            throw Self.indeterminateDeliveryError(
-                from: error,
-                emittedUnitCount: priorEmittedUnitCount + 2,
-                delivery: fallbackDelivery)
-        }
+        try await Self.waitAfterDispatch(
+            for: .milliseconds(50),
+            emittedUnitCount: priorEmittedUnitCount + 2,
+            delivery: fallbackDelivery)
         return TypeActionDispatchSummary.dispatched(
             delivery: fallbackDelivery,
             keyPressCount: 2,
@@ -1064,15 +1076,31 @@ extension TypeService {
             delivery: .init(mechanism: .globalEvents, mode: .foreground))
     }
 
+    private static func waitAfterDispatch(
+        for duration: Duration,
+        emittedUnitCount: Int,
+        delivery: DesktopActionOutcome.Delivery) async throws
+    {
+        do {
+            try await Task.sleep(for: duration)
+        } catch {
+            throw self.indeterminateDeliveryError(from: error, emittedUnitCount: emittedUnitCount, delivery: delivery)
+        }
+    }
+
     private func typeTextWithDelay(_ text: String, delay: TimeInterval, priorEmittedUnitCount: Int) async throws {
+        let delivery = DesktopActionOutcome.Delivery(mechanism: .globalEvents, mode: .foreground)
         for (index, char) in text.enumerated() {
             _ = try await self.typeCharacter(
                 char,
                 priorEmittedUnitCount: priorEmittedUnitCount + index,
-                keyboardDelivery: .init(mechanism: .globalEvents, mode: .foreground))
+                keyboardDelivery: delivery)
 
             if delay > 0 {
-                try await Task.sleep(for: .seconds(delay))
+                try await Self.waitAfterDispatch(
+                    for: .seconds(delay),
+                    emittedUnitCount: priorEmittedUnitCount + index + 1,
+                    delivery: delivery)
             }
         }
     }

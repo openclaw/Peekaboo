@@ -733,7 +733,7 @@ private enum TypeDeliveryTestError: LocalizedError {
 }
 
 @MainActor
-private final class RecordingTypeAutomationElementResolver: AutomationElementResolving {
+final class RecordingTypeAutomationElementResolver: AutomationElementResolving {
     private(set) var detectedResolutionCount = 0
     private(set) var queryResolutionCount = 0
 
