@@ -31,7 +31,7 @@ jobs:
       statuses: read
       pull-requests: write
     # Fleet compatibility tag (v1 >= 1.11.4: zippered runtime validation, legacy appcast builds).
-    uses: openclaw/release-workflows/.github/workflows/release-sparkle-app.yml@v1
+    uses: openclaw/release-workflows/.github/workflows/release-sparkle-app.yml@e8219d04aef4d5ce2257d8adb1625da9b6de3339 # v1.15.0
     with:
       version: ${{ inputs.version || github.ref_name }}
       require-signed-tag: true
