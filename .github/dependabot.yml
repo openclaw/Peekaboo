@@ -15,12 +15,6 @@ updates:
         patterns:
           - "*"
 
-  - package-ecosystem: swift
-    directory: /
-    schedule:
-      interval: weekly
-    cooldown:
-      default-days: 7
-    ignore:
-      # Update the exact Swift pin and the AXorcist submodule together.
-      - dependency-name: github.com/openclaw/axorcist
+# Swift updates use coordinated manifest and consumer lockfile changes.
+# The root manifest has no tracked lockfile for a Dependabot Swift updater.
+# Apply a seven-day release age to routine public Swift updates.
