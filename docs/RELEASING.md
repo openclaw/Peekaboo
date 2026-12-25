@@ -58,10 +58,10 @@ asset URLs and checksums. Review and merge the Actions-created appcast closeout
 PR, verify the feed on main, and follow the existing post-release `Unreleased`
 changelog convention. Publication is not complete while that PR is unmerged.
 
-The caller uses the fleet `release-workflows@v1` tag. Keep the zippered macOS runtime
-validation and legacy appcast build numbers introduced in 1.11.4
-(`openclaw/release-workflows#75` and #76). Before merging a Sparkle update,
-check that the tag accepts the new version and pins the checksum of its signing tools.
+The caller pins a reviewed release-workflows commit. The pinned revision includes
+zippered macOS runtime validation (`openclaw/release-workflows#75`) and legacy
+appcast build numbers (#76). Before merging a Sparkle update, check that the pinned
+commit accepts the new version and verifies the checksum of its signing tools.
 Keep the Mac and workspace locks, the embedded framework check and the workflow's
 `sparkle-version` in sync. Run `bash scripts/test-release-package-resolution.sh` to check them.
 

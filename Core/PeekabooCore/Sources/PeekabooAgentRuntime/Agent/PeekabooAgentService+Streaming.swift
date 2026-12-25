@@ -224,15 +224,22 @@ extension PeekabooAgentService {
             let output: StreamProcessingOutput
             do {
                 output = try await self.withAgentPhaseTiming(.providerStream, stepIndex: stepIndex) {
-                    let streamResult = try await streamText(
+                    let messages = self.providerRequestMessages(
+                        state.messages,
                         model: configuration.model,
                         provider: configuration.provider,
-                        messages: self.providerRequestMessages(
-                            state.messages,
-                            model: configuration.model,
-                            provider: configuration.provider),
+                        configuration: resolvedConfiguration,
+                        initialMessages: initialMessages)
+                    let provider = SingleStepAnthropicAdapter.forRequest(
+                        provider: configuration.provider,
+                        messages: messages)
+                    let streamResult = try await streamText(
+                        model: configuration.model,
+                        provider: provider,
+                        messages: messages,
                         tools: configuration.tools.isEmpty ? nil : configuration.tools,
-                        settings: self.generationSettings(for: configuration.model))
+                        settings: self.generationSettings(for: configuration.model),
+                        maxSteps: 1)
                     return try await self.collectStreamOutput(
                         from: streamResult,
                         model: configuration.model,
@@ -677,7 +684,8 @@ extension PeekabooAgentService {
         var customData: [String: String] = if let target = ReasoningReplayTarget(
             model: model,
             configuration: configuration,
-            peekabooConfiguration: peekabooConfiguration)
+            peekabooConfiguration: peekabooConfiguration,
+            provider: provider)
         {
             {
                 var metadata = [
@@ -1346,12 +1354,55 @@ extension PeekabooAgentService {
 }
 
 @available(macOS 14.0, *)
+private struct SingleStepAnthropicAdapter: ModelProvider {
+    let provider: any ModelProvider
+    let verifiedMessages: [ModelMessage]
+
+    var modelId: String {
+        self.provider.modelId
+    }
+
+    var baseURL: String? {
+        self.provider.baseURL
+    }
+
+    var apiKey: String? {
+        self.provider.apiKey
+    }
+
+    var capabilities: ModelCapabilities {
+        self.provider.capabilities
+    }
+
+    static func forRequest(provider: any ModelProvider, messages: [ModelMessage]) -> any ModelProvider {
+        guard provider is AnthropicProvider || provider is AnthropicCompatibleProvider ||
+            (provider as? any PeekabooCustomProviderIdentityProviding)?.providerTypeIdentity == "anthropic",
+            messages.contains(where: { $0.channel == .thinking })
+        else { return provider }
+        return Self(provider: provider, verifiedMessages: messages)
+    }
+
+    func generateText(request: ProviderRequest) async throws -> ProviderResponse {
+        try await self.provider.generateText(request: request)
+    }
+
+    func streamText(request: ProviderRequest) async throws -> AsyncThrowingStream<TextStreamDelta, any Error> {
+        try await self.provider.streamText(request: ProviderRequest(
+            messages: self.verifiedMessages,
+            tools: request.tools,
+            settings: request.settings,
+            outputFormat: request.outputFormat))
+    }
+}
+
+@available(macOS 14.0, *)
 extension [ModelMessage] {
     func sanitizedForProviderContext(
         model: LanguageModel,
         configuration: TachikomaConfiguration,
         peekabooConfiguration: ConfigurationManager? = nil,
-        provider: (any ModelProvider)? = nil)
+        provider: (any ModelProvider)? = nil,
+        initialMessages: [ModelMessage]? = nil)
         -> [ModelMessage]
     {
         let target = ReasoningReplayTarget(
@@ -1359,6 +1410,14 @@ extension [ModelMessage] {
             configuration: configuration,
             peekabooConfiguration: peekabooConfiguration,
             provider: provider)
+        let blockedIDs: Set<String> = if let provider, let target, !target.acceptsSavedThinking(
+            model: model,
+            provider: provider)
+        {
+            Set((initialMessages ?? self).map(\.id))
+        } else {
+            []
+        }
         var previousSourceWasRetainedThinking = false
         var sanitizedMessages: [ModelMessage] = []
         sanitizedMessages.reserveCapacity(self.count)
@@ -1379,7 +1438,7 @@ extension [ModelMessage] {
                 previousSourceWasRetainedThinking = false
                 continue
             }
-            guard let target else {
+            guard let target, !blockedIDs.contains(message.id) else {
                 previousSourceWasRetainedThinking = false
                 continue
             }
@@ -1387,6 +1446,9 @@ extension [ModelMessage] {
             let shouldKeep = target.matches(customData) ||
                 (target.allowsLegacyUnknown &&
                     customData["anthropic.thinking.model"] == nil &&
+                    customData["tachikoma.reasoning.provider"] == nil &&
+                    customData["tachikoma.reasoning.model"] == nil &&
+                    customData["tachikoma.reasoning.base_url"] == nil &&
                     customData["anthropic.thinking.type"] != nil)
             if shouldKeep {
                 sanitizedMessages.append(message)
@@ -1452,6 +1514,7 @@ private struct ReasoningReplayTarget {
     let baseURL: String?
     let allowsReasoningBoundaries: Bool
     let allowsLegacyUnknown: Bool
+    private var requiresSignature = false
     private var verifiedEndpointIdentity: String?
 
     init?(
@@ -1465,15 +1528,17 @@ private struct ReasoningReplayTarget {
         case let .anthropic(anthropicModel):
             self.provider = "anthropic"
             self.modelId = anthropicModel.modelId
-            self.baseURL = configuration.getBaseURL(for: .anthropic) ?? Provider.anthropic.defaultBaseURL
+            self.baseURL = (provider as? AnthropicProvider)?.baseURL ??
+                configuration.getBaseURL(for: .anthropic) ?? Provider.anthropic.defaultBaseURL
             self.allowsReasoningBoundaries = true
-            self.allowsLegacyUnknown = !LanguageModel.Anthropic.isFable(modelId: anthropicModel.modelId)
+            self.allowsLegacyUnknown = self.baseURL == Provider.anthropic.defaultBaseURL &&
+                !LanguageModel.Anthropic.isFable(modelId: anthropicModel.modelId)
         case let .anthropicCompatible(modelId, baseURL):
             self.provider = "anthropic-compatible"
             self.modelId = modelId
-            self.baseURL = baseURL
+            self.baseURL = (provider as? AnthropicCompatibleProvider)?.baseURL ?? baseURL
             self.allowsReasoningBoundaries = true
-            self.allowsLegacyUnknown = !LanguageModel.Anthropic.isFable(modelId: modelId)
+            self.allowsLegacyUnknown = false
         case let .openRouter(modelId):
             self.provider = "openrouter"
             self.modelId = modelId
@@ -1512,67 +1577,68 @@ private struct ReasoningReplayTarget {
             self.allowsReasoningBoundaries = true
             self.allowsLegacyUnknown = false
             self.verifiedEndpointIdentity = replayIdentity
-        case let .custom(provider):
-            if let anthropicProvider = provider as? AnthropicProvider {
+        case let .custom(selected):
+            let adapter = provider ?? selected
+            let identity = adapter as? any PeekabooCustomProviderIdentityProviding
+            guard adapter is AnthropicProvider || adapter is AnthropicCompatibleProvider ||
+                identity?.providerTypeIdentity == "anthropic",
+                let endpoint = PeekabooAgentService.canonicalEndpointIdentity(adapter.baseURL)
+            else { return nil }
+
+            self.verifiedEndpointIdentity = endpoint
+            self.modelId = adapter.modelId
+            self.baseURL = adapter.baseURL
+            if adapter is AnthropicProvider {
                 self.provider = "anthropic"
-                self.modelId = anthropicProvider.modelId
-                self.baseURL = anthropicProvider.baseURL ?? Provider.anthropic.defaultBaseURL
-                self.allowsReasoningBoundaries = true
-                self.allowsLegacyUnknown = !LanguageModel.Anthropic.isFable(modelId: anthropicProvider.modelId)
-                return
-            }
-            if let compatibleProvider = provider as? AnthropicCompatibleProvider {
-                self.provider = "anthropic-compatible"
-                self.modelId = compatibleProvider.modelId
-                self.baseURL = compatibleProvider.baseURL
-                self.allowsReasoningBoundaries = true
-                self.allowsLegacyUnknown = !LanguageModel.Anthropic.isFable(modelId: compatibleProvider.modelId)
-                return
-            }
-            guard let parsed = ProviderParser.parse(provider.modelId) else {
-                return nil
-            }
-            if let registeredProvider = CustomProviderRegistry.shared.get(parsed.provider),
-               registeredProvider.kind == .anthropic
-            {
+            } else if adapter is AnthropicCompatibleProvider {
+                if let parsed = ProviderParser.parse(selected.modelId),
+                   parsed.model == adapter.modelId,
+                   let registered = CustomProviderRegistry.shared.get(parsed.provider),
+                   registered.kind == .anthropic,
+                   PeekabooAgentService.canonicalEndpointIdentity(registered.baseURL) == endpoint
+                {
+                    self.provider = "custom-anthropic"
+                } else {
+                    self.provider = "anthropic-compatible"
+                }
+            } else {
                 self.provider = "custom-anthropic"
-                self.modelId = parsed.model
-                self.baseURL = registeredProvider.baseURL
-                self.allowsReasoningBoundaries = true
-                self.allowsLegacyUnknown = !LanguageModel.Anthropic.isFable(modelId: parsed.model)
-                return
+                let configured = identity.flatMap { peekabooConfiguration?.getCustomProvider(id: $0.providerID) }
+                self.requiresSignature = configured?.enabled != true || configured?.type != .anthropic ||
+                    PeekabooAgentService.canonicalEndpointIdentity(configured?.options.baseURL) != endpoint
             }
-            guard Self.isAnthropicCustomProvider(
-                providerID: parsed.provider,
-                peekabooConfiguration: peekabooConfiguration)
-            else {
-                return nil
-            }
-            self.provider = "custom-anthropic"
-            self.modelId = provider.modelId
-            self.baseURL = provider.baseURL
             self.allowsReasoningBoundaries = true
-            self.allowsLegacyUnknown = !LanguageModel.Anthropic.isFable(modelId: provider.modelId)
+            self.allowsLegacyUnknown = false
         default:
             return nil
         }
     }
 
-    private static func isAnthropicCustomProvider(
-        providerID: String,
-        peekabooConfiguration: ConfigurationManager?)
-        -> Bool
-    {
-        if CustomProviderRegistry.shared.get(providerID)?.kind == .anthropic {
-            return true
+    func acceptsSavedThinking(model: LanguageModel, provider: any ModelProvider) -> Bool {
+        switch model {
+        case .custom, .ollama:
+            true
+        default:
+            PeekabooAgentService.providerMatchesModel(model, provider: provider) &&
+                provider.modelId == self.modelId &&
+                PeekabooAgentService.canonicalEndpointIdentity(provider.baseURL) == self.endpointIdentity
         }
-        return peekabooConfiguration?.getCustomProvider(id: providerID)?.type == .anthropic
     }
 
     func matches(_ customData: [String: String]) -> Bool {
-        customData["tachikoma.reasoning.provider"] == self.provider &&
-            customData["tachikoma.reasoning.model"] == self.modelId &&
-            customData["tachikoma.reasoning.base_url"] == self.endpointIdentity
+        guard let endpointIdentity,
+              customData["tachikoma.reasoning.provider"] == self.provider,
+              customData["tachikoma.reasoning.model"] == self.modelId,
+              customData["anthropic.thinking.model"].map({ $0 == self.modelId }) ?? true,
+              customData["tachikoma.reasoning.base_url"] == endpointIdentity
+        else {
+            return false
+        }
+        if self.provider == "custom-anthropic" || self.provider == "anthropic-compatible" {
+            return customData["anthropic.thinking.signature"]?.isEmpty == false ||
+                (!self.requiresSignature && customData["anthropic.thinking.type"] == "redacted_thinking")
+        }
+        return true
     }
 
     var endpointIdentity: String? {

@@ -604,8 +604,11 @@ struct MCPSpecificToolTests {
         }
     }
 
-    @Test(AuthorityTestIsolation(), arguments: [false, true])
-    func `Agent dry run cannot resume a saved session`(explicitID: Bool) async throws {
+    @Test(AuthorityTestIsolation(), arguments: [false, true], [false, true])
+    func `Agent resume filters custom provider history and refuses dry runs`(
+        explicitID: Bool,
+        dryRun: Bool) async throws
+    {
         let provider = EventRenderingProvider(streaming: false, usesTool: false)
         let configuration = try #require(TachikomaConfiguration.default)
         configuration.setProviderFactoryOverride { _, _ in provider }
@@ -615,7 +618,17 @@ struct MCPSpecificToolTests {
             id: "saved",
             modelName: "synthetic-model",
             toolExecutionPolicy: .backgroundOnly,
-            messages: [.system("system"), .user("original task")],
+            messages: [
+                .system("system"), .user("original task"),
+                .init(role: .assistant, content: [.text("thinking")], channel: .thinking),
+                .init(
+                    role: .assistant, content: [.text("")],
+                    metadata: .init(customData: ["tachikoma.internal.boundary": "reasoning_only"])),
+                .init(role: .assistant, content: [
+                    .reasoning(.init(id: "private-opaque", encryptedContent: "fixture")),
+                    .text("visible reply"),
+                ]),
+            ],
             metadata: SessionMetadata(),
             createdAt: Date(),
             updatedAt: Date())
@@ -637,9 +650,17 @@ struct MCPSpecificToolTests {
             files: base.files,
             clipboard: ScriptedClipboardService(),
             browser: base.browser)
+        try services.configuration.addCustomProvider(
+            .init(
+                name: "Fixture", type: .openai,
+                options: .init(baseURL: "https://example.test/v1", apiKey: "fixture"),
+                models: ["claude-opus-4-7": .init(name: "Fixture", supportsTools: true)]),
+            id: "proxy")
         services.agent = try AuthorityTestSupport.agent(services: services, sessionManager: manager)
         let context = MCPToolContext(services: services)
-        var fields: [String: Value] = ["task": "preview", "dry_run": true, "model": "gpt-5.5"]
+        var fields: [String: Value] = [
+            "task": "continue", "dry_run": .bool(dryRun), "model": "proxy/claude-opus-4-7",
+        ]
         if explicitID {
             fields["resumeSession"] = .string(session.id)
         } else {
@@ -648,6 +669,15 @@ struct MCPSpecificToolTests {
         let response = try await context.execute(
             tool: MCPAgentTool(context: context),
             arguments: .init(value: .object(fields)))
+
+        if !dryRun {
+            #expect(!response.isError)
+            let call = try #require(provider.requests.value.first)
+            #expect(call.method == "generate")
+            let assistant = call.request.messages.filter { $0.role == .assistant }
+            #expect(assistant.map(\.content) == [[.text("visible reply")]])
+            return
+        }
 
         #expect(response.isError)
         guard case let .text(message, _, _) = response.content.first else {

@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `menu click --item Open` and MCP `menu` now find `Open…` when no exact `Open` exists. Ambiguous names stop before opening a menu and show the full paths you can use. Thanks @SebTardif! #1326.
 - `menubar list` now finds the helper bundled with Peekaboo.app. The standalone CLI uses the system window list when the helper is absent. #1325.
-- Keep saved reasoning out of requests to custom OpenAI-compatible providers when resuming an agent session, even if the model name contains `claude`. Thanks @SebTardif!
+- Resuming an agent session keeps private thinking and encrypted reasoning out of requests to custom OpenAI-compatible and unrecognized providers, even when streaming. Matching Anthropic adapters keep signed thinking. Thanks @SebTardif! #1323, #1329.
 
 ## 4.11.1 - 2026-12-23
 
