@@ -60,7 +60,11 @@ changelog convention. Publication is not complete while that PR is unmerged.
 
 The caller pins a reviewed release-workflows commit. The pinned revision includes
 zippered macOS runtime validation (`openclaw/release-workflows#75`) and legacy
-appcast build numbers (#76).
+appcast build numbers (#76). Before merging a Sparkle update, check that the pinned
+commit accepts the new version and verifies the checksum of its signing tools.
+Keep the Mac and workspace locks, the embedded framework check and the workflow's
+`sparkle-version` in sync. Run `bash scripts/test-release-package-resolution.sh` to check them.
+
 `npm-publish.yml` must keep its filename: the trusted publisher for
 `@steipete/peekaboo` names it. No npm token is needed.
 

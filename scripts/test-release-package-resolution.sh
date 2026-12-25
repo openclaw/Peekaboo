@@ -5,8 +5,8 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 WORKSPACE_LOCK="$ROOT_DIR/Apps/Peekaboo.xcworkspace/xcshareddata/swiftpm/Package.resolved"
 MAC_LOCK="$ROOT_DIR/Apps/Mac/Package.resolved"
-EXPECTED_SPARKLE_VERSION=2.10.1
-EXPECTED_SPARKLE_REVISION=ab7d71291238df6e0492143b120c9b696a35f603
+EXPECTED_SPARKLE_VERSION=2.11.1
+EXPECTED_SPARKLE_REVISION=7653e0fd5fedeac1951de8059ca891396f8b808c
 TEST_DIR="$(mktemp -d "${TMPDIR:-/tmp}/peekaboo-release-resolution-test.XXXXXX")"
 trap 'rm -rf "$TEST_DIR"' EXIT
 
@@ -37,6 +37,9 @@ sparkle_pin="$(jq -r \
   "$WORKSPACE_LOCK")"
 [[ "$sparkle_pin" == "$EXPECTED_SPARKLE_VERSION"$'\t'"$EXPECTED_SPARKLE_REVISION" ]] || \
   fail "workspace Sparkle pin changed: ${sparkle_pin:-<missing-or-duplicate>}"
+
+grep -Fxq "      sparkle-version: '$EXPECTED_SPARKLE_VERSION'" "$ROOT_DIR/.github/workflows/release.yml" || \
+  fail 'hosted appcast tools must match the embedded Sparkle version'
 
 lock_mismatches="$(jq -nr --slurpfile workspace "$WORKSPACE_LOCK" --slurpfile mac "$MAC_LOCK" '
   [
