@@ -6,24 +6,14 @@ updates:
       interval: weekly
     cooldown:
       default-days: 7
+    # These workflows pin action revisions in their contract tests.
+    exclude-paths:
+      - ".github/workflows/macos-ci.yml"
+      - ".github/workflows/release-validation.yml"
     groups:
       github-actions:
         patterns:
           - "*"
-
-  - package-ecosystem: npm
-    directory: /
-    schedule:
-      interval: weekly
-    cooldown:
-      default-days: 2
-    groups:
-      npm-minor-and-patch:
-        patterns:
-          - "*"
-        update-types:
-          - minor
-          - patch
 
   - package-ecosystem: swift
     directory: /

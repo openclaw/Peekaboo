@@ -2,7 +2,6 @@
 
 ## Unreleased
 
-- Dependabot waits seven days before proposing GitHub Actions or root Swift updates, and follows the existing two-day npm release age.
 - Peekaboo.app uses Sparkle 2.11.1 to improve safety when applying delta updates and fix resuming updates with an informational notice. #1327.
 - The legacy SDK and Bridge host now report how many input units were sent when `type` is cancelled during a delay after a focus click or keystroke. Thanks @SebTardif! #1328.
 - `menu click --item Open` and MCP `menu` now find `Open…` when no exact `Open` exists. Ambiguous names stop before opening a menu and show the full paths you can use. Thanks @SebTardif! #1326.
