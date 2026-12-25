@@ -1,4 +1,5 @@
 import Foundation
+import PeekabooAgentRuntimeTestSupport
 import PeekabooAutomationKitTestSupport
 import Tachikoma
 import Testing
@@ -7,6 +8,45 @@ import Testing
 
 @MainActor
 struct AgentCompatibleProviderStreamingTests {
+    @Test(AuthorityTestIsolation(), arguments: [false, true])
+    func `Resolved Anthropic endpoint gets matching signed thinking on the wire`(custom: Bool) async throws {
+        let fixture = CompatibleProviderFixture(mode: .valid)
+        let id = UUID().uuidString
+        CompatibleProviderURLProtocol.fixtures.withValue { $0[id] = fixture }
+        defer { CompatibleProviderURLProtocol.fixtures.withValue { $0.removeValue(forKey: id) } }
+        let sessionConfiguration = URLSessionConfiguration.ephemeral
+        sessionConfiguration.protocolClasses = [CompatibleProviderURLProtocol.self]
+        let session = URLSession(configuration: sessionConfiguration)
+        defer { session.invalidateAndCancel() }
+        let configuration = TachikomaConfiguration(loadFromEnvironment: false)
+        configuration.setBaseURL("https://peekaboo-stream-fixture.invalid/\(id)/v1", for: .anthropic)
+        let provider = try AnthropicProvider(
+            model: .fable5, configuration: configuration, authOverride: .apiKey("fixture"), urlSession: session)
+        let model: LanguageModel = custom ? .custom(provider: EventRenderingProvider()) : .anthropic(.fable5)
+        let service = try AuthorityTestSupport.agent(services: AuthorityTestSupport.services())
+        let endpoint = try #require(PeekabooAgentService.canonicalEndpointIdentity(provider.baseURL))
+        let signed = ModelMessage(
+            role: .assistant, content: [.text("native thinking")], channel: .thinking,
+            metadata: .init(customData: [
+                "anthropic.thinking.type": "thinking",
+                "anthropic.thinking.model": provider.modelId,
+                "anthropic.thinking.signature": "native-signature",
+                "tachikoma.reasoning.provider": "anthropic",
+                "tachikoma.reasoning.model": provider.modelId,
+                "tachikoma.reasoning.base_url": endpoint,
+            ]))
+        let loop = PeekabooAgentService.StreamingLoopConfiguration(
+            model: model, provider: provider, tools: [], sessionId: id, eventHandler: nil, enhancementOptions: nil)
+        _ = try await service.runGenerationLoop(
+            configuration: loop, maxSteps: 1,
+            initialMessages: [.user("task"), signed, .assistant("visible"), .user("continue")])
+        let data = try #require(fixture.requests.value.first)
+        let body = try #require(String(data: data, encoding: .utf8))
+        #expect(body.contains("visible"))
+        #expect(body.contains("native-signature"))
+        #expect(body.contains("native thinking"))
+    }
+
     @Test(arguments: CompatibleProviderFixture.Mode.allCases)
     private func `Wire fragments retain Agent dispatch and validation contracts`(mode: CompatibleProviderFixture
         .Mode) async throws
@@ -107,6 +147,13 @@ private final class CompatibleProviderFixture: Sendable {
             requests.append(body)
             return index
         }
+        if request.url?.lastPathComponent == "messages" {
+            return Data("""
+            {"id":"fixture","type":"message","role":"assistant","model":"claude-fable-5",
+             "content":[{"type":"text","text":"Finished."}],"stop_reason":"end_turn",
+             "usage":{"input_tokens":1,"output_tokens":1}}
+            """.utf8)
+        }
         if index > 0 {
             return Data((
                 #"data: {"id":"reply","choices":[{"index":0,"delta":{"content":"Finished."},"# +
@@ -172,7 +219,8 @@ private final class CompatibleProviderURLProtocol: URLProtocol {
                       url: url,
                       statusCode: 200,
                       httpVersion: nil,
-                      headerFields: ["Content-Type": "text/event-stream"])
+                      headerFields: ["Content-Type": url
+                          .lastPathComponent == "messages" ? "application/json" : "text/event-stream"])
             else { throw URLError(.badServerResponse) }
             let data = try fixture.response(to: self.request)
             self.client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)

@@ -87,7 +87,7 @@ extension PeekabooAgentService {
         for model: LanguageModel,
         provider: any ModelProvider) -> String?
     {
-        guard self.providerMatchesModel(model, provider: provider) else { return nil }
+        guard Self.providerMatchesModel(model, provider: provider) else { return nil }
 
         if case let .custom(configuredModel) = model {
             guard let configuredProvider = configuredModel as? any PeekabooCustomProviderIdentityProviding
@@ -127,7 +127,7 @@ extension PeekabooAgentService {
         }
     }
 
-    private func providerMatchesModel(
+    nonisolated static func providerMatchesModel(
         _ model: LanguageModel,
         provider: any ModelProvider) -> Bool
     {

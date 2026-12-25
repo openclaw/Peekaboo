@@ -1,4 +1,5 @@
 import Foundation
+import PeekabooAgentRuntimeTestSupport
 import PeekabooFoundation
 import Tachikoma
 import Testing
@@ -322,15 +323,25 @@ extension PeekabooAgentServiceTests {
                 let provider = ConfigurableReasoningReplayProvider(
                     modelId: "peekaboo-anthropic/claude-fable-5",
                     baseURL: "https://custom.anthropic.example/v1")
+                let model = LanguageModel.custom(provider: AnthropicIdentityProvider(wrapped: provider))
                 let services = self.makeServices()
                 let agentService = try PeekabooAgentService(
                     services: services,
-                    defaultModel: .custom(provider: provider))
+                    defaultModel: model)
+
+                let signed = try Self.savedThinking(modelId: provider.modelId, baseURL: provider.baseURL)
+                let unknown = CapturingRequestProvider(modelId: provider.modelId, baseURL: provider.baseURL)
+                let filtered = agentService.providerRequestMessages(
+                    [signed, Self.reasoningBoundary],
+                    model: model,
+                    provider: unknown,
+                    configuration: TachikomaConfiguration(loadFromEnvironment: false))
+                #expect(filtered.isEmpty)
 
                 _ = try await agentService.executeTask(
                     "Use a tool, then continue.",
                     maxSteps: 2,
-                    model: .custom(provider: provider),
+                    model: model,
                     enhancementOptions: nil)
 
                 let secondRequestMessages = try #require(provider.secondRequestMessages)
@@ -373,7 +384,7 @@ extension PeekabooAgentServiceTests {
         TachikomaConfiguration.profileDirectoryName = profileDir.path
         CustomProviderRegistry.shared.loadFromProfile()
         defer {
-            try? "{}".write(
+            try? #"{"customProviders":{}}"#.write(
                 to: profileDir.appendingPathComponent("config.json"),
                 atomically: true,
                 encoding: .utf8)
@@ -382,11 +393,35 @@ extension PeekabooAgentServiceTests {
             try? FileManager.default.removeItem(at: tempHome)
         }
 
+        let registered = CapturingRequestProvider(modelId: "claude-proxy/claude-opus-4-7")
+        let model = LanguageModel.custom(provider: registered)
+        let registryConfiguration = TachikomaConfiguration(loadFromEnvironment: false)
+        let adapter = try registryConfiguration.makeProvider(for: model)
+        let signed = try Self.savedThinking(modelId: "claude-opus-4-7", baseURL: adapter.baseURL)
+        let messages = [signed, Self.reasoningBoundary]
+        let replay = messages.sanitizedForProviderContext(
+            model: model, configuration: registryConfiguration, provider: adapter)
+        #expect(replay == messages)
+        let sdk = AnthropicIdentityProvider(wrapped: CapturingRequestProvider(
+            modelId: registered.modelId, baseURL: adapter.baseURL))
+        let qualified = try Self.savedThinking(modelId: sdk.modelId, baseURL: sdk.baseURL)
+        let sdkReplay = [signed, qualified].sanitizedForProviderContext(
+            model: model, configuration: registryConfiguration, provider: sdk)
+        #expect(sdkReplay == [qualified])
+
+        for url in [nil, adapter.baseURL] {
+            let unknown = CapturingRequestProvider(modelId: registered.modelId, baseURL: url)
+            let filtered = messages.sanitizedForProviderContext(
+                model: model, configuration: registryConfiguration, provider: unknown)
+            #expect(filtered.isEmpty)
+        }
+
+        let selection = CapturingRequestProvider(modelId: "claude-proxy/claude-fable-5")
         let provider = ConfigurableReasoningReplayProvider(
-            modelId: "claude-proxy/claude-fable-5",
-            baseURL: nil)
+            modelId: "claude-fable-5",
+            baseURL: adapter.baseURL)
         let configuration = TachikomaConfiguration(loadFromEnvironment: false)
-        configuration.setProviderFactoryOverride { _, _ in provider }
+        configuration.setProviderFactoryOverride { _, _ in AnthropicIdentityProvider(wrapped: provider) }
 
         let previousConfiguration = TachikomaConfiguration.default
         TachikomaConfiguration.default = configuration
@@ -398,13 +433,13 @@ extension PeekabooAgentServiceTests {
         defer { sessionStore.cleanup() }
         let agentService = try PeekabooAgentService(
             services: PeekabooServices(),
-            defaultModel: .custom(provider: provider),
+            defaultModel: .custom(provider: selection),
             sessionManager: sessionStore.manager)
 
         _ = try await agentService.executeTask(
             "Use a tool, then continue.",
             maxSteps: 2,
-            model: .custom(provider: provider),
+            model: .custom(provider: selection),
             enhancementOptions: nil)
 
         let secondRequestMessages = try #require(provider.secondRequestMessages)
@@ -525,16 +560,17 @@ extension PeekabooAgentServiceTests {
                 let provider = StreamingReasoningReplayProvider(
                     modelId: "peekaboo-anthropic/claude-fable-5",
                     baseURL: "https://custom.anthropic.example/v1")
+                let model = LanguageModel.custom(provider: AnthropicIdentityProvider(wrapped: provider))
                 let services = self.makeServices()
                 let delegate = CapturingAgentEventDelegate()
                 let agentService = try PeekabooAgentService(
                     services: services,
-                    defaultModel: .custom(provider: provider))
+                    defaultModel: model)
 
                 _ = try await agentService.executeTask(
                     "Use a tool, then continue.",
                     maxSteps: 2,
-                    model: .custom(provider: provider),
+                    model: model,
                     eventDelegate: delegate,
                     enhancementOptions: nil)
 
@@ -720,11 +756,19 @@ extension PeekabooAgentServiceTests {
                     configuration: TachikomaConfiguration(loadFromEnvironment: false),
                     apiKey: "synthetic-only")
                 let selection = CapturingRequestProvider(modelId: "proxy/local-openai/claude-opus-4-7")
-                let signedTurn = ModelMessage(role: .assistant, content: [.text("signed")], channel: .thinking)
+                let signedTurn = try Self.savedThinking(
+                    modelId: anthropic.modelId, baseURL: anthropic.baseURL, provider: "anthropic-compatible")
+                let legacy = ModelMessage(
+                    role: .assistant, content: [.text("unknown origin")], channel: .thinking,
+                    metadata: .init(customData: [
+                        "anthropic.thinking.type": "thinking",
+                        "anthropic.thinking.signature": "unbound",
+                    ]))
                 let compatible = agentService.providerRequestMessages(
-                    [signedTurn],
+                    [signedTurn, legacy, Self.reasoningBoundary],
                     model: .custom(provider: selection),
-                    provider: anthropic)
+                    provider: anthropic,
+                    configuration: TachikomaConfiguration(loadFromEnvironment: false))
                 #expect(compatible == [signedTurn])
 
                 let endpointIdentity = try #require(
@@ -786,6 +830,194 @@ extension PeekabooAgentServiceTests {
                     $0.metadata?.customData?["tachikoma.internal.boundary"] == "reasoning_only"
                 })
             }
+    }
+
+    @Test(AuthorityTestIsolation(), arguments: [false, true], [nil, QueueMode.oneAtATime, .all])
+    @MainActor
+    func `Custom resume filters saved reasoning without changing history`(
+        streaming: Bool,
+        queueMode: QueueMode?) async throws
+    {
+        let provider = CapturingRequestProvider(
+            modelId: "proxy/claude-opus-4-7",
+            baseURL: "https://example.test/v1")
+        let model = LanguageModel.custom(provider: provider)
+        let store = try IsolatedAgentSessionStore()
+        defer { store.cleanup() }
+        let agent = try PeekabooAgentService(
+            services: AuthorityTestSupport.services(),
+            defaultModel: model,
+            sessionManager: store.manager)
+        let thinking = try Self.savedThinking(modelId: provider.modelId, baseURL: provider.baseURL)
+        let opaque = ModelMessage.ContentPart.reasoning(.init(id: "private-opaque", encryptedContent: "fixture"))
+        let mixed = ModelMessage(role: .assistant, content: [opaque, .text("visible reply")])
+        let history: [ModelMessage] = [
+            .system("Test system prompt"), .user("Test task"), mixed,
+            .init(role: .assistant, content: [opaque]), thinking, Self.reasoningBoundary,
+        ]
+        let id = UUID().uuidString
+        try store.manager.saveSession(AgentSession(
+            id: id,
+            modelName: LanguageModel.anthropic(.fable5).description,
+            messages: history,
+            metadata: SessionMetadata(),
+            createdAt: Date(),
+            updatedAt: Date()))
+
+        let delegate = streaming ? CapturingAgentEventDelegate() : nil
+        if let queueMode {
+            _ = try await agent.continueSession(
+                sessionId: id, userMessage: "preview", model: model, dryRun: true, queueMode: queueMode,
+                eventDelegate: delegate, enhancementOptions: nil)
+            #expect(provider.firstRequestMessages == nil)
+            _ = try await agent.continueSession(
+                sessionId: id, userMessage: "continue", model: model, maxSteps: 1, queueMode: queueMode,
+                eventDelegate: delegate, enhancementOptions: nil)
+        } else {
+            _ = try await agent.resumeSession(
+                sessionId: id, model: model, maxSteps: 1, eventDelegate: delegate, enhancementOptions: nil)
+        }
+
+        let request = try #require(provider.firstRequestMessages)
+        #expect(provider.didStream == streaming)
+        let assistant = request.filter { $0.role == .assistant }
+        #expect(assistant.map(\.content) == [[.text("visible reply")]])
+        #expect(assistant.first?.id == mixed.id)
+        #expect(!request.contains { $0.channel == .thinking })
+        #expect(!request.contains { $0.metadata?.customData?["tachikoma.internal.boundary"] == "reasoning_only" })
+        let saved = try await store.manager.loadSession(id: id)
+        #expect(saved?.messages.contains { $0.id == thinking.id && $0.channel == .thinking } == true)
+        #expect(saved?.messages.contains { $0.id == mixed.id && $0.content == mixed.content } == true)
+    }
+
+    @Test(AuthorityTestIsolation(), arguments: [false, true], ["proxy/claude-opus-4-7", "proxy/sonnet"])
+    @MainActor
+    func `Anthropic SDK resume keeps only matching signed thinking`(streaming: Bool, modelId: String) async throws {
+        let provider = CapturingRequestProvider(modelId: modelId, baseURL: "https://example.test/v1")
+        let model = LanguageModel.custom(provider: AnthropicIdentityProvider(wrapped: provider))
+        let store = try IsolatedAgentSessionStore()
+        defer { store.cleanup() }
+        let agent = try PeekabooAgentService(
+            services: AuthorityTestSupport.services(),
+            defaultModel: model,
+            sessionManager: store.manager)
+        let signed = try Self.savedThinking(modelId: provider.modelId, baseURL: provider.baseURL)
+        let boundary = Self.reasoningBoundary
+        let id = UUID().uuidString
+        try store.manager.saveSession(AgentSession(
+            id: id,
+            modelName: model.description,
+            messages: [
+                .system("Test system prompt"), .user("Test task"), signed, boundary,
+                Self.savedThinking(modelId: provider.modelId, baseURL: provider.baseURL, signature: nil),
+                Self.reasoningBoundary,
+                Self.savedThinking(modelId: "other-model", baseURL: provider.baseURL),
+                Self.reasoningBoundary,
+                Self.savedThinking(modelId: provider.modelId, baseURL: "https://other.test/v1"),
+                Self.reasoningBoundary,
+            ],
+            metadata: SessionMetadata(),
+            createdAt: Date(),
+            updatedAt: Date()))
+
+        _ = try await agent.resumeSession(
+            sessionId: id, model: model, maxSteps: 1,
+            eventDelegate: streaming ? CapturingAgentEventDelegate() : nil,
+            enhancementOptions: nil)
+
+        let request = try #require(provider.firstRequestMessages)
+        #expect(provider.didStream == streaming)
+        let assistant = request.filter { $0.role == .assistant }
+        #expect(assistant.map(\.id) == [signed.id, boundary.id])
+        #expect(assistant.first?.metadata?.customData?["anthropic.thinking.signature"] == "fixture-signature")
+    }
+
+    private static func savedThinking(
+        modelId: String,
+        baseURL: String?,
+        provider: String = "custom-anthropic",
+        signature: String? = "fixture-signature") throws -> ModelMessage
+    {
+        var metadata = try [
+            "anthropic.thinking.type": "thinking",
+            "anthropic.thinking.model": modelId,
+            "tachikoma.reasoning.provider": provider,
+            "tachikoma.reasoning.model": modelId,
+            "tachikoma.reasoning.base_url": #require(PeekabooAgentService.canonicalEndpointIdentity(baseURL)),
+        ]
+        metadata["anthropic.thinking.signature"] = signature
+        return ModelMessage(
+            role: .assistant, content: [.text("private thinking")], channel: .thinking,
+            metadata: .init(customData: metadata))
+    }
+
+    private static var reasoningBoundary: ModelMessage {
+        ModelMessage(
+            role: .assistant, content: [.text("")],
+            metadata: .init(customData: ["tachikoma.internal.boundary": "reasoning_only"]))
+    }
+
+    @Test(AuthorityTestIsolation())
+    @MainActor
+    func `Native providers retain their own reasoning on resume`() throws {
+        let configuration = TachikomaConfiguration(loadFromEnvironment: false)
+        configuration.setAPIKey("fixture", for: .openai)
+        let anthropic = try AnthropicProvider(
+            model: .opus47, configuration: configuration, authOverride: .apiKey("fixture"))
+        let openAI = try OpenAIResponsesProvider(model: .gpt55, configuration: configuration)
+        let agent = try AuthorityTestSupport.agent(services: AuthorityTestSupport.services())
+        let signed = try Self.savedThinking(
+            modelId: anthropic.modelId, baseURL: anthropic.baseURL, provider: "anthropic")
+        let boundary = Self.reasoningBoundary
+        let opaque = ModelMessage(role: .assistant, content: [
+            .reasoning(.init(id: "rs_fixture", encryptedContent: "opaque")),
+        ])
+        let visible = ModelMessage(role: .assistant, content: [.text("visible reply")])
+        let messages = [signed, boundary, opaque, visible]
+        let anthropicRequest = agent.providerRequestMessages(
+            messages, model: .anthropic(.opus47), provider: anthropic, configuration: configuration)
+        let openAIRequest = agent.providerRequestMessages(
+            messages, model: .openai(.gpt55), provider: openAI, configuration: configuration)
+        #expect(anthropicRequest == [signed, boundary, visible])
+        #expect(openAIRequest == [opaque, visible])
+
+        let proxyConfiguration = TachikomaConfiguration(loadFromEnvironment: false)
+        proxyConfiguration.setAPIKey("fixture", for: .openai)
+        proxyConfiguration.setBaseURL("https://example.test/v1", for: .openai)
+        let proxy = try OpenAIResponsesProvider(model: .gpt55, configuration: proxyConfiguration)
+        for model in [LanguageModel.openai(.gpt55), .custom(provider: proxy)] {
+            let request = agent.providerRequestMessages(
+                messages, model: model, provider: proxy, configuration: proxyConfiguration)
+            #expect(request == [visible])
+        }
+
+        let unknown = CapturingRequestProvider(modelId: anthropic.modelId, baseURL: anthropic.baseURL)
+        let overridden = agent.providerRequestMessages(
+            messages, model: .anthropic(.opus47), provider: unknown, configuration: configuration)
+        #expect(overridden == [visible])
+        let endpoint = try #require(anthropic.baseURL)
+        let compatibleThinking = try Self.savedThinking(
+            modelId: anthropic.modelId, baseURL: endpoint, provider: "anthropic-compatible")
+        let overriddenCompatible = agent.providerRequestMessages(
+            [compatibleThinking, boundary, visible],
+            model: .anthropicCompatible(modelId: anthropic.modelId, baseURL: endpoint),
+            provider: unknown,
+            configuration: configuration)
+        #expect(overriddenCompatible == [visible])
+
+        let compatible = try OpenAICompatibleProvider(
+            modelId: "proxy/claude-opus-4-7",
+            baseURL: "https://example.test/v1",
+            configuration: configuration,
+            apiKey: "fixture")
+        for model in [
+            LanguageModel.custom(provider: compatible),
+            .openaiCompatible(modelId: compatible.modelId, baseURL: "https://example.test/v1"),
+        ] {
+            let request = agent.providerRequestMessages(
+                messages, model: model, provider: compatible, configuration: configuration)
+            #expect(request == [visible])
+        }
     }
 
     @Test
@@ -2923,6 +3155,42 @@ private final class NativeReasoningOnlyProvider: ModelProvider, @unchecked Senda
     }
 }
 
+private struct AnthropicIdentityProvider: PeekabooCustomProviderIdentityProviding {
+    let wrapped: any ModelProvider
+    let providerTypeIdentity = "anthropic"
+    var providerID: String {
+        ProviderParser.parse(self.modelId)?.provider ?? ""
+    }
+
+    var resolvedModelID: String {
+        ProviderParser.parse(self.modelId)?.model ?? self.modelId
+    }
+
+    var modelId: String {
+        self.wrapped.modelId
+    }
+
+    var baseURL: String? {
+        self.wrapped.baseURL
+    }
+
+    var apiKey: String? {
+        nil
+    }
+
+    var capabilities: ModelCapabilities {
+        self.wrapped.capabilities
+    }
+
+    func generateText(request: ProviderRequest) async throws -> ProviderResponse {
+        try await self.wrapped.generateText(request: request)
+    }
+
+    func streamText(request: ProviderRequest) async throws -> AsyncThrowingStream<TextStreamDelta, any Error> {
+        try await self.wrapped.streamText(request: request)
+    }
+}
+
 private final class CapturingRequestProvider: ModelProvider, @unchecked Sendable {
     let modelId: String
     let baseURL: String?
@@ -2930,6 +3198,12 @@ private final class CapturingRequestProvider: ModelProvider, @unchecked Sendable
     let capabilities = ModelCapabilities()
 
     private let lock = NSLock()
+    private var streamed = false
+
+    var didStream: Bool {
+        self.lock.withLock { self.streamed }
+    }
+
     private var capturedFirstRequestMessages: [ModelMessage]?
 
     init(modelId: String = "capturing-request-provider", baseURL: String? = nil) {
@@ -2947,6 +3221,7 @@ private final class CapturingRequestProvider: ModelProvider, @unchecked Sendable
     }
 
     func streamText(request: ProviderRequest) async throws -> AsyncThrowingStream<TextStreamDelta, any Error> {
+        self.lock.withLock { self.streamed = true }
         self.captureFirstRequest(request)
         return AsyncThrowingStream { continuation in
             continuation.yield(.text("done"))

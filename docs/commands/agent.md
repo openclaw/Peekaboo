@@ -50,9 +50,12 @@ read_when:
   model-requested tool observations, restrict tools to one application, or change foreground authority. It is not an
   application sandbox. `--no-cache` remains a separate session-persistence choice; neither flag disables ordinary
   runtime initialization or snapshot/coordination storage.
-- When you resume a session with an OpenAI-compatible custom provider, Peekaboo sends the conversation without
-  private reasoning or empty reasoning-only turns. This also applies when the configured model name contains
-  `claude`. The saved history stays intact.
+- Streaming and nonstreaming requests use the same filter for saved history, including chat follow-ups and
+  MCP `agent` resume. Custom OpenAI-compatible and unrecognized adapters receive visible replies and tool history
+  without private thinking, empty reasoning-only turns or encrypted reasoning. A model name containing `claude`
+  does not grant access. Matching Anthropic adapters keep signed thinking for the same model and endpoint.
+  Native OpenAI and ChatGPT Responses endpoints keep encrypted reasoning items. Filtering leaves the saved
+  conversation intact.
 - Copy the full ID printed by `agent sessions`; shortened prefixes are display hints, not valid resume identifiers. A status
   of `active` means the saved session is resumable, not that a process is currently executing or that the session is
   free for concurrent use. Use one process per session; if another run is using it, wait and retry the same full ID.
