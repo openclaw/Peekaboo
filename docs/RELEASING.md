@@ -58,9 +58,9 @@ asset URLs and checksums. Review and merge the Actions-created appcast closeout
 PR, verify the feed on main, and follow the existing post-release `Unreleased`
 changelog convention. Publication is not complete while that PR is unmerged.
 
-The caller pins the fleet release-workflows `@v1` compatibility tag, which points at
-1.11.4 or newer: zippered macOS runtime validation (`openclaw/release-workflows#75`)
-and legacy appcast build numbers (#76).
+The caller pins a reviewed release-workflows commit. The pinned revision includes
+zippered macOS runtime validation (`openclaw/release-workflows#75`) and legacy
+appcast build numbers (#76).
 `npm-publish.yml` must keep its filename: the trusted publisher for
 `@steipete/peekaboo` names it. No npm token is needed.
 
