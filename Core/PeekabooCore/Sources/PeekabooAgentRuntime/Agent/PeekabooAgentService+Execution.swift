@@ -15,17 +15,25 @@ extension PeekabooAgentService {
     func providerRequestMessages(
         _ messages: [ModelMessage],
         model: LanguageModel,
-        provider: any ModelProvider) -> [ModelMessage]
+        provider: any ModelProvider,
+        configuration: TachikomaConfiguration,
+        initialMessages: [ModelMessage]? = nil) -> [ModelMessage]
     {
         let context = AgentToolMCPBridge.providerContextMessages(messages)
-        guard case let .custom(selected) = model,
-              self.usesCustomOpenAI(selection: selected, provider: provider)
-        else { return context }
+            .sanitizedForProviderContext(
+                model: model,
+                configuration: configuration,
+                peekabooConfiguration: self.services.configuration,
+                provider: provider,
+                initialMessages: initialMessages)
+        if provider is OpenAIResponsesProvider,
+           let endpoint = Self.canonicalEndpointIdentity(provider.baseURL),
+           endpoint == Self.canonicalEndpointIdentity(Provider.openai.defaultBaseURL) ||
+           endpoint == Self.canonicalEndpointIdentity("https://chatgpt.com/backend-api/codex")
+        {
+            return context
+        }
         return context.compactMap { message in
-            guard message.channel != .thinking,
-                  message.metadata?.customData?["tachikoma.internal.boundary"] != "reasoning_only"
-            else { return nil }
-            guard message.role == .assistant else { return message }
             let visible = message.content.filter { part in
                 if case .reasoning = part {
                     return false
@@ -42,26 +50,6 @@ extension PeekabooAgentService {
                 channel: message.channel,
                 metadata: message.metadata)
         }
-    }
-
-    private func usesCustomOpenAI(selection: any ModelProvider, provider: any ModelProvider) -> Bool {
-        if provider is OpenAICompatibleProvider || provider is OpenAIProvider {
-            return true
-        }
-        if provider is AnthropicCompatibleProvider || provider is AnthropicProvider {
-            return false
-        }
-        if let custom = provider as? any PeekabooCustomProviderIdentityProviding {
-            return custom.providerTypeIdentity == "openai"
-        }
-        if let selected = selection as? any PeekabooCustomProviderIdentityProviding {
-            return selected.providerTypeIdentity == "openai"
-        }
-        guard let parsed = ProviderParser.parse(selection.modelId) else { return false }
-        if let registered = CustomProviderRegistry.shared.get(parsed.provider) {
-            return registered.kind == .openai
-        }
-        return self.services.configuration.getCustomProvider(id: parsed.provider)?.type == .openai
     }
 
     func generationSettings(for model: LanguageModel) -> GenerationSettings {
@@ -508,12 +496,12 @@ extension PeekabooAgentService {
             try Task.checkCancellation()
 
             let request = ProviderRequest(
-                messages: self.providerRequestMessages(state.messages, model: configuration.model, provider: provider)
-                    .sanitizedForProviderContext(
-                        model: configuration.model,
-                        configuration: resolvedConfiguration,
-                        peekabooConfiguration: self.services.configuration,
-                        provider: provider),
+                messages: self.providerRequestMessages(
+                    state.messages,
+                    model: configuration.model,
+                    provider: provider,
+                    configuration: resolvedConfiguration,
+                    initialMessages: initialMessages),
                 tools: configuration.tools.isEmpty ? nil : configuration.tools,
                 settings: self.generationSettings(for: configuration.model))
             let response = try await self.withAgentPhaseTiming(.providerGenerate, stepIndex: stepIndex) {
