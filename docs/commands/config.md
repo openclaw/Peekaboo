@@ -72,7 +72,21 @@ peekaboo config provider add local-ollama \
 peekaboo config provider test local-ollama
 peekaboo config provider models local-ollama --discover --save
 peekaboo config provider remove local-ollama --force
+
+# Add TrustedRouter, then list the models its public catalog offers
+peekaboo config credential set TRUSTEDROUTER_API_KEY
+peekaboo config provider add trustedrouter \
+  --type openai \
+  --name "TrustedRouter" \
+  --base-url "https://api.trustedrouter.com/v1" \
+  --credential-ref '${TRUSTEDROUTER_API_KEY}' \
+  --headers "X-Title:Peekaboo"
+peekaboo config provider models trustedrouter --discover
 ```
+
+Create a TrustedRouter key at [trustedrouter.com](https://trustedrouter.com/console/api-keys?utm_source=peekaboo).
+Its models use vendor-prefixed IDs such as `anthropic/claude-sonnet-5.5`, listed at
+<https://api.trustedrouter.com/v1/models>.
 
 The old positional credential and `provider add --api-key` remain available for script compatibility, but are
 deprecated because command arguments are visible to process-listing tools. They emit a warning that never includes
