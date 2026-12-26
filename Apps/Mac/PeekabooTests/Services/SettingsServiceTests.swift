@@ -287,6 +287,17 @@ struct PeekabooSettingsPersistenceTests {
     }
 
     @Test
+    func `Only the TrustedRouter template prefills a header`() throws {
+        let template = try #require(ProviderTemplate.popular.first { $0.suggestedId == "trustedrouter" })
+        #expect(template.type == .openai)
+        #expect(template.baseURL == "https://api.trustedrouter.com/v1")
+        #expect(PeekabooSettings.providerHeaders(template.headers) == ["X-Title": "Peekaboo"])
+
+        let others = ProviderTemplate.popular.filter { $0.suggestedId != "trustedrouter" } + [ProviderTemplate.custom]
+        #expect(others.map(\.headers) == Array(repeating: "", count: others.count))
+    }
+
+    @Test
     func `Rejected draft connection cannot unlock Add Provider`() async throws {
         let settings = makeTestSettings()
         let draft = AddCustomProviderView.Draft(

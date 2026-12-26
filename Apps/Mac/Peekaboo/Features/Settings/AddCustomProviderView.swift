@@ -296,6 +296,7 @@ struct AddCustomProviderView: View {
         self.draft.type = template.type
         self.draft.baseURL = template.baseURL
         self.draft.providerId = template.suggestedId
+        self.draft.headers = template.headers
         self.draft.modelId = ""
     }
 
@@ -755,6 +756,7 @@ struct ProviderTemplate: Identifiable {
     let suggestedId: String
     let icon: String
     let color: Color
+    var headers = ""
 
     @MainActor
     static let popular: [ProviderTemplate] = [
@@ -766,6 +768,15 @@ struct ProviderTemplate: Identifiable {
             suggestedId: "openrouter",
             icon: "arrow.triangle.2.circlepath",
             color: .purple),
+        ProviderTemplate(
+            name: "TrustedRouter",
+            description: "Many models through attested gateways",
+            type: .openai,
+            baseURL: "https://api.trustedrouter.com/v1",
+            suggestedId: "trustedrouter",
+            icon: "lock.shield.fill",
+            color: .green,
+            headers: "X-Title:Peekaboo"),
         ProviderTemplate(
             name: "Groq",
             description: "Ultra-fast inference for Llama models",
