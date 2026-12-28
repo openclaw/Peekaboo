@@ -48,6 +48,13 @@ struct PeekabooAppLaunchPolicy: Equatable, Sendable {
         case explicitUser
     }
 
+    enum ReopenDisposition: Equatable, Sendable {
+        case ignore
+        case activateExistingWindows
+        case presentMainWindow
+        case ensureInteractiveCoreHost
+    }
+
     let mode: Mode
     private let explicitlyRequestedBackgroundHost: Bool
     private let currentBuildReceipt: ManagedBackgroundHostReceipt?
@@ -155,5 +162,65 @@ struct PeekabooAppLaunchPolicy: Equatable, Sendable {
 
     var terminatesOnPermanentBridgeFailure: Bool {
         self.isBackgroundBridgeHost
+    }
+
+    var connectsCoreHostOnApplicationLaunch: Bool {
+        switch self.mode {
+        case .interactive, .backgroundBridgeHost:
+            true
+        case .refusedCommandLineInvocation:
+            false
+        }
+    }
+
+    enum ExplicitWindowPresentation: Equatable, Sendable {
+        case environmentOpener
+        case appKitHost
+    }
+
+    static func shouldOfferAPIKeyNudge(
+        allowsNudge: Bool,
+        agentModeEnabled: Bool,
+        hasValidAPIKey: Bool,
+        alreadyShown: Bool,
+        windowOpenerAvailable: Bool) -> Bool
+    {
+        allowsNudge && agentModeEnabled && !hasValidAPIKey && !alreadyShown && windowOpenerAvailable
+    }
+
+    static func explicitWindowPresentation(windowOpenerAvailable: Bool) -> ExplicitWindowPresentation {
+        windowOpenerAvailable ? .environmentOpener : .appKitHost
+    }
+
+    static func shouldOfferPermissionsOnboarding(
+        allowsOnboarding: Bool,
+        alreadyScheduled: Bool,
+        windowOpenerAvailable: Bool) -> Bool
+    {
+        allowsOnboarding && !alreadyScheduled && windowOpenerAvailable
+    }
+
+    static func shouldRetryBridgeStart(
+        didWireCoreHost: Bool,
+        hasBridgeHost: Bool,
+        hasStartTask: Bool) -> Bool
+    {
+        didWireCoreHost && !hasBridgeHost && !hasStartTask
+    }
+
+    func reopenDisposition(
+        hasVisibleWindows: Bool,
+        activationPolicy: NSApplication.ActivationPolicy) -> ReopenDisposition
+    {
+        if self.isBackgroundBridgeHost, !hasVisibleWindows {
+            return .ignore
+        }
+        if hasVisibleWindows {
+            return .activateExistingWindows
+        }
+        if activationPolicy == .regular {
+            return .presentMainWindow
+        }
+        return .ensureInteractiveCoreHost
     }
 }

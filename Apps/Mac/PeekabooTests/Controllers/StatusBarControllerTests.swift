@@ -63,6 +63,33 @@ struct StatusBarControllerTests {
             title: "Test Session"))
         #expect(AgentSessionUI.identifiesSessionWindow(identifier: nil, title: "Peekaboo Sessions"))
         #expect(!AgentSessionUI.identifiesSessionWindow(identifier: "inspector", title: "Inspector"))
+        #expect(AgentSessionUI.isMainSessionsWindow(identifier: "main"))
+        #expect(!AgentSessionUI.isMainSessionsWindow(
+            identifier: AgentSessionUI.detailWindowIdentifier(sessionID: "test-session")))
+        #expect(!AgentSessionUI.isMainSessionsWindow(identifier: nil))
+        #expect(AgentSessionUI.windowIdentifier(openedSessionId: nil) == "main")
+        #expect(
+            AgentSessionUI.windowIdentifier(openedSessionId: "test-session")
+                == AgentSessionUI.detailWindowIdentifier(sessionID: "test-session"))
+        #expect(!AgentSessionUI.isMainSessionsWindow(
+            identifier: AgentSessionUI.windowIdentifier(openedSessionId: "test-session")))
+    }
+
+    @Test
+    @MainActor
+    func `Sessions window identity is assigned when the view attaches`() {
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 900, height: 700),
+            styleMask: [.titled],
+            backing: .buffered,
+            defer: false)
+        let view = WindowAccessView(frame: .zero)
+        view.windowAction = { attached in
+            attached.identifier = NSUserInterfaceItemIdentifier(
+                AgentSessionUI.windowIdentifier(openedSessionId: nil))
+        }
+        window.contentView = view
+        #expect(AgentSessionUI.isMainSessionsWindow(identifier: window.identifier?.rawValue))
     }
 
     @Test

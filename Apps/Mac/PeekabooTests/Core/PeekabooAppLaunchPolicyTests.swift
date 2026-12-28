@@ -10,6 +10,7 @@ struct PeekabooAppLaunchPolicyTests {
         let policy = PeekabooAppLaunchPolicy(arguments: ["Peekaboo"])
 
         #expect(policy.mode == .interactive)
+        #expect(policy.connectsCoreHostOnApplicationLaunch)
         #expect(policy.allowsPresentation(.automatic))
         #expect(policy.allowsPresentation(.reopen))
         #expect(policy.allowsPresentation(.explicitUser))
@@ -171,6 +172,162 @@ struct PeekabooAppLaunchPolicyTests {
         let data = try #require(defaults.data(forKey: PeekabooAppLaunchPolicy.managedReceiptDefaultsKey))
         let stored = try JSONDecoder().decode(ManagedBackgroundHostReceipt.self, from: data)
         #expect(stored == receipt)
+    }
+
+    @Test
+    func `interactive accessory reopen with no windows starts the core host`() {
+        let policy = PeekabooAppLaunchPolicy(arguments: ["Peekaboo"])
+
+        #expect(policy.connectsCoreHostOnApplicationLaunch)
+        #expect(policy.reopenDisposition(
+            hasVisibleWindows: false,
+            activationPolicy: .accessory) == .ensureInteractiveCoreHost)
+    }
+
+    @Test
+    func `background Bridge host still starts the core host on launch`() {
+        let policy = PeekabooAppLaunchPolicy(arguments: [
+            "Peekaboo",
+            PeekabooAppLaunchPolicy.backgroundBridgeHostArgument,
+        ])
+
+        #expect(policy.connectsCoreHostOnApplicationLaunch)
+        #expect(policy.reopenDisposition(
+            hasVisibleWindows: false,
+            activationPolicy: .accessory) == .ignore)
+    }
+
+    @Test
+    func `interactive Dock reopen with no windows presents the main window`() {
+        let policy = PeekabooAppLaunchPolicy(arguments: ["Peekaboo"])
+
+        #expect(policy.reopenDisposition(
+            hasVisibleWindows: false,
+            activationPolicy: .regular) == .presentMainWindow)
+    }
+
+    @Test
+    func `reopen with visible windows activates them`() {
+        let policy = PeekabooAppLaunchPolicy(arguments: ["Peekaboo"])
+
+        #expect(policy.reopenDisposition(
+            hasVisibleWindows: true,
+            activationPolicy: .accessory) == .activateExistingWindows)
+    }
+
+    @Test
+    func `background Bridge host reopen with visible windows activates them`() {
+        let policy = PeekabooAppLaunchPolicy(arguments: [
+            "Peekaboo",
+            PeekabooAppLaunchPolicy.backgroundBridgeHostArgument,
+        ])
+
+        #expect(policy.reopenDisposition(
+            hasVisibleWindows: true,
+            activationPolicy: .accessory) == .activateExistingWindows)
+    }
+
+    @Test
+    func `API key nudge waits for a window opener`() {
+        #expect(PeekabooAppLaunchPolicy.shouldOfferAPIKeyNudge(
+            allowsNudge: true,
+            agentModeEnabled: true,
+            hasValidAPIKey: false,
+            alreadyShown: false,
+            windowOpenerAvailable: true))
+        #expect(!PeekabooAppLaunchPolicy.shouldOfferAPIKeyNudge(
+            allowsNudge: true,
+            agentModeEnabled: true,
+            hasValidAPIKey: false,
+            alreadyShown: false,
+            windowOpenerAvailable: false))
+        #expect(!PeekabooAppLaunchPolicy.shouldOfferAPIKeyNudge(
+            allowsNudge: false,
+            agentModeEnabled: true,
+            hasValidAPIKey: false,
+            alreadyShown: false,
+            windowOpenerAvailable: true))
+        #expect(!PeekabooAppLaunchPolicy.shouldOfferAPIKeyNudge(
+            allowsNudge: true,
+            agentModeEnabled: true,
+            hasValidAPIKey: false,
+            alreadyShown: true,
+            windowOpenerAvailable: true))
+    }
+
+    @Test
+    func `permission onboarding waits for the hidden window opener`() {
+        #expect(PeekabooAppLaunchPolicy.shouldOfferPermissionsOnboarding(
+            allowsOnboarding: true,
+            alreadyScheduled: false,
+            windowOpenerAvailable: true))
+        #expect(!PeekabooAppLaunchPolicy.shouldOfferPermissionsOnboarding(
+            allowsOnboarding: true,
+            alreadyScheduled: false,
+            windowOpenerAvailable: false))
+        #expect(!PeekabooAppLaunchPolicy.shouldOfferPermissionsOnboarding(
+            allowsOnboarding: false,
+            alreadyScheduled: false,
+            windowOpenerAvailable: true))
+        #expect(!PeekabooAppLaunchPolicy.shouldOfferPermissionsOnboarding(
+            allowsOnboarding: true,
+            alreadyScheduled: true,
+            windowOpenerAvailable: true))
+    }
+
+    @Test
+    func `Bridge start remains retryable after core host wiring`() {
+        #expect(PeekabooAppLaunchPolicy.shouldRetryBridgeStart(
+            didWireCoreHost: true,
+            hasBridgeHost: false,
+            hasStartTask: false))
+        #expect(!PeekabooAppLaunchPolicy.shouldRetryBridgeStart(
+            didWireCoreHost: false,
+            hasBridgeHost: false,
+            hasStartTask: false))
+        #expect(!PeekabooAppLaunchPolicy.shouldRetryBridgeStart(
+            didWireCoreHost: true,
+            hasBridgeHost: true,
+            hasStartTask: false))
+        #expect(!PeekabooAppLaunchPolicy.shouldRetryBridgeStart(
+            didWireCoreHost: true,
+            hasBridgeHost: false,
+            hasStartTask: true))
+    }
+
+    @Test
+    func `windowless explicit windows use the AppKit host`() {
+        #expect(PeekabooAppLaunchPolicy.explicitWindowPresentation(windowOpenerAvailable: false) == .appKitHost)
+        #expect(PeekabooAppLaunchPolicy.explicitWindowPresentation(windowOpenerAvailable: true) == .environmentOpener)
+    }
+
+    @Test
+    @MainActor
+    func `AppKit host windows keep the Inspector and Sessions identifiers`() {
+        let inspector = InteractiveWindowHost.makeWindow(
+            identifier: InteractiveWindowHost.inspectorIdentifier,
+            title: "Inspector",
+            size: NSSize(width: 450, height: 700),
+            contentView: NSView(frame: .zero))
+        #expect(inspector.identifier?.rawValue == "inspector")
+        #expect(inspector.title == "Inspector")
+
+        let sessions = InteractiveWindowHost.makeWindow(
+            identifier: AgentSessionUI.mainWindowIdentifier,
+            title: AgentSessionUI.mainWindowTitle,
+            size: NSSize(width: 900, height: 700),
+            contentView: NSView(frame: .zero))
+        #expect(sessions.identifier?.rawValue == AgentSessionUI.mainWindowIdentifier)
+        #expect(AgentSessionUI.identifiesSessionWindow(
+            identifier: sessions.identifier?.rawValue,
+            title: sessions.title))
+    }
+
+    @Test
+    func `CLI invocation does not start the GUI core host`() {
+        let policy = PeekabooAppLaunchPolicy(arguments: ["Peekaboo", "--help"])
+
+        #expect(!policy.connectsCoreHostOnApplicationLaunch)
     }
 
     @Test

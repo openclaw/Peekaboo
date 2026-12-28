@@ -15,67 +15,44 @@ struct PeekabooApp: App {
     @Environment(\.openWindow) private var openWindow
     private let launchPolicy = PeekabooAppLaunchPolicy.current
 
-    @State private var services = PeekabooServices(
-        snapshotManager: InMemorySnapshotManager(
-            options: .init(copyArtifactsOnStore: true),
-            desktopMutationWatermarkStore: DesktopMutationWatermarkStore()))
-    @State private var settings = PeekabooSettings()
-    @State private var sessionStore = SessionStore()
-    @State private var permissions = Permissions()
+    private var settings: PeekabooSettings {
+        self.appDelegate.settings
+    }
 
-    @State private var agent: PeekabooAgent?
+    private var sessionStore: SessionStore {
+        self.appDelegate.sessionStore
+    }
+
+    private var permissions: Permissions {
+        self.appDelegate.permissions
+    }
+
+    private var agent: PeekabooAgent {
+        self.appDelegate.agent
+    }
 
     @AppStorage("inspectorWindowRequested") private var inspectorRequested = false
 
     private let logger = Logger(subsystem: "boo.peekaboo.app", category: "PeekabooApp")
 
-    /// Use the confirmed file snapshot and established environment/config precedence, never an unsaved draft.
-    private func configureTachikomaWithSettings() {
-        self.settings.credentialCoordinator.reload()
-        if self.settings.ollamaBaseURL != "http://localhost:11434" {
-            TachikomaConfiguration.current.setBaseURL(
-                self.settings.ollamaBaseURL,
-                for: .ollama)
-        }
-    }
-
     var body: some Scene {
+        @Bindable var settings = self.appDelegate.settings
+
         // Hidden window to make Settings work in MenuBarExtra apps
         // This is a workaround for FB10184971
         WindowGroup("HiddenWindow") {
             HiddenWindowView()
                 .task {
-                    self.services.installAgentRuntimeDefaults()
-                    self.settings.connectServices(self.services)
-
-                    if self.agent == nil {
-                        self.agent = PeekabooAgent(
-                            settings: self.settings,
-                            sessionStore: self.sessionStore,
-                            services: self.services)
-                    }
-
-                    self.configureTachikomaWithSettings()
-
                     self.appDelegate.windowOpener = { windowId in
                         Task { @MainActor in
                             guard windowId != AgentSessionUI.mainWindowIdentifier ||
-                                AgentSessionUI.isAvailable(agentModeEnabled: self.settings.agentModeEnabled)
+                                AgentSessionUI.isAvailable(agentModeEnabled: settings.agentModeEnabled)
                             else { return }
                             self.openWindow(id: windowId)
                         }
                     }
-
-                    let context = AppStateConnectionContext(
-                        services: self.services,
-                        settings: self.settings,
-                        sessionStore: self.sessionStore,
-                        permissions: self.permissions,
-                        agent: self.agent!)
-                    self.appDelegate.connectToState(context)
-
-                    await self.permissions.check()
-                    self.appDelegate.maybeShowPermissionsOnboardingIfNeeded()
+                    await self.appDelegate.startCoreHost()
+                    self.appDelegate.maybeShowAPIKeyNudge()
                 }
         }
         .windowResizability(.contentSize)
@@ -84,34 +61,14 @@ struct PeekabooApp: App {
         .commandsRemoved() // Remove from File menu
 
         WindowGroup("Peekaboo Sessions", id: "main") {
-            if AgentSessionUI.isAvailable(agentModeEnabled: self.settings.agentModeEnabled) {
+            if AgentSessionUI.isAvailable(agentModeEnabled: settings.agentModeEnabled) {
                 SessionMainWindow()
-                    .environment(self.settings)
+                    .environment(settings)
                     .environment(self.sessionStore)
                     .environment(self.permissions)
-                    .environment(
-                        self.agent ?? PeekabooAgent(
-                            settings: self.settings,
-                            sessionStore: self.sessionStore,
-                            services: self.services))
-                    .onReceive(NotificationCenter.default.publisher(for: .openMainWindow)) { _ in
-                        guard AgentSessionUI.isAvailable(agentModeEnabled: self.settings.agentModeEnabled) else {
-                            return
-                        }
-                        DispatchQueue.main.async {
-                            guard AgentSessionUI.isAvailable(agentModeEnabled: self.settings.agentModeEnabled) else {
-                                return
-                            }
-                            self.openWindow(id: AgentSessionUI.mainWindowIdentifier)
-                        }
-                    }
+                    .environment(self.agent)
                     .onReceive(NotificationCenter.default.publisher(for: .startNewSession)) { _ in
                         _ = self.sessionStore.createSession(title: "New Session")
-                    }
-                    .onAppear {
-                        if let window = NSApp.keyWindow {
-                            window.identifier = NSUserInterfaceItemIdentifier(AgentSessionUI.mainWindowIdentifier)
-                        }
                     }
             } else {
                 Color.clear
@@ -164,14 +121,6 @@ struct PeekabooApp: App {
 
 // MARK: - App Delegate
 
-private struct AppStateConnectionContext {
-    let services: PeekabooServices
-    let settings: PeekabooSettings
-    let sessionStore: SessionStore
-    let permissions: Permissions
-    let agent: PeekabooAgent
-}
-
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private let logger = Logger(subsystem: "boo.peekaboo.app", category: "App")
@@ -180,17 +129,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let automationTargetTracker = AutomationTargetTracker()
     let updaterController: any UpdaterProviding
     var windowOpener: ((String) -> Void)?
+    private var hostedWindows: [String: NSWindow] = [:]
     private var bridgeHost: PeekabooBridgeHost?
     private var bridgeStartTask: Task<Void, Never>?
     private let terminationGate = ProcessTerminationGate()
     private var terminationSignalSource: ProcessTerminationSignalSource?
     private var didReceiveTerminationSignal = false
     private var didSchedulePermissionsOnboarding = false
+    private var didStartCoreHost = false
 
-    private var settings: PeekabooSettings?
-    private var sessionStore: SessionStore?
-    private var permissions: Permissions?
-    private var agent: PeekabooAgent?
+    let services: PeekabooServices
+    let settings: PeekabooSettings
+    let sessionStore: SessionStore
+    let permissions: Permissions
+    let agent: PeekabooAgent
 
     var visualizerCoordinator: VisualizerCoordinator?
     private var visualizerEventReceiver: VisualizerEventReceiver?
@@ -216,6 +168,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let launchPolicy = PeekabooAppLaunchPolicy.current
         self.launchPolicy = launchPolicy
         self.updaterController = makeUpdaterController(launchPolicy: launchPolicy)
+        let services = PeekabooServices(
+            snapshotManager: InMemorySnapshotManager(
+                options: .init(copyArtifactsOnStore: true),
+                desktopMutationWatermarkStore: DesktopMutationWatermarkStore()))
+        let settings = PeekabooSettings()
+        let sessionStore = SessionStore()
+        let permissions = Permissions()
+        self.services = services
+        self.settings = settings
+        self.sessionStore = sessionStore
+        self.permissions = permissions
+        self.agent = PeekabooAgent(
+            settings: settings,
+            sessionStore: sessionStore,
+            services: services)
         super.init()
     }
 
@@ -245,32 +212,66 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if let coordinator = self.visualizerCoordinator {
             self.visualizerEventReceiver = VisualizerEventReceiver(visualizerCoordinator: coordinator)
         }
+
+        if self.launchPolicy.connectsCoreHostOnApplicationLaunch {
+            self.connectCoreHostIfNeeded()
+            Task { await self.startCoreHost() }
+        }
     }
 
-    fileprivate func connectToState(_ context: AppStateConnectionContext) {
-        self.settings = context.settings
-        self.sessionStore = context.sessionStore
-        self.permissions = context.permissions
-        self.agent = context.agent
+    func startCoreHost() async {
+        self.connectCoreHostIfNeeded()
+        await self.permissions.check()
+        self.maybeShowPermissionsOnboardingIfNeeded()
+    }
 
+    private func connectCoreHostIfNeeded() {
+        if !self.didStartCoreHost {
+            self.didStartCoreHost = true
+            self.services.installAgentRuntimeDefaults()
+            self.settings.connectServices(self.services)
+            self.configureTachikomaWithSettings()
+            self.connectToState()
+            return
+        }
+
+        if PeekabooAppLaunchPolicy.shouldRetryBridgeStart(
+            didWireCoreHost: true,
+            hasBridgeHost: self.bridgeHost != nil,
+            hasStartTask: self.bridgeStartTask != nil)
+        {
+            self.startBridgeHost(services: self.services)
+        }
+    }
+
+    private func configureTachikomaWithSettings() {
+        self.settings.credentialCoordinator.reload()
+        if self.settings.ollamaBaseURL != "http://localhost:11434" {
+            TachikomaConfiguration.current.setBaseURL(
+                self.settings.ollamaBaseURL,
+                for: .ollama)
+        }
+    }
+
+    private func connectToState() {
         if self.statusBarController == nil {
             self.statusBarController = StatusBarController(
-                agent: context.agent,
-                sessionStore: context.sessionStore,
-                permissions: context.permissions,
-                settings: context.settings,
+                agent: self.agent,
+                sessionStore: self.sessionStore,
+                permissions: self.permissions,
+                settings: self.settings,
                 automationTargetTracker: self.automationTargetTracker,
                 updater: self.updaterController)
         }
 
         if !self.didConnectDockIconManager {
             DockIconManager.shared.setBackgroundBridgeHostMode(self.launchPolicy.isBackgroundBridgeHost)
-            DockIconManager.shared.connectToSettings(context.settings)
+            DockIconManager.shared.connectToSettings(self.settings)
             self.didConnectDockIconManager = true
         }
 
         if !self.didConnectVisualizerSettings, let coordinator = self.visualizerCoordinator {
-            coordinator.connectSettings(context.settings)
+            coordinator.connectSettings(self.settings)
             self.didConnectVisualizerSettings = true
         }
 
@@ -292,35 +293,37 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         self.updateAgentSessionUIVisibility()
 
         if self.bridgeHost == nil, self.bridgeStartTask == nil {
-            self.startBridgeHost(services: context.services)
-        }
-
-        // Nudge towards API-key setup once, not on every launch — repeated
-        // launches (dev rebuild loops, login item) must not pop the window.
-        let apiKeyNudgeKey = "peekaboo.agentAPIKeyNudgeShown"
-        if self.launchPolicy.allowsAPIKeyNudge,
-           self.settings?.agentModeEnabled == true,
-           self.settings?.hasValidAPIKey != true,
-           !UserDefaults.standard.bool(forKey: apiKeyNudgeKey)
-        {
-            UserDefaults.standard.set(true, forKey: apiKeyNudgeKey)
-            self.showMainWindow(intent: .automatic)
+            self.startBridgeHost(services: self.services)
         }
     }
 
-    func maybeShowPermissionsOnboardingIfNeeded() {
-        guard self.launchPolicy.allowsPermissionsOnboarding else { return }
-        guard !self.didSchedulePermissionsOnboarding else { return }
-        self.didSchedulePermissionsOnboarding = true
+    func maybeShowAPIKeyNudge() {
+        let apiKeyNudgeKey = "peekaboo.agentAPIKeyNudgeShown"
+        guard PeekabooAppLaunchPolicy.shouldOfferAPIKeyNudge(
+            allowsNudge: self.launchPolicy.allowsAPIKeyNudge,
+            agentModeEnabled: self.settings.agentModeEnabled,
+            hasValidAPIKey: self.settings.hasValidAPIKey,
+            alreadyShown: UserDefaults.standard.bool(forKey: apiKeyNudgeKey),
+            windowOpenerAvailable: self.windowOpener != nil)
+        else { return }
+        UserDefaults.standard.set(true, forKey: apiKeyNudgeKey)
+        self.showMainWindow(intent: .automatic)
+    }
 
-        guard let permissions = self.permissions else { return }
+    func maybeShowPermissionsOnboardingIfNeeded() {
+        guard PeekabooAppLaunchPolicy.shouldOfferPermissionsOnboarding(
+            allowsOnboarding: self.launchPolicy.allowsPermissionsOnboarding,
+            alreadyScheduled: self.didSchedulePermissionsOnboarding,
+            windowOpenerAvailable: self.windowOpener != nil)
+        else { return }
+        self.didSchedulePermissionsOnboarding = true
 
         let seenVersion = UserDefaults.standard.integer(forKey: permissionsOnboardingVersionKey)
         let hasSeen = UserDefaults.standard.bool(forKey: permissionsOnboardingSeenKey)
         switch PeekabooPermissionOnboardingPolicy.decision(
             seenVersion: seenVersion,
             hasSeen: hasSeen,
-            hasRequiredPermissions: permissions.hasAllPermissions)
+            hasRequiredPermissions: self.permissions.hasAllPermissions)
         {
         case .skip:
             return
@@ -335,7 +338,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
 
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
-            PermissionsOnboardingController.shared.show(permissions: permissions)
+            PermissionsOnboardingController.shared.show(permissions: self.permissions)
         }
     }
 
@@ -361,12 +364,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationShouldHandleReopen(_: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        guard !self.launchPolicy.isBackgroundBridgeHost || flag else { return false }
-        // Accessory mode has no Dock icon, so a reopen is programmatic, not an explicit Dock click.
-        if flag {
+        switch self.launchPolicy.reopenDisposition(
+            hasVisibleWindows: flag,
+            activationPolicy: NSApp.activationPolicy())
+        {
+        case .ignore:
+            break
+        case .activateExistingWindows:
             NSApp.activate(ignoringOtherApps: true)
-        } else if NSApp.activationPolicy() == .regular {
-            self.showMainWindow()
+        case .presentMainWindow:
+            self.showMainWindow(intent: .reopen)
+        case .ensureInteractiveCoreHost:
+            Task { await self.startCoreHost() }
         }
         return false
     }
@@ -411,9 +420,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self.logger.info("Ignoring main window request in background Bridge host mode")
             return
         }
-        guard let settings = self.settings,
-              AgentSessionUI.isAvailable(agentModeEnabled: settings.agentModeEnabled)
-        else {
+        guard AgentSessionUI.isAvailable(agentModeEnabled: self.settings.agentModeEnabled) else {
             self.logger.info("Ignoring main window request because agent mode is disabled")
             self.dismissAgentSessionUI()
             return
@@ -426,7 +433,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSApp.activate(ignoringOtherApps: true)
 
         DispatchQueue.main.async {
-            guard AgentSessionUI.isAvailable(agentModeEnabled: settings.agentModeEnabled) else {
+            guard AgentSessionUI.isAvailable(agentModeEnabled: self.settings.agentModeEnabled) else {
                 self.dismissAgentSessionUI()
                 return
             }
@@ -434,28 +441,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self.logger.info("Looking for existing main window...")
 
             if let existingWindow = NSApp.windows.first(where: {
-                $0.identifier?.rawValue == AgentSessionUI.mainWindowIdentifier
+                AgentSessionUI.isMainSessionsWindow(identifier: $0.identifier?.rawValue)
             }) {
                 self.logger.info("Found existing main window by identifier, bringing to front")
                 existingWindow.makeKeyAndOrderFront(nil)
                 return
             }
 
-            if let existingWindow = NSApp.windows.first(where: { $0.title == AgentSessionUI.mainWindowTitle }) {
-                self.logger.info("Found existing main window by title, bringing to front")
-                existingWindow.makeKeyAndOrderFront(nil)
-                return
-            }
-
             self.logger.info("No existing main window found, creating new one")
-
-            if let opener = self.windowOpener {
-                self.logger.info("Using windowOpener to create main window")
-                opener(AgentSessionUI.mainWindowIdentifier)
-            } else {
-                self.logger.info("No windowOpener available, posting notification")
-                NotificationCenter.default.post(name: .openMainWindow, object: nil)
-            }
+            self.openWindow(id: AgentSessionUI.mainWindowIdentifier)
         }
     }
 
@@ -478,7 +472,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func openWindow(id: String) {
         guard id != AgentSessionUI.mainWindowIdentifier ||
-            AgentSessionUI.isAvailable(agentModeEnabled: self.settings?.agentModeEnabled == true)
+            AgentSessionUI.isAvailable(agentModeEnabled: self.settings.agentModeEnabled)
         else {
             self.dismissAgentSessionUI()
             return
@@ -488,15 +482,53 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         DockIconManager.shared.prepareForPresentation()
 
-        if let opener = self.windowOpener {
+        if let existing = InteractiveWindowHost.existingWindow(identifier: id) {
+            existing.makeKeyAndOrderFront(nil)
+            NSApp.activate(ignoringOtherApps: true)
+            return
+        }
+
+        switch PeekabooAppLaunchPolicy.explicitWindowPresentation(windowOpenerAvailable: self.windowOpener != nil) {
+        case .environmentOpener:
             self.logger.info("Using windowOpener to open window: \(id)")
-            opener(id)
-        } else {
-            self.logger.info("WindowOpener not available, posting notification")
-            NotificationCenter.default.post(name: .openWindow(id: id), object: nil)
+            self.windowOpener?(id)
+        case .appKitHost:
+            self.logger.info("WindowOpener not available, presenting AppKit host for: \(id)")
+            self.presentAppKitHostedWindow(id: id)
         }
 
         NSApp.activate(ignoringOtherApps: true)
+    }
+
+    private func presentAppKitHostedWindow(id: String) {
+        switch id {
+        case InteractiveWindowHost.inspectorIdentifier:
+            let rootView = InspectorWindow()
+                .environment(self.settings)
+                .environment(self.permissions)
+            let window = InteractiveWindowHost.makeWindow(
+                identifier: id,
+                title: "Inspector",
+                size: NSSize(width: 450, height: 700),
+                contentView: NSHostingView(rootView: rootView))
+            self.hostedWindows[id] = window
+            window.makeKeyAndOrderFront(nil)
+        case AgentSessionUI.mainWindowIdentifier:
+            let rootView = SessionMainWindow()
+                .environment(self.settings)
+                .environment(self.sessionStore)
+                .environment(self.permissions)
+                .environment(self.agent)
+            let window = InteractiveWindowHost.makeWindow(
+                identifier: id,
+                title: AgentSessionUI.mainWindowTitle,
+                size: NSSize(width: 900, height: 700),
+                contentView: NSHostingView(rootView: rootView))
+            self.hostedWindows[id] = window
+            window.makeKeyAndOrderFront(nil)
+        default:
+            NotificationCenter.default.post(name: .openWindow(id: id), object: nil)
+        }
     }
 
     // MARK: - Notifications
@@ -507,13 +539,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             selector: #selector(self.handleShowInspector),
             name: .showInspector,
             object: nil)
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(self.handleOpenMainWindow),
+            name: .openMainWindow,
+            object: nil)
+    }
+
+    @objc private func handleOpenMainWindow() {
+        self.showMainWindow(intent: .explicitUser)
     }
 
     private func observeAgentMode() {
-        guard let settings = self.settings else { return }
-
         withObservationTracking {
-            _ = settings.agentModeEnabled
+            _ = self.settings.agentModeEnabled
         } onChange: { [weak self] in
             Task { @MainActor [weak self] in
                 guard let self else { return }
@@ -524,7 +563,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func updateAgentSessionUIVisibility() {
-        guard !AgentSessionUI.isAvailable(agentModeEnabled: self.settings?.agentModeEnabled == true) else { return }
+        guard !AgentSessionUI.isAvailable(agentModeEnabled: self.settings.agentModeEnabled) else { return }
         self.dismissAgentSessionUI()
     }
 

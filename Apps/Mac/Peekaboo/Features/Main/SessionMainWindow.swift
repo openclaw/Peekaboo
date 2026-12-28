@@ -1,3 +1,4 @@
+import AppKit
 import Combine
 import PeekabooCore
 import SwiftUI
@@ -23,6 +24,10 @@ struct SessionMainWindow: View {
                 .toolbar(removing: .sidebarToggle)
         }
         .navigationTitle("Peekaboo Sessions")
+        .background(WindowAccessor(windowAction: { window in
+            window.identifier = NSUserInterfaceItemIdentifier(
+                AgentSessionUI.windowIdentifier(openedSessionId: self.initialSessionId))
+        }))
         .onAppear {
             self.selectedSessionId = SessionWindowSelection.initialSelection(
                 openedSessionId: self.initialSessionId,

@@ -16,6 +16,17 @@ enum AgentSessionUI {
         "\(self.detailWindowIdentifierPrefix)\(sessionID)"
     }
 
+    static func isMainSessionsWindow(identifier: String?) -> Bool {
+        identifier == self.mainWindowIdentifier
+    }
+
+    static func windowIdentifier(openedSessionId: String?) -> String {
+        if let openedSessionId {
+            return self.detailWindowIdentifier(sessionID: openedSessionId)
+        }
+        return self.mainWindowIdentifier
+    }
+
     static func identifiesSessionWindow(identifier: String?, title: String) -> Bool {
         identifier == self.mainWindowIdentifier ||
             identifier?.hasPrefix(self.detailWindowIdentifierPrefix) == true ||
