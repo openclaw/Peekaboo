@@ -173,14 +173,22 @@ struct PeekabooAppLaunchPolicy: Equatable, Sendable {
         }
     }
 
+    enum ExplicitWindowPresentation: Equatable, Sendable {
+        case environmentOpener
+        case appKitHost
+    }
+
     static func shouldOfferAPIKeyNudge(
         allowsNudge: Bool,
         agentModeEnabled: Bool,
         hasValidAPIKey: Bool,
-        alreadyShown: Bool,
-        windowOpenerAvailable: Bool) -> Bool
+        alreadyShown: Bool) -> Bool
     {
-        allowsNudge && agentModeEnabled && !hasValidAPIKey && !alreadyShown && windowOpenerAvailable
+        allowsNudge && agentModeEnabled && !hasValidAPIKey && !alreadyShown
+    }
+
+    static func explicitWindowPresentation(windowOpenerAvailable: Bool) -> ExplicitWindowPresentation {
+        windowOpenerAvailable ? .environmentOpener : .appKitHost
     }
 
     func reopenDisposition(
@@ -195,9 +203,6 @@ struct PeekabooAppLaunchPolicy: Equatable, Sendable {
         }
         if activationPolicy == .regular {
             return .presentMainWindow
-        }
-        if self.isBackgroundBridgeHost {
-            return .ignore
         }
         return .ensureInteractiveCoreHost
     }

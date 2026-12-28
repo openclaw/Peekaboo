@@ -31,13 +31,17 @@ enum SettingsOpener {
             // Activate the app
             NSApp.activate(ignoringOtherApps: true)
 
-            // Use notification approach
             NotificationCenter.default.post(name: .openSettingsRequest, object: nil)
 
-            // Wait for window to appear
             try? await Task.sleep(for: .milliseconds(100))
 
-            // Find and bring settings window to front
+            if self.findSettingsWindow() == nil {
+                _ = self.settingsSceneActionNames(hasVisibleSettingsWindow: false).first { actionName in
+                    NSApp.sendAction(Selector(actionName), to: nil, from: nil)
+                }
+                try? await Task.sleep(for: .milliseconds(100))
+            }
+
             if let settingsWindow = findSettingsWindow() {
                 // Center the window on active screen
                 if let screen = NSScreen.main {
@@ -72,6 +76,13 @@ enum SettingsOpener {
     /// A window is Settings when SwiftUI marked it, or when its content
     /// controller is a Settings type. A title that merely contains
     /// "settings" is not enough.
+    static func settingsSceneActionNames(hasVisibleSettingsWindow: Bool) -> [String] {
+        if hasVisibleSettingsWindow {
+            return []
+        }
+        return ["showSettingsWindow:", "showPreferencesWindow:"]
+    }
+
     static func matchesSettingsWindow(identifier: String?, contentControllerTypeName: String?) -> Bool {
         if identifier == self.settingsWindowIdentifier {
             return true

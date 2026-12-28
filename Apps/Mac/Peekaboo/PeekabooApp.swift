@@ -145,6 +145,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let automationTargetTracker = AutomationTargetTracker()
     let updaterController: any UpdaterProviding
     var windowOpener: ((String) -> Void)?
+    private var hostedWindows: [String: NSWindow] = [:]
     private var bridgeHost: PeekabooBridgeHost?
     private var bridgeStartTask: Task<Void, Never>?
     private let terminationGate = ProcessTerminationGate()
@@ -238,6 +239,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         self.connectCoreHostIfNeeded()
         await self.permissions.check()
         self.maybeShowPermissionsOnboardingIfNeeded()
+        self.maybeShowAPIKeyNudge()
     }
 
     private func connectCoreHostIfNeeded() {
@@ -309,8 +311,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             allowsNudge: self.launchPolicy.allowsAPIKeyNudge,
             agentModeEnabled: self.settings.agentModeEnabled,
             hasValidAPIKey: self.settings.hasValidAPIKey,
-            alreadyShown: UserDefaults.standard.bool(forKey: apiKeyNudgeKey),
-            windowOpenerAvailable: self.windowOpener != nil)
+            alreadyShown: UserDefaults.standard.bool(forKey: apiKeyNudgeKey))
         else { return }
         UserDefaults.standard.set(true, forKey: apiKeyNudgeKey)
         self.showMainWindow(intent: .automatic)
@@ -458,14 +459,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
 
             self.logger.info("No existing main window found, creating new one")
-
-            if let opener = self.windowOpener {
-                self.logger.info("Using windowOpener to create main window")
-                opener(AgentSessionUI.mainWindowIdentifier)
-            } else {
-                self.logger.info("No windowOpener available, posting notification")
-                NotificationCenter.default.post(name: .openMainWindow, object: nil)
-            }
+            self.openWindow(id: AgentSessionUI.mainWindowIdentifier)
         }
     }
 
@@ -498,15 +492,53 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         DockIconManager.shared.prepareForPresentation()
 
-        if let opener = self.windowOpener {
+        if let existing = InteractiveWindowHost.existingWindow(identifier: id) {
+            existing.makeKeyAndOrderFront(nil)
+            NSApp.activate(ignoringOtherApps: true)
+            return
+        }
+
+        switch PeekabooAppLaunchPolicy.explicitWindowPresentation(windowOpenerAvailable: self.windowOpener != nil) {
+        case .environmentOpener:
             self.logger.info("Using windowOpener to open window: \(id)")
-            opener(id)
-        } else {
-            self.logger.info("WindowOpener not available, posting notification")
-            NotificationCenter.default.post(name: .openWindow(id: id), object: nil)
+            self.windowOpener?(id)
+        case .appKitHost:
+            self.logger.info("WindowOpener not available, presenting AppKit host for: \(id)")
+            self.presentAppKitHostedWindow(id: id)
         }
 
         NSApp.activate(ignoringOtherApps: true)
+    }
+
+    private func presentAppKitHostedWindow(id: String) {
+        switch id {
+        case InteractiveWindowHost.inspectorIdentifier:
+            let rootView = InspectorWindow()
+                .environment(self.settings)
+                .environment(self.permissions)
+            let window = InteractiveWindowHost.makeWindow(
+                identifier: id,
+                title: "Inspector",
+                size: NSSize(width: 450, height: 700),
+                contentView: NSHostingView(rootView: rootView))
+            self.hostedWindows[id] = window
+            window.makeKeyAndOrderFront(nil)
+        case AgentSessionUI.mainWindowIdentifier:
+            let rootView = SessionMainWindow()
+                .environment(self.settings)
+                .environment(self.sessionStore)
+                .environment(self.permissions)
+                .environment(self.agent)
+            let window = InteractiveWindowHost.makeWindow(
+                identifier: id,
+                title: AgentSessionUI.mainWindowTitle,
+                size: NSSize(width: 900, height: 700),
+                contentView: NSHostingView(rootView: rootView))
+            self.hostedWindows[id] = window
+            window.makeKeyAndOrderFront(nil)
+        default:
+            NotificationCenter.default.post(name: .openWindow(id: id), object: nil)
+        }
     }
 
     // MARK: - Notifications

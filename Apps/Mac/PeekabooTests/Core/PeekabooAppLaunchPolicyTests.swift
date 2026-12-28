@@ -228,31 +228,55 @@ struct PeekabooAppLaunchPolicyTests {
     }
 
     @Test
-    func `API key nudge waits for a window opener`() {
+    func `API key nudge does not wait for the hidden window opener`() {
         #expect(PeekabooAppLaunchPolicy.shouldOfferAPIKeyNudge(
             allowsNudge: true,
             agentModeEnabled: true,
             hasValidAPIKey: false,
-            alreadyShown: false,
-            windowOpenerAvailable: true))
-        #expect(!PeekabooAppLaunchPolicy.shouldOfferAPIKeyNudge(
-            allowsNudge: true,
-            agentModeEnabled: true,
-            hasValidAPIKey: false,
-            alreadyShown: false,
-            windowOpenerAvailable: false))
+            alreadyShown: false))
         #expect(!PeekabooAppLaunchPolicy.shouldOfferAPIKeyNudge(
             allowsNudge: false,
             agentModeEnabled: true,
             hasValidAPIKey: false,
-            alreadyShown: false,
-            windowOpenerAvailable: true))
+            alreadyShown: false))
         #expect(!PeekabooAppLaunchPolicy.shouldOfferAPIKeyNudge(
             allowsNudge: true,
             agentModeEnabled: true,
             hasValidAPIKey: false,
-            alreadyShown: true,
-            windowOpenerAvailable: true))
+            alreadyShown: true))
+        #expect(!PeekabooAppLaunchPolicy.shouldOfferAPIKeyNudge(
+            allowsNudge: true,
+            agentModeEnabled: true,
+            hasValidAPIKey: true,
+            alreadyShown: false))
+    }
+
+    @Test
+    func `windowless explicit windows use the AppKit host`() {
+        #expect(PeekabooAppLaunchPolicy.explicitWindowPresentation(windowOpenerAvailable: false) == .appKitHost)
+        #expect(PeekabooAppLaunchPolicy.explicitWindowPresentation(windowOpenerAvailable: true) == .environmentOpener)
+    }
+
+    @Test
+    @MainActor
+    func `AppKit host windows keep the Inspector and Sessions identifiers`() {
+        let inspector = InteractiveWindowHost.makeWindow(
+            identifier: InteractiveWindowHost.inspectorIdentifier,
+            title: "Inspector",
+            size: NSSize(width: 450, height: 700),
+            contentView: NSView(frame: .zero))
+        #expect(inspector.identifier?.rawValue == "inspector")
+        #expect(inspector.title == "Inspector")
+
+        let sessions = InteractiveWindowHost.makeWindow(
+            identifier: AgentSessionUI.mainWindowIdentifier,
+            title: AgentSessionUI.mainWindowTitle,
+            size: NSSize(width: 900, height: 700),
+            contentView: NSView(frame: .zero))
+        #expect(sessions.identifier?.rawValue == AgentSessionUI.mainWindowIdentifier)
+        #expect(AgentSessionUI.identifiesSessionWindow(
+            identifier: sessions.identifier?.rawValue,
+            title: sessions.title))
     }
 
     @Test
