@@ -446,15 +446,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self.logger.info("Looking for existing main window...")
 
             if let existingWindow = NSApp.windows.first(where: {
-                $0.identifier?.rawValue == AgentSessionUI.mainWindowIdentifier
+                AgentSessionUI.isMainSessionsWindow(identifier: $0.identifier?.rawValue)
             }) {
                 self.logger.info("Found existing main window by identifier, bringing to front")
-                existingWindow.makeKeyAndOrderFront(nil)
-                return
-            }
-
-            if let existingWindow = NSApp.windows.first(where: { $0.title == AgentSessionUI.mainWindowTitle }) {
-                self.logger.info("Found existing main window by title, bringing to front")
                 existingWindow.makeKeyAndOrderFront(nil)
                 return
             }

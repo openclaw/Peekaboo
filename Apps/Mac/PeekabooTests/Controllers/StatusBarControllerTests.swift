@@ -63,6 +63,10 @@ struct StatusBarControllerTests {
             title: "Test Session"))
         #expect(AgentSessionUI.identifiesSessionWindow(identifier: nil, title: "Peekaboo Sessions"))
         #expect(!AgentSessionUI.identifiesSessionWindow(identifier: "inspector", title: "Inspector"))
+        #expect(AgentSessionUI.isMainSessionsWindow(identifier: "main"))
+        #expect(!AgentSessionUI.isMainSessionsWindow(
+            identifier: AgentSessionUI.detailWindowIdentifier(sessionID: "test-session")))
+        #expect(!AgentSessionUI.isMainSessionsWindow(identifier: nil))
     }
 
     @Test
