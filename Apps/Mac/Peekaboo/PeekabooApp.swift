@@ -70,11 +70,6 @@ struct PeekabooApp: App {
                     .onReceive(NotificationCenter.default.publisher(for: .startNewSession)) { _ in
                         _ = self.sessionStore.createSession(title: "New Session")
                     }
-                    .onAppear {
-                        if let window = NSApp.keyWindow {
-                            window.identifier = NSUserInterfaceItemIdentifier(AgentSessionUI.mainWindowIdentifier)
-                        }
-                    }
             } else {
                 Color.clear
                     .frame(width: 1, height: 1)

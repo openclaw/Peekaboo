@@ -67,6 +67,12 @@ struct StatusBarControllerTests {
         #expect(!AgentSessionUI.isMainSessionsWindow(
             identifier: AgentSessionUI.detailWindowIdentifier(sessionID: "test-session")))
         #expect(!AgentSessionUI.isMainSessionsWindow(identifier: nil))
+        #expect(AgentSessionUI.windowIdentifier(openedSessionId: nil) == "main")
+        #expect(
+            AgentSessionUI.windowIdentifier(openedSessionId: "test-session")
+                == AgentSessionUI.detailWindowIdentifier(sessionID: "test-session"))
+        #expect(!AgentSessionUI.isMainSessionsWindow(
+            identifier: AgentSessionUI.windowIdentifier(openedSessionId: "test-session")))
     }
 
     @Test
