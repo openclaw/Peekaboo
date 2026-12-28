@@ -41,17 +41,27 @@ struct InspectorWindow: View {
     }
 }
 
-/// Window accessor to configure NSWindow properties
+final class WindowAccessView: NSView {
+    var windowAction: ((NSWindow) -> Void)?
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        guard let window else { return }
+        self.windowAction?(window)
+    }
+}
+
 struct WindowAccessor: NSViewRepresentable {
     let windowAction: (NSWindow) -> Void
 
-    func makeNSView(context: Context) -> NSView {
-        NSView()
-        // Don't try to access window here - it's not available yet
+    func makeNSView(context _: Context) -> WindowAccessView {
+        let view = WindowAccessView(frame: .zero)
+        view.windowAction = self.windowAction
+        return view
     }
 
-    func updateNSView(_ nsView: NSView, context: Context) {
-        // Window is available here - configure it
+    func updateNSView(_ nsView: WindowAccessView, context _: Context) {
+        nsView.windowAction = self.windowAction
         if let window = nsView.window {
             self.windowAction(window)
         }

@@ -76,6 +76,23 @@ struct StatusBarControllerTests {
     }
 
     @Test
+    @MainActor
+    func `Sessions window identity is assigned when the view attaches`() {
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 900, height: 700),
+            styleMask: [.titled],
+            backing: .buffered,
+            defer: false)
+        let view = WindowAccessView(frame: .zero)
+        view.windowAction = { attached in
+            attached.identifier = NSUserInterfaceItemIdentifier(
+                AgentSessionUI.windowIdentifier(openedSessionId: nil))
+        }
+        window.contentView = view
+        #expect(AgentSessionUI.isMainSessionsWindow(identifier: window.identifier?.rawValue))
+    }
+
+    @Test
     func `opening a recent session keeps the active chat`() {
         let settings = makeTestSettings()
         settings.agentModeEnabled = true
