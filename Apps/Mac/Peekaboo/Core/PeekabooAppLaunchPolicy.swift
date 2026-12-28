@@ -192,6 +192,22 @@ struct PeekabooAppLaunchPolicy: Equatable, Sendable {
         windowOpenerAvailable ? .environmentOpener : .appKitHost
     }
 
+    static func shouldOfferPermissionsOnboarding(
+        allowsOnboarding: Bool,
+        alreadyScheduled: Bool,
+        windowOpenerAvailable: Bool) -> Bool
+    {
+        allowsOnboarding && !alreadyScheduled && windowOpenerAvailable
+    }
+
+    static func shouldRetryBridgeStart(
+        didWireCoreHost: Bool,
+        hasBridgeHost: Bool,
+        hasStartTask: Bool) -> Bool
+    {
+        didWireCoreHost && !hasBridgeHost && !hasStartTask
+    }
+
     func reopenDisposition(
         hasVisibleWindows: Bool,
         activationPolicy: NSApplication.ActivationPolicy) -> ReopenDisposition

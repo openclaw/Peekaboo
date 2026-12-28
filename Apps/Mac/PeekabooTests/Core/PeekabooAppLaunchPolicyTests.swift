@@ -256,6 +256,46 @@ struct PeekabooAppLaunchPolicyTests {
     }
 
     @Test
+    func `permission onboarding waits for the hidden window opener`() {
+        #expect(PeekabooAppLaunchPolicy.shouldOfferPermissionsOnboarding(
+            allowsOnboarding: true,
+            alreadyScheduled: false,
+            windowOpenerAvailable: true))
+        #expect(!PeekabooAppLaunchPolicy.shouldOfferPermissionsOnboarding(
+            allowsOnboarding: true,
+            alreadyScheduled: false,
+            windowOpenerAvailable: false))
+        #expect(!PeekabooAppLaunchPolicy.shouldOfferPermissionsOnboarding(
+            allowsOnboarding: false,
+            alreadyScheduled: false,
+            windowOpenerAvailable: true))
+        #expect(!PeekabooAppLaunchPolicy.shouldOfferPermissionsOnboarding(
+            allowsOnboarding: true,
+            alreadyScheduled: true,
+            windowOpenerAvailable: true))
+    }
+
+    @Test
+    func `Bridge start remains retryable after core host wiring`() {
+        #expect(PeekabooAppLaunchPolicy.shouldRetryBridgeStart(
+            didWireCoreHost: true,
+            hasBridgeHost: false,
+            hasStartTask: false))
+        #expect(!PeekabooAppLaunchPolicy.shouldRetryBridgeStart(
+            didWireCoreHost: false,
+            hasBridgeHost: false,
+            hasStartTask: false))
+        #expect(!PeekabooAppLaunchPolicy.shouldRetryBridgeStart(
+            didWireCoreHost: true,
+            hasBridgeHost: true,
+            hasStartTask: false))
+        #expect(!PeekabooAppLaunchPolicy.shouldRetryBridgeStart(
+            didWireCoreHost: true,
+            hasBridgeHost: false,
+            hasStartTask: true))
+    }
+
+    @Test
     func `windowless explicit windows use the AppKit host`() {
         #expect(PeekabooAppLaunchPolicy.explicitWindowPresentation(windowOpenerAvailable: false) == .appKitHost)
         #expect(PeekabooAppLaunchPolicy.explicitWindowPresentation(windowOpenerAvailable: true) == .environmentOpener)

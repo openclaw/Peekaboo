@@ -231,13 +231,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func connectCoreHostIfNeeded() {
-        guard !self.didStartCoreHost else { return }
-        self.didStartCoreHost = true
+        if !self.didStartCoreHost {
+            self.didStartCoreHost = true
+            self.services.installAgentRuntimeDefaults()
+            self.settings.connectServices(self.services)
+            self.configureTachikomaWithSettings()
+            self.connectToState()
+            return
+        }
 
-        self.services.installAgentRuntimeDefaults()
-        self.settings.connectServices(self.services)
-        self.configureTachikomaWithSettings()
-        self.connectToState()
+        if PeekabooAppLaunchPolicy.shouldRetryBridgeStart(
+            didWireCoreHost: true,
+            hasBridgeHost: self.bridgeHost != nil,
+            hasStartTask: self.bridgeStartTask != nil)
+        {
+            self.startBridgeHost(services: self.services)
+        }
     }
 
     private func configureTachikomaWithSettings() {
@@ -307,8 +316,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func maybeShowPermissionsOnboardingIfNeeded() {
-        guard self.launchPolicy.allowsPermissionsOnboarding else { return }
-        guard !self.didSchedulePermissionsOnboarding else { return }
+        guard PeekabooAppLaunchPolicy.shouldOfferPermissionsOnboarding(
+            allowsOnboarding: self.launchPolicy.allowsPermissionsOnboarding,
+            alreadyScheduled: self.didSchedulePermissionsOnboarding,
+            windowOpenerAvailable: self.windowOpener != nil)
+        else { return }
         self.didSchedulePermissionsOnboarding = true
 
         let seenVersion = UserDefaults.standard.integer(forKey: permissionsOnboardingVersionKey)

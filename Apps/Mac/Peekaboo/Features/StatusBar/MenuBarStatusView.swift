@@ -9,7 +9,6 @@ struct MenuBarStatusView: View {
     @Environment(PeekabooAgent.self) private var agent
     @Environment(SessionStore.self) private var sessionStore
     @Environment(PeekabooSettings.self) private var settings
-    @Environment(\.openWindow) private var openWindow
 
     @State private var inputText = ""
     @State private var detailsExpanded = false
