@@ -182,9 +182,10 @@ struct PeekabooAppLaunchPolicy: Equatable, Sendable {
         allowsNudge: Bool,
         agentModeEnabled: Bool,
         hasValidAPIKey: Bool,
-        alreadyShown: Bool) -> Bool
+        alreadyShown: Bool,
+        windowOpenerAvailable: Bool) -> Bool
     {
-        allowsNudge && agentModeEnabled && !hasValidAPIKey && !alreadyShown
+        allowsNudge && agentModeEnabled && !hasValidAPIKey && !alreadyShown && windowOpenerAvailable
     }
 
     static func explicitWindowPresentation(windowOpenerAvailable: Bool) -> ExplicitWindowPresentation {

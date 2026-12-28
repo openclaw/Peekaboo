@@ -67,17 +67,6 @@ struct PeekabooApp: App {
                     .environment(self.sessionStore)
                     .environment(self.permissions)
                     .environment(self.agent)
-                    .onReceive(NotificationCenter.default.publisher(for: .openMainWindow)) { _ in
-                        guard AgentSessionUI.isAvailable(agentModeEnabled: settings.agentModeEnabled) else {
-                            return
-                        }
-                        DispatchQueue.main.async {
-                            guard AgentSessionUI.isAvailable(agentModeEnabled: settings.agentModeEnabled) else {
-                                return
-                            }
-                            self.openWindow(id: AgentSessionUI.mainWindowIdentifier)
-                        }
-                    }
                     .onReceive(NotificationCenter.default.publisher(for: .startNewSession)) { _ in
                         _ = self.sessionStore.createSession(title: "New Session")
                     }
@@ -239,7 +228,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         self.connectCoreHostIfNeeded()
         await self.permissions.check()
         self.maybeShowPermissionsOnboardingIfNeeded()
-        self.maybeShowAPIKeyNudge()
     }
 
     private func connectCoreHostIfNeeded() {
@@ -311,7 +299,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             allowsNudge: self.launchPolicy.allowsAPIKeyNudge,
             agentModeEnabled: self.settings.agentModeEnabled,
             hasValidAPIKey: self.settings.hasValidAPIKey,
-            alreadyShown: UserDefaults.standard.bool(forKey: apiKeyNudgeKey))
+            alreadyShown: UserDefaults.standard.bool(forKey: apiKeyNudgeKey),
+            windowOpenerAvailable: self.windowOpener != nil)
         else { return }
         UserDefaults.standard.set(true, forKey: apiKeyNudgeKey)
         self.showMainWindow(intent: .automatic)
@@ -549,6 +538,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             selector: #selector(self.handleShowInspector),
             name: .showInspector,
             object: nil)
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(self.handleOpenMainWindow),
+            name: .openMainWindow,
+            object: nil)
+    }
+
+    @objc private func handleOpenMainWindow() {
+        self.showMainWindow(intent: .explicitUser)
     }
 
     private func observeAgentMode() {

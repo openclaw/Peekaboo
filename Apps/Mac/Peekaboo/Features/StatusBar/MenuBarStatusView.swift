@@ -108,7 +108,7 @@ struct MenuBarStatusView: View {
 
         DockIconManager.shared.prepareForPresentation()
         NSApp.activate(ignoringOtherApps: true)
-        self.openWindow(id: "main")
+        NotificationCenter.default.post(name: .openMainWindow, object: nil)
     }
 
     private func openInspector() {

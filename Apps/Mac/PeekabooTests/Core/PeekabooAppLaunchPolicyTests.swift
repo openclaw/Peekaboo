@@ -228,27 +228,31 @@ struct PeekabooAppLaunchPolicyTests {
     }
 
     @Test
-    func `API key nudge does not wait for the hidden window opener`() {
+    func `API key nudge waits for a window opener`() {
         #expect(PeekabooAppLaunchPolicy.shouldOfferAPIKeyNudge(
             allowsNudge: true,
             agentModeEnabled: true,
             hasValidAPIKey: false,
-            alreadyShown: false))
+            alreadyShown: false,
+            windowOpenerAvailable: true))
+        #expect(!PeekabooAppLaunchPolicy.shouldOfferAPIKeyNudge(
+            allowsNudge: true,
+            agentModeEnabled: true,
+            hasValidAPIKey: false,
+            alreadyShown: false,
+            windowOpenerAvailable: false))
         #expect(!PeekabooAppLaunchPolicy.shouldOfferAPIKeyNudge(
             allowsNudge: false,
             agentModeEnabled: true,
             hasValidAPIKey: false,
-            alreadyShown: false))
+            alreadyShown: false,
+            windowOpenerAvailable: true))
         #expect(!PeekabooAppLaunchPolicy.shouldOfferAPIKeyNudge(
             allowsNudge: true,
             agentModeEnabled: true,
             hasValidAPIKey: false,
-            alreadyShown: true))
-        #expect(!PeekabooAppLaunchPolicy.shouldOfferAPIKeyNudge(
-            allowsNudge: true,
-            agentModeEnabled: true,
-            hasValidAPIKey: true,
-            alreadyShown: false))
+            alreadyShown: true,
+            windowOpenerAvailable: true))
     }
 
     @Test

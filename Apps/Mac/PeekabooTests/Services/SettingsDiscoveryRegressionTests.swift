@@ -19,8 +19,7 @@ struct SettingsDiscoveryRegressionTests {
 
     @Test
     func `windowless Settings presentation falls back to the SwiftUI scene actions`() {
-        #expect(SettingsOpener.settingsSceneActionNames(hasVisibleSettingsWindow: true).isEmpty)
-        #expect(SettingsOpener.settingsSceneActionNames(hasVisibleSettingsWindow: false) == [
+        #expect(SettingsOpener.settingsSceneFallbackActions == [
             "showSettingsWindow:",
             "showPreferencesWindow:",
         ])
