@@ -105,7 +105,30 @@ public final class RemoteApplicationService: ApplicationServiceProtocol,
     }
 
     public func findApplication(identifier: String) async throws -> ServiceApplicationInfo {
-        try await self.client.findApplication(identifier: identifier)
+        do {
+            return try await self.client.findApplication(identifier: identifier)
+        } catch let error as PeekabooBridgeErrorEnvelope where Self.isAppNotFoundEnvelope(error) {
+            let missingIdentifier = error.context.flatMap {
+                $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : $0
+            } ?? identifier
+            throw PeekabooError.appNotFound(missingIdentifier)
+        }
+    }
+
+    private static func isAppNotFoundEnvelope(_ error: PeekabooBridgeErrorEnvelope) -> Bool {
+        guard error.code == .notFound,
+              error.kind == .appNotFound,
+              !error.operationMayHaveCompleted
+        else {
+            return false
+        }
+        guard let projection = error.actionOutcome else {
+            return true
+        }
+        return projection.outcome.state == .refused &&
+            projection.outcome.dispatchState == .none &&
+            projection.outcome.refusalReason == .targetUnavailable &&
+            !projection.mutationDispatched
     }
 
     public func listWindows(for appIdentifier: String, timeout: Float?) async throws
