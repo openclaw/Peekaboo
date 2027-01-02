@@ -276,6 +276,27 @@ extension ScreenCaptureKitOperator {
         return CaptureResult(imageData: imageData, metadata: metadata)
     }
 
+    static func nonShareableWindowError(
+        windowID: CGWindowID,
+        sharingState: WindowSharingState?) -> OperationError?
+    {
+        guard sharingState == WindowSharingState.none else { return nil }
+        return OperationError.captureFailed(
+            reason: "Window \(windowID) has screen sharing disabled (kCGWindowSharingState = 0), so " +
+                "ScreenCaptureKit cannot capture just this window. Capturing the screen area instead " +
+                "would include whatever is visible there, including other apps' windows that overlap it.")
+    }
+
+    private static func missingWindowCaptureError(windowID: CGWindowID) -> any Error {
+        if let error = Self.nonShareableWindowError(
+            windowID: windowID,
+            sharingState: SystemIdentityResolver.windowIdentity(windowID)?.sharingState)
+        {
+            return error
+        }
+        return PeekabooError.windowNotFound(criteria: "window_id \(windowID)")
+    }
+
     func resolveWindowIndex(
         requestedIndex: Int?,
         windows: [SCWindow],
@@ -314,7 +335,13 @@ extension ScreenCaptureKitOperator {
         scale: CaptureScalePreference,
         scalePlan: ScreenCaptureScaleResolver.Plan) async throws -> CGImage
     {
-        try await RetryHandler.withRetry(policy: .standard) {
+        if let error = Self.nonShareableWindowError(
+            windowID: window.windowID,
+            sharingState: SystemIdentityResolver.stableWindowIdentity(window.windowID)?.sharingState)
+        {
+            throw error
+        }
+        return try await RetryHandler.withRetry(policy: .standard) {
             try await self.createScreenshot(
                 of: window,
                 scale: scale,
@@ -378,7 +405,7 @@ extension ScreenCaptureKitOperator {
             excludingDesktopWindows: false,
             onScreenWindowsOnly: false)
         guard let targetWindow = content.windows.first(where: { $0.windowID == key.windowID }) else {
-            throw PeekabooError.windowNotFound(criteria: "window_id \(key.windowID)")
+            throw Self.missingWindowCaptureError(windowID: key.windowID)
         }
         guard self.matches(targetWindow, receipt: receipt) else {
             throw RetrySafeStaleWindowPlanError(terminalError: OperationError.captureFailed(
@@ -427,7 +454,12 @@ extension ScreenCaptureKitOperator {
             currentScalePlan: currentScalePlan)
         {
         case .matched:
-            break
+            if let error = Self.nonShareableWindowError(
+                windowID: key.windowID,
+                sharingState: receipt.sharingState.flatMap(WindowSharingState.init(rawValue:)))
+            {
+                throw error
+            }
         case .unavailable:
             throw ScreenCaptureWindowPlanCacheUnavailableError()
         case .changed:
@@ -635,7 +667,7 @@ extension ScreenCaptureKitOperator {
             excludingDesktopWindows: false,
             onScreenWindowsOnly: false)
         guard let targetWindow = content.windows.first(where: { $0.windowID == windowID }) else {
-            throw PeekabooError.windowNotFound(criteria: "window_id \(windowID)")
+            throw Self.missingWindowCaptureError(windowID: windowID)
         }
 
         let owningPID = targetWindow.owningApplication?.processID

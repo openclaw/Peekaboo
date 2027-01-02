@@ -1,4 +1,6 @@
 import Commander
+import CoreGraphics
+import PeekabooAutomationKit
 import PeekabooFoundationTestSupport
 import Testing
 @testable import PeekabooCLI
@@ -639,6 +641,117 @@ struct CommanderBinderCommandBindingTests {
         let modeOption = signature.options.first { $0.label == "mode" }
         #expect(modeOption?.help?.contains("multi") == true)
         #expect(modeOption?.help?.contains("area") == true)
+    }
+
+    @Test
+    func `See command binds allow-display-fallback flag`() throws {
+        let parsed = ParsedValues(
+            positional: [],
+            options: ["windowId": ["42"]],
+            flags: ["allowDisplayFallback"]
+        )
+
+        let command = try CommanderCLIBinder.instantiateCommand(ofType: SeeCommand.self, parsedValues: parsed)
+        #expect(command.allowDisplayFallback)
+        #expect(command.windowId == 42)
+        #expect(SeeCommand.commanderSignature().flags.contains { $0.label == "allowDisplayFallback" })
+    }
+
+    @MainActor
+    @Test
+    func `Display fallback eligibility keeps owner ROI and non-pixel requests untouched`() throws {
+        func command(
+            options: [String: [String]] = [:],
+            flags: Set<String> = ["allowDisplayFallback", "noElements"]) throws -> SeeCommand
+        {
+            try CommanderCLIBinder.instantiateCommand(
+                ofType: SeeCommand.self,
+                parsedValues: ParsedValues(positional: [], options: options, flags: flags))
+        }
+
+        var owner = try command(options: ["windowId": ["999999"], "app": ["Safari"]])
+        #expect(owner.applyDisplayFallbackIfNeeded() == nil)
+        #expect(owner.windowId == 999999)
+        #expect(owner.app == "Safari")
+
+        var roi = try command(options: ["windowId": ["999999"], "roi": ["1,2,30,40"]])
+        #expect(roi.applyDisplayFallbackIfNeeded() == nil)
+        #expect(roi.windowId == 999999)
+        #expect(roi.roi == "1,2,30,40")
+
+        var tree = try command(options: ["windowId": ["999999"]], flags: ["allowDisplayFallback", "tree", "noScreenshot"])
+        #expect(tree.applyDisplayFallbackIfNeeded() == nil)
+        #expect(tree.windowId == 999999)
+
+        var elements = try command(options: ["windowId": ["999999"]], flags: ["allowDisplayFallback"])
+        #expect(elements.applyDisplayFallbackIfNeeded() == nil)
+        #expect(elements.windowId == 999999)
+
+        var analysis = try command(options: ["windowId": ["999999"], "analyze": ["describe"]])
+        #expect(analysis.applyDisplayFallbackIfNeeded() == nil)
+        #expect(analysis.windowId == 999999)
+
+        var missing = try command(options: ["windowId": ["999999"]])
+        #expect(missing.applyDisplayFallbackIfNeeded() == nil)
+        #expect(missing.windowId == 999999)
+        #expect(missing.mode == nil)
+    }
+
+    @MainActor
+    @Test
+    func `Display fallback accepts only eligible on-screen non-shareable windows`() throws {
+        let display = CGRect(x: 0, y: 0, width: 1000, height: 800)
+        func identity(
+            sharing: WindowSharingState = .none,
+            onScreen: Bool = true,
+            bounds: CGRect = CGRect(x: 10, y: 20, width: 100, height: 80)) -> SystemWindowIdentity
+        {
+            SystemWindowIdentity(
+                windowID: 42,
+                ownerProcessIdentifier: 100,
+                title: "test",
+                bounds: bounds,
+                layer: 0,
+                alpha: 1,
+                isOnScreen: onScreen,
+                sharingState: sharing)
+        }
+
+        func makeCommand(options: [String: [String]] = ["windowId": ["42"]],
+                         flags: Set<String> = ["allowDisplayFallback", "noElements"]) throws -> SeeCommand
+        {
+            try CommanderCLIBinder.instantiateCommand(
+                ofType: SeeCommand.self,
+                parsedValues: ParsedValues(positional: [], options: options, flags: flags))
+        }
+
+        var eligible = try makeCommand()
+        let applied = eligible.applyDisplayFallbackIfNeeded(
+            resolveWindow: { _ in identity() },
+            activeDisplayFrames: [display])
+        #expect(applied == 42)
+        #expect(eligible.windowId == nil)
+        #expect(eligible.mode == .area)
+        #expect(eligible.region == "10.0,20.0,100.0,80.0")
+
+        var hidden = try makeCommand()
+        #expect(hidden.applyDisplayFallbackIfNeeded(
+            resolveWindow: { _ in identity(onScreen: false) },
+            activeDisplayFrames: [display]) == nil)
+        #expect(hidden.windowId == 42)
+        #expect(hidden.mode == nil)
+
+        var offDisplay = try makeCommand()
+        #expect(offDisplay.applyDisplayFallbackIfNeeded(
+            resolveWindow: { _ in identity(bounds: CGRect(x: 950, y: 20, width: 100, height: 80)) },
+            activeDisplayFrames: [display]) == nil)
+        #expect(offDisplay.windowId == 42)
+
+        var analysis = try makeCommand(options: ["windowId": ["42"], "analyze": ["describe"]])
+        #expect(analysis.applyDisplayFallbackIfNeeded(
+            resolveWindow: { _ in identity() },
+            activeDisplayFrames: [display]) == nil)
+        #expect(analysis.windowId == 42)
     }
 
     @Test

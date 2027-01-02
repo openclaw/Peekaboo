@@ -34,6 +34,7 @@ RuntimeBackedCommand {
     var analyze: String?
     var timeout: CLIDuration?
     var captureEngine: String?
+    var allowDisplayFallback = false
 
     var webFocus = false
     var noWebFocus = false
@@ -75,6 +76,12 @@ RuntimeBackedCommand {
         self.runtime = runtime
         let commandStartedAt = Date()
         let logger = self.logger
+        if let fallbackWindowID = self.applyDisplayFallbackIfNeeded() {
+            logger.warn(
+                "Window \(fallbackWindowID) is not shareable; capturing its display region as an area capture " +
+                    "(--allow-display-fallback). Overlapping windows may be visible.",
+                category: "Capture")
+        }
         let overallTimeout = self.overallTimeoutSeconds
         let mutationCoordinator = runtime.toolSnapshotMutationCoordinator
         let snapshotManager = runtime.services.snapshots
@@ -756,6 +763,7 @@ extension SeeCommand: CommanderBindableCommand {
         }
         self.screenIndex = try values.decodeOption("screenIndex", as: Int.self)
         self.captureEngine = values.singleOption("captureEngine")
+        self.allowDisplayFallback = values.flag("allowDisplayFallback")
         self.annotate = values.flag("annotate")
         self.analyze = values.singleOption("analyze")
         self.timeout = try values.decodeOption("timeout", as: CLIDuration.self)

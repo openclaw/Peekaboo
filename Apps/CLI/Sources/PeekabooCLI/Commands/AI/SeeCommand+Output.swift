@@ -297,6 +297,9 @@ extension SeeCommand {
     }
 
     func handleSeeError(_ error: any Error) {
+        if let hint = self.displayFallbackRetryHint(for: error) {
+            fputs("Hint: \(hint)\n", stderr)
+        }
         self.handleError(error)
         guard !self.jsonOutput,
               let failure = (error as? DesktopActionFailure)
