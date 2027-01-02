@@ -1,5 +1,7 @@
+import Commander
 import CoreGraphics
 import Foundation
+import PeekabooAutomationKit
 import PeekabooBridge
 import PeekabooBridgeTestSupport
 import PeekabooCore
@@ -7,6 +9,7 @@ import PeekabooFoundation
 import Testing
 @testable import PeekabooCLI
 
+@Suite(.serialized)
 @MainActor
 struct ServiceBridgeTests {
     private let processIdentity = ApplicationProcessIdentity(processIdentifier: 12345, processStartIdentity: 71)
@@ -318,6 +321,61 @@ struct ServiceBridgeTests {
             includeAll: true
         )
         #expect(items == dockItems)
+    }
+
+    @Test(arguments: [
+        ("PID:99999", [] as [String]),
+        ("NoSuchApp", ["Application PID 777 metadata lacked a usable name and was omitted."]),
+    ])
+    func `window move over bridge reports APP_NOT_FOUND for missing PID and partial inventory name`(
+        targetApp: String,
+        inventoryWarnings: [String]) async throws
+    {
+        let socketPath = "/tmp/peekaboo-cli-app-not-found-\(UUID().uuidString).sock"
+        let serverApplications = MissingApplicationBridgeService(
+            missingIdentifiers: [targetApp],
+            inventoryWarnings: inventoryWarnings)
+        let server = PeekabooBridgeServer(
+            services: MissingApplicationBridgeServices(applications: serverApplications),
+            hostKind: .gui,
+            allowlistedTeams: [],
+            allowlistedBundles: [],
+            allowedOperations: [.listApplications, .findApplication, .getFrontmostApplication])
+        let host = PeekabooBridgeHost(socketPath: socketPath, server: server, allowedTeamIDs: [])
+        try await host.startChecked()
+        defer { Task { await host.stop() } }
+
+        let client = BridgeTestFixtures.authenticatedClient(socketPath: socketPath, requestTimeoutSec: 2)
+        _ = try await client.handshake(client: .init(
+            bundleIdentifier: "boo.peekaboo.cli-app-not-found-tests",
+            teamIdentifier: nil,
+            processIdentifier: getpid()))
+        let cliServices = RemoteWindowMoveCLIServices(applications: RemoteApplicationService(client: client))
+        let runtime = CommandRuntime(
+            configuration: .init(verbose: false, jsonOutput: true, logLevel: nil),
+            services: cliServices,
+            interactionMutationTracker: InteractionMutationTracker(
+                desktopMutationWatermarkStore: DesktopMutationWatermarkStore(directoryURL: cliServices.directory)))
+        var command = try CommanderCLIBinder.instantiateCommand(
+            ofType: WindowCommand.MoveSubcommand.self,
+            parsedValues: ParsedValues(
+                positional: [],
+                options: ["app": [targetApp], "x": ["10"], "y": ["10"]],
+                flags: []))
+
+        let output = try await captureStandardOutputBytes {
+            let exitCode = await #expect(throws: ExitCode.self) {
+                try await command.run(using: runtime)
+            }
+            #expect(exitCode == ExitCode(1))
+        }
+        let payload = try #require(try JSONSerialization.jsonObject(with: output) as? [String: Any])
+        let error = try #require(payload["error"] as? [String: Any])
+
+        #expect(payload["success"] as? Bool == false)
+        #expect(error["code"] as? String == ErrorCode.APP_NOT_FOUND.rawValue)
+        #expect(error["message"] as? String == "No running application exactly matched '\(targetApp)'.")
+        await host.stop()
     }
 }
 
@@ -768,4 +826,175 @@ final class MockDockService: DockServiceProtocol {
     func findDockItem(name _: String) async throws -> DockItem {
         self.items.first!
     }
+}
+
+@MainActor
+private final class MissingApplicationBridgeService:
+    ApplicationServiceProtocol,
+    ApplicationMutationInventoryProviding
+{
+    private let missingIdentifiers: Set<String>
+    private let inventoryWarnings: [String]
+    private let existingApp = ServiceApplicationInfo(
+        processIdentifier: 123,
+        processStartIdentity: 456,
+        bundleIdentifier: "dev.stub",
+        name: "StubApp")
+
+    init(
+        missingIdentifiers: Set<String>,
+        inventoryWarnings: [String])
+    {
+        self.missingIdentifiers = missingIdentifiers
+        self.inventoryWarnings = inventoryWarnings
+    }
+
+    func listApplications() async throws -> UnifiedToolOutput<ServiceApplicationListData> {
+        UnifiedToolOutput(
+            data: ServiceApplicationListData(applications: [self.existingApp]),
+            summary: .init(
+                brief: "1 app",
+                status: self.inventoryWarnings.isEmpty ? .success : .partial,
+                counts: ["applications": 1]),
+            metadata: .init(duration: 0, warnings: self.inventoryWarnings))
+    }
+
+    func applicationMutationInventory() async throws -> DesktopTargetPlanning.Inventory<ServiceApplicationInfo> {
+        if self.inventoryWarnings.isEmpty {
+            return .complete([self.existingApp])
+        }
+        return .partial([self.existingApp], warnings: self.inventoryWarnings)
+    }
+
+    func findApplication(identifier: String) async throws -> ServiceApplicationInfo {
+        if self.missingIdentifiers.contains(identifier) {
+            throw PeekabooError.appNotFound(identifier)
+        }
+        return self.existingApp
+    }
+
+    func listWindows(for _: String, timeout _: Float?) async throws -> UnifiedToolOutput<ServiceWindowListData> {
+        UnifiedToolOutput(
+            data: ServiceWindowListData(windows: [], targetApplication: self.existingApp),
+            summary: .init(brief: "0 windows", status: .success, counts: [:]),
+            metadata: .init(duration: 0))
+    }
+
+    func getFrontmostApplication() async throws -> ServiceApplicationInfo {
+        self.existingApp
+    }
+
+    func isApplicationRunning(identifier: String) async throws -> Bool {
+        !self.missingIdentifiers.contains(identifier)
+    }
+
+    func launchApplication(identifier _: String) async throws -> ServiceApplicationInfo {
+        self.existingApp
+    }
+
+    func activateApplication(identifier _: String) async throws {}
+
+    func quitApplication(identifier _: String, force _: Bool) async throws -> Bool {
+        true
+    }
+
+    func hideApplication(identifier _: String) async throws {}
+    func unhideApplication(identifier _: String) async throws {}
+    func hideOtherApplications(identifier _: String) async throws {}
+    func showAllApplications() async throws {}
+}
+
+@MainActor
+private final class MissingApplicationBridgeServices: PeekabooBridgeServiceProviding {
+    let base = PeekabooServices()
+    let applications: any ApplicationServiceProtocol
+
+    init(applications: any ApplicationServiceProtocol) {
+        self.applications = applications
+    }
+
+    var permissions: PermissionsService {
+        self.base.permissions
+    }
+
+    var screenCapture: any ScreenCaptureServiceProtocol {
+        self.base.screenCapture
+    }
+
+    var automation: any UIAutomationServiceProtocol {
+        self.base.automation
+    }
+
+    var windows: any WindowManagementServiceProtocol {
+        self.base.windows
+    }
+
+    var menu: any MenuServiceProtocol {
+        self.base.menu
+    }
+
+    var dock: any DockServiceProtocol {
+        self.base.dock
+    }
+
+    var dialogs: any DialogServiceProtocol {
+        self.base.dialogs
+    }
+
+    var snapshots: any SnapshotManagerProtocol {
+        self.base.snapshots
+    }
+
+    var desktopObservation: any DesktopObservationServiceProtocol {
+        self.base.desktopObservation
+    }
+}
+
+@MainActor
+private final class RemoteWindowMoveCLIServices: PeekabooServiceProviding {
+    let directory = FileManager.default.temporaryDirectory
+        .appendingPathComponent("window-move-bridge-test-\(UUID().uuidString)")
+    let applications: any ApplicationServiceProtocol
+    let automation: any UIAutomationServiceProtocol = MockAutomationService()
+    let windows: any WindowManagementServiceProtocol = MockWindowService(result: [])
+    let menu: any MenuServiceProtocol = MockMenuService(barItems: [])
+    let dock: any DockServiceProtocol = MockDockService(items: [])
+    let snapshots: any SnapshotManagerProtocol = InMemorySnapshotManager()
+    let permissions = PermissionsService()
+    let screens: any ScreenServiceProtocol = ScreenService()
+    let clipboard: any ClipboardServiceProtocol = ClipboardService()
+    let agent: (any AgentServiceProtocol)? = nil
+    let screenCapture: any ScreenCaptureServiceProtocol
+    let dialogs: any DialogServiceProtocol
+    let browser: any BrowserMCPClientProviding
+
+    init(applications: any ApplicationServiceProtocol) {
+        self.applications = applications
+        let unusedClient = PeekabooBridgeClient(socketPath: self.directory.appendingPathComponent("unused.sock").path)
+        self.screenCapture = RemoteScreenCaptureService(client: unusedClient)
+        self.dialogs = RemoteDialogService(client: unusedClient)
+        self.browser = RemoteBrowserMCPClient(client: unusedClient)
+    }
+
+    deinit {
+        try? FileManager.default.removeItem(at: self.directory)
+    }
+
+    var configuration: PeekabooCore.ConfigurationManager {
+        fatalError("unused")
+    }
+
+    var audioInput: AudioInputService {
+        fatalError("unused")
+    }
+
+    var logging: any LoggingServiceProtocol {
+        fatalError("unused")
+    }
+
+    var files: any FileServiceProtocol {
+        fatalError("unused")
+    }
+
+    func ensureVisualizerConnection() {}
 }

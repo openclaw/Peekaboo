@@ -2,6 +2,7 @@ import Foundation
 import PeekabooAutomation
 import PeekabooAutomationKit
 import PeekabooBridge
+import PeekabooBridgeTestSupport
 import PeekabooCore
 import PeekabooFoundation
 import Testing
@@ -808,6 +809,180 @@ struct RemoteApplicationServiceTests {
         hostname: nil)
 }
 
+extension RemoteApplicationServiceTests {
+    @Test
+    func `remote findApplication translates appNotFound envelope into PeekabooError`() async throws {
+        let socketPath = "/tmp/peekaboo-bridge-app-not-found-\(UUID().uuidString).sock"
+        let applications = await MainActor.run {
+            MissingLookupApplicationService(missingIdentifiers: ["PID:99999"])
+        }
+        let host = await Self.makeHost(socketPath: socketPath, applications: applications)
+        try await host.startChecked()
+        defer { Task { await host.stop() } }
+
+        let client = TrustedBridgeClientFixture.make(socketPath: socketPath, requestTimeoutSec: 2)
+        _ = try await client.handshake(client: Self.clientIdentity)
+        let remote = await MainActor.run { RemoteApplicationService(client: client) }
+
+        do {
+            _ = try await remote.findApplication(identifier: "PID:99999")
+            Issue.record("Expected PeekabooError.appNotFound")
+        } catch let PeekabooError.appNotFound(name) {
+            #expect(name == "PID:99999")
+        } catch {
+            Issue.record("Expected PeekabooError.appNotFound, got \(error)")
+        }
+        await host.stop()
+    }
+
+    @Test(arguments: [
+        ("ServerContext" as String?, "ServerContext"),
+        (nil as String?, "NoSuchApp"),
+        ("" as String?, "NoSuchApp"),
+        ("   " as String?, "NoSuchApp"),
+    ])
+    func `remote findApplication resolves missing identifier from context or fallback`(
+        context: String?,
+        expectedIdentifier: String) async throws
+    {
+        let protocolVersion = PeekabooBridgeProtocolVersion(major: 1, minor: 28)
+        let handshake = BridgeTestFixtures.handshake(
+            negotiatedVersion: protocolVersion,
+            supportedOperations: [.findApplication],
+            enabledOperations: [.findApplication])
+        let envelope = PeekabooBridgeErrorEnvelope(
+            code: .notFound,
+            message: "Application not found",
+            kind: .appNotFound,
+            context: context)
+        let peer = try ScriptedBridgePeer(responses: [.handshake(handshake), .error(envelope)])
+        let client = PeekabooBridgeClient(socketPath: peer.socketPath, requestTimeoutSec: 1)
+        _ = try await client.handshake(client: Self.clientIdentity, protocolVersion: protocolVersion)
+        let remote = await MainActor.run { RemoteApplicationService(client: client) }
+
+        do {
+            _ = try await remote.findApplication(identifier: "NoSuchApp")
+            Issue.record("Expected PeekabooError.appNotFound")
+        } catch let PeekabooError.appNotFound(name) {
+            #expect(name == expectedIdentifier)
+        } catch {
+            Issue.record("Expected PeekabooError.appNotFound, got \(error)")
+        }
+        await peer.waitUntilFinished()
+    }
+
+    @Test
+    func `remote findApplication preserves non appNotFound bridge envelopes`() async throws {
+        let protocolVersion = PeekabooBridgeProtocolVersion(major: 1, minor: 28)
+        let nonTargetRefusal = DesktopActionFailure.preDispatchRefusal(
+            route: .bridge,
+            reason: .permissionDenied,
+            message: "Permission refused lookup")
+        let indeterminateFailure = DesktopActionFailure.indeterminate(
+            route: .bridge,
+            delivery: .init(mechanism: .nativeFramework, mode: .background),
+            evidence: .completionUnknown,
+            message: "Indeterminate lookup failure")
+        let cases: [PeekabooBridgeErrorEnvelope] = [
+            PeekabooBridgeErrorEnvelope(code: .notFound, message: "Generic missing", kind: nil),
+            PeekabooBridgeErrorEnvelope(code: .notFound, message: "Window missing", kind: .windowNotFound),
+            PeekabooBridgeErrorEnvelope(code: .internalError, message: "Internal failure", kind: .appNotFound),
+            PeekabooBridgeErrorEnvelope(
+                code: .notFound,
+                message: "Ambiguous completion",
+                kind: .appNotFound,
+                context: "NoSuchApp",
+                operationMayHaveCompleted: true),
+            PeekabooBridgeErrorEnvelope(
+                code: .notFound,
+                actionFailure: nonTargetRefusal,
+                kind: .appNotFound,
+                context: "NoSuchApp"),
+            PeekabooBridgeErrorEnvelope(
+                code: .notFound,
+                actionFailure: indeterminateFailure,
+                kind: .appNotFound,
+                context: "NoSuchApp"),
+            PeekabooBridgeErrorEnvelope(
+                code: .permissionDenied,
+                message: "Permission denied",
+                permission: .accessibility),
+            PeekabooBridgeErrorEnvelope(code: .timeout, message: "Lookup timed out"),
+        ]
+        let handshake = BridgeTestFixtures.handshake(
+            negotiatedVersion: protocolVersion,
+            supportedOperations: [.findApplication],
+            enabledOperations: [.findApplication])
+
+        for expected in cases {
+            let peer = try ScriptedBridgePeer(responses: [.handshake(handshake), .error(expected)])
+            let client = PeekabooBridgeClient(socketPath: peer.socketPath, requestTimeoutSec: 1)
+            _ = try await client.handshake(client: Self.clientIdentity, protocolVersion: protocolVersion)
+            let remote = await MainActor.run { RemoteApplicationService(client: client) }
+
+            do {
+                _ = try await remote.findApplication(identifier: "NoSuchApp")
+                Issue.record("Expected preserved Bridge envelope for \(expected.message)")
+            } catch let actual as PeekabooBridgeErrorEnvelope {
+                #expect(actual.code == expected.code)
+                #expect(actual.kind == expected.kind)
+                #expect(actual.message == expected.message)
+                #expect(actual.permission == expected.permission)
+                #expect(actual.operationMayHaveCompleted == expected.operationMayHaveCompleted)
+                #expect(actual.actionOutcome == expected.actionOutcome)
+            } catch {
+                Issue.record("Expected preserved Bridge envelope for \(expected.message), got \(error)")
+            }
+            await peer.waitUntilFinished()
+        }
+    }
+
+    @Test
+    func `remote application mutation planner distinguishes initial absence stale PID and partial inventory`()
+        async throws
+    {
+        let socketPath = "/tmp/peekaboo-bridge-planner-absence-\(UUID().uuidString).sock"
+        let partialWarnings = ["Application PID 777 metadata lacked a usable name and was omitted."]
+        let applications = await MainActor.run {
+            MissingLookupApplicationService(
+                missingIdentifiers: ["PID:99999", "NoSuchApp"],
+                inventoryWarnings: partialWarnings)
+        }
+        let host = await Self.makeHost(socketPath: socketPath, applications: applications)
+        try await host.startChecked()
+        defer { Task { await host.stop() } }
+
+        let client = TrustedBridgeClientFixture.make(socketPath: socketPath, requestTimeoutSec: 2)
+        _ = try await client.handshake(client: Self.clientIdentity)
+        let planner = await MainActor.run {
+            DesktopTargetPlanning.ApplicationMutationPlanner(applications: RemoteApplicationService(client: client))
+        }
+
+        await #expect(throws: DesktopTargetPlanningError.applicationNotFound(
+            identifier: "PID:99999",
+            candidatePIDs: []))
+        {
+            _ = try await planner.plan(identifier: "PID:99999")
+        }
+
+        await #expect(throws: DesktopTargetPlanningError.applicationNotFound(
+            identifier: "NoSuchApp",
+            candidatePIDs: []))
+        {
+            _ = try await planner.plan(identifier: "NoSuchApp")
+        }
+
+        let plan = try await planner.plan(identifier: "PID:123")
+        await MainActor.run {
+            _ = applications.missingIdentifiers.insert("PID:123")
+        }
+        await #expect(throws: DesktopTargetPlanningError.staleApplication(expected: plan.processIdentity)) {
+            _ = try await planner.revalidate(plan)
+        }
+        await host.stop()
+    }
+}
+
 @MainActor
 private final class PartialInventoryApplicationService: StubApplicationService {
     nonisolated static let warnings = ["Application metadata timed out for PID 41; hidden state is unknown"]
@@ -1010,5 +1185,39 @@ private final class RecordingApplicationFallback:
         .dispatchedUnverified(
             delivery: .init(mechanism: .nativeFramework, mode: mode),
             evidence: .deliveryAccepted)
+    }
+}
+
+@MainActor
+private final class MissingLookupApplicationService: StubApplicationService, ApplicationMutationInventoryProviding {
+    var missingIdentifiers: Set<String>
+    private let inventoryWarnings: [String]
+
+    init(
+        missingIdentifiers: Set<String>,
+        inventoryWarnings: [String] = [])
+    {
+        self.missingIdentifiers = missingIdentifiers
+        self.inventoryWarnings = inventoryWarnings
+        super.init()
+    }
+
+    func applicationMutationInventory() async throws -> DesktopTargetPlanning.Inventory<ServiceApplicationInfo> {
+        let app = ServiceApplicationInfo(
+            processIdentifier: 123,
+            processStartIdentity: 456,
+            bundleIdentifier: "dev.stub",
+            name: "StubApp")
+        if self.inventoryWarnings.isEmpty {
+            return .complete([app])
+        }
+        return .partial([app], warnings: self.inventoryWarnings)
+    }
+
+    override func findApplication(identifier: String) async throws -> ServiceApplicationInfo {
+        if self.missingIdentifiers.contains(identifier) {
+            throw PeekabooError.appNotFound(identifier)
+        }
+        return try await super.findApplication(identifier: identifier)
     }
 }
