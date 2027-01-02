@@ -331,51 +331,62 @@ struct ServiceBridgeTests {
         targetApp: String,
         inventoryWarnings: [String]) async throws
     {
-        let socketPath = "/tmp/peekaboo-cli-app-not-found-\(UUID().uuidString).sock"
-        let serverApplications = MissingApplicationBridgeService(
-            missingIdentifiers: [targetApp],
-            inventoryWarnings: inventoryWarnings)
-        let server = PeekabooBridgeServer(
-            services: MissingApplicationBridgeServices(applications: serverApplications),
-            hostKind: .gui,
-            allowlistedTeams: [],
-            allowlistedBundles: [],
-            allowedOperations: [.listApplications, .findApplication, .getFrontmostApplication])
-        let host = PeekabooBridgeHost(socketPath: socketPath, server: server, allowedTeamIDs: [])
-        try await host.startChecked()
-        defer { Task { await host.stop() } }
+        try await CLIBridgeHostFixture.withHosts { hosts in
+            let socketPath = hosts.desktop.root.appendingPathComponent("app-not-found.sock").path
+            let serverApplications = MissingApplicationBridgeService(
+                missingIdentifiers: [targetApp],
+                inventoryWarnings: inventoryWarnings)
+            let server = PeekabooBridgeServer(
+                services: MissingApplicationBridgeServices(
+                    applications: serverApplications,
+                    directory: hosts.desktop.root),
+                hostKind: .gui,
+                allowlistedTeams: [],
+                allowlistedBundles: [],
+                allowedOperations: [.listApplications, .findApplication, .getFrontmostApplication],
+                desktopOperationLaneCoordinator: hosts.desktop.laneCoordinator,
+                screenCaptureKitProcessCapabilityRegistrar: {},
+                screenCaptureKitOwnershipPreparer: {},
+                screenCaptureKitOwnerClaimProvider: CLISnapshotBridgeServices.unexpectedScreenCaptureKitClaim,
+                permissionStatusEvaluator: { _ in CLISnapshotBridgeServices.grantedPermissions() })
+            let host = PeekabooBridgeHost(
+                socketPath: socketPath,
+                server: server,
+                allowedTeamIDs: [],
+                requestTimeoutSec: 2)
+            try await hosts.start(host)
 
-        let client = BridgeTestFixtures.authenticatedClient(socketPath: socketPath, requestTimeoutSec: 2)
-        _ = try await client.handshake(client: .init(
-            bundleIdentifier: "boo.peekaboo.cli-app-not-found-tests",
-            teamIdentifier: nil,
-            processIdentifier: getpid()))
-        let cliServices = RemoteWindowMoveCLIServices(applications: RemoteApplicationService(client: client))
-        let runtime = CommandRuntime(
-            configuration: .init(verbose: false, jsonOutput: true, logLevel: nil),
-            services: cliServices,
-            interactionMutationTracker: InteractionMutationTracker(
-                desktopMutationWatermarkStore: DesktopMutationWatermarkStore(directoryURL: cliServices.directory)))
-        var command = try CommanderCLIBinder.instantiateCommand(
-            ofType: WindowCommand.MoveSubcommand.self,
-            parsedValues: ParsedValues(
-                positional: [],
-                options: ["app": [targetApp], "x": ["10"], "y": ["10"]],
-                flags: []))
+            let client = BridgeTestFixtures.authenticatedClient(socketPath: socketPath, requestTimeoutSec: 2)
+            _ = try await client.handshake(client: .init(
+                bundleIdentifier: "boo.peekaboo.cli-app-not-found-tests",
+                teamIdentifier: nil,
+                processIdentifier: getpid()))
+            let cliServices = RemoteWindowMoveCLIServices(applications: RemoteApplicationService(client: client))
+            let runtime = CommandRuntime(
+                configuration: .init(verbose: false, jsonOutput: true, logLevel: nil),
+                services: cliServices,
+                interactionMutationTracker: InteractionMutationTracker(
+                    desktopMutationWatermarkStore: hosts.desktop.watermarkStore))
+            var command = try CommanderCLIBinder.instantiateCommand(
+                ofType: WindowCommand.MoveSubcommand.self,
+                parsedValues: ParsedValues(
+                    positional: [],
+                    options: ["app": [targetApp], "x": ["10"], "y": ["10"]],
+                    flags: []))
 
-        let output = try await captureStandardOutputBytes {
-            let exitCode = await #expect(throws: ExitCode.self) {
-                try await command.run(using: runtime)
+            let output = try await captureStandardOutputBytes {
+                let exitCode = await #expect(throws: ExitCode.self) {
+                    try await command.run(using: runtime)
+                }
+                #expect(exitCode == ExitCode(1))
             }
-            #expect(exitCode == ExitCode(1))
-        }
-        let payload = try #require(try JSONSerialization.jsonObject(with: output) as? [String: Any])
-        let error = try #require(payload["error"] as? [String: Any])
+            let payload = try #require(try JSONSerialization.jsonObject(with: output) as? [String: Any])
+            let error = try #require(payload["error"] as? [String: Any])
 
-        #expect(payload["success"] as? Bool == false)
-        #expect(error["code"] as? String == ErrorCode.APP_NOT_FOUND.rawValue)
-        #expect(error["message"] as? String == "No running application exactly matched '\(targetApp)'.")
-        await host.stop()
+            #expect(payload["success"] as? Bool == false)
+            #expect(error["code"] as? String == ErrorCode.APP_NOT_FOUND.rawValue)
+            #expect(error["message"] as? String == "No running application exactly matched '\(targetApp)'.")
+        }
     }
 }
 
@@ -906,47 +917,41 @@ private final class MissingApplicationBridgeService:
 
 @MainActor
 private final class MissingApplicationBridgeServices: PeekabooBridgeServiceProviding {
-    let base = PeekabooServices()
     let applications: any ApplicationServiceProtocol
+    let automation: any UIAutomationServiceProtocol = MockTargetedAutomationService()
+    let dialogs: any DialogServiceProtocol
+    let snapshots: any SnapshotManagerProtocol = InMemorySnapshotManager()
+    let supportsDesktopObservationCaptureEngine = false
+    let supportsScreenCaptureKitProcessOwnership = false
 
-    init(applications: any ApplicationServiceProtocol) {
+    init(applications: any ApplicationServiceProtocol, directory: URL) {
         self.applications = applications
+        let client = PeekabooBridgeClient(socketPath: directory.appendingPathComponent("absent.sock").path)
+        self.dialogs = RemoteDialogService(client: client)
     }
 
     var permissions: PermissionsService {
-        self.base.permissions
+        fatalError("Inject the fixture permission evaluator")
     }
 
     var screenCapture: any ScreenCaptureServiceProtocol {
-        self.base.screenCapture
-    }
-
-    var automation: any UIAutomationServiceProtocol {
-        self.base.automation
-    }
-
-    var windows: any WindowManagementServiceProtocol {
-        self.base.windows
-    }
-
-    var menu: any MenuServiceProtocol {
-        self.base.menu
-    }
-
-    var dock: any DockServiceProtocol {
-        self.base.dock
-    }
-
-    var dialogs: any DialogServiceProtocol {
-        self.base.dialogs
-    }
-
-    var snapshots: any SnapshotManagerProtocol {
-        self.base.snapshots
+        fatalError("Capture is not advertised by this fixture")
     }
 
     var desktopObservation: any DesktopObservationServiceProtocol {
-        self.base.desktopObservation
+        fatalError("Observation is not advertised by this fixture")
+    }
+
+    var windows: any WindowManagementServiceProtocol {
+        fatalError("Windows are not advertised by this fixture")
+    }
+
+    var menu: any MenuServiceProtocol {
+        fatalError("Menus are not advertised by this fixture")
+    }
+
+    var dock: any DockServiceProtocol {
+        fatalError("Dock operations are not advertised by this fixture")
     }
 }
 
