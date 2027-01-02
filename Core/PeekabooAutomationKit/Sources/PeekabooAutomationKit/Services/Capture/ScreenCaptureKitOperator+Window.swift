@@ -276,6 +276,16 @@ extension ScreenCaptureKitOperator {
         return CaptureResult(imageData: imageData, metadata: metadata)
     }
 
+    static func nonShareableWindowError(
+        windowID: CGWindowID,
+        sharingState: WindowSharingState?) -> OperationError?
+    {
+        guard sharingState == WindowSharingState.none else { return nil }
+        return OperationError.captureFailed(
+            reason: "Window \(windowID) is not shareable (kCGWindowSharingState = 0); " +
+                "ScreenCaptureKit cannot capture it. Capture the display region around the window instead.")
+    }
+
     func resolveWindowIndex(
         requestedIndex: Int?,
         windows: [SCWindow],
@@ -314,7 +324,13 @@ extension ScreenCaptureKitOperator {
         scale: CaptureScalePreference,
         scalePlan: ScreenCaptureScaleResolver.Plan) async throws -> CGImage
     {
-        try await RetryHandler.withRetry(policy: .standard) {
+        if let error = Self.nonShareableWindowError(
+            windowID: window.windowID,
+            sharingState: SystemIdentityResolver.stableWindowIdentity(window.windowID)?.sharingState)
+        {
+            throw error
+        }
+        return try await RetryHandler.withRetry(policy: .standard) {
             try await self.createScreenshot(
                 of: window,
                 scale: scale,
@@ -383,6 +399,12 @@ extension ScreenCaptureKitOperator {
         guard self.matches(targetWindow, receipt: receipt) else {
             throw RetrySafeStaleWindowPlanError(terminalError: OperationError.captureFailed(
                 reason: "Exact window changed while ScreenCaptureKit prepared its capture plan"))
+        }
+        if let error = Self.nonShareableWindowError(
+            windowID: key.windowID,
+            sharingState: receipt.sharingState.flatMap(WindowSharingState.init(rawValue:)))
+        {
+            throw error
         }
         guard let resolution = self.resolveDisplayForWindow(targetWindow, displays: content.displays) else {
             throw OperationError.captureFailed(reason: "No displays available for window capture")
