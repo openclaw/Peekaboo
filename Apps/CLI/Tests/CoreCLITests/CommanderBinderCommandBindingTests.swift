@@ -642,6 +642,20 @@ struct CommanderBinderCommandBindingTests {
     }
 
     @Test
+    func `See command binds allow-display-fallback flag`() throws {
+        let parsed = ParsedValues(
+            positional: [],
+            options: ["windowId": ["42"]],
+            flags: ["allowDisplayFallback"]
+        )
+
+        let command = try CommanderCLIBinder.instantiateCommand(ofType: SeeCommand.self, parsedValues: parsed)
+        #expect(command.allowDisplayFallback)
+        #expect(command.windowId == 42)
+        #expect(SeeCommand.commanderSignature().flags.contains { $0.label == "allowDisplayFallback" })
+    }
+
+    @Test
     func `Move command binding with --at`() throws {
         let parsed = ParsedValues(
             positional: [],

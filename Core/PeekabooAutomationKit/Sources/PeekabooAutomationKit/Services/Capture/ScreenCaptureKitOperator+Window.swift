@@ -283,7 +283,8 @@ extension ScreenCaptureKitOperator {
         guard sharingState == WindowSharingState.none else { return nil }
         return OperationError.captureFailed(
             reason: "Window \(windowID) is not shareable (kCGWindowSharingState = 0); " +
-                "ScreenCaptureKit cannot capture it. Capture the display region around the window instead.")
+                "ScreenCaptureKit cannot capture it. Capture the display region around the window instead " +
+                "(CLI: peekaboo see --window-id \(windowID) --allow-display-fallback).")
     }
 
     func resolveWindowIndex(

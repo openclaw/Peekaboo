@@ -124,6 +124,11 @@ extension SeeCommand: CommanderSignatureProviding {
                     "noWebFocus",
                     help: "Deprecated no-op; web-content focus retries are disabled by default"
                 ),
+                .commandFlag(
+                    "allowDisplayFallback",
+                    help: "For a non-shareable --window-id, capture the display region at the window bounds " +
+                        "as an area capture (overlapping windows may be visible)"
+                ),
             ]
         )
     }

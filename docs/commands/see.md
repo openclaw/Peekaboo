@@ -128,6 +128,7 @@ peekaboo see --app TextEdit --tree --no-screenshot --fresh --json
 | --- | --- |
 | `--app`, `--window-title`, `--pid` | Limit capture to a known app/window/process. Use either `--app` or `--pid`; title requires one of them. |
 | `--window-id <id>` | Observe one exact WindowServer window. Pair it with `--app` or `--pid` to require that owner. Use at most one of `--window-id`, `--window-title`, or `--window-index`. |
+| `--allow-display-fallback` | Opt in for windows ScreenCaptureKit reports as non-shareable (`kCGWindowSharingState = 0`): capture the display region at the window's bounds as a normal area capture. The result is labeled as an area capture and may include overlapping windows. |
 | `--roi x,y,width,height` | Crop an exact `--window-id` in window-local logical points. Produces a fresh snapshot with element detection; it cannot be combined with `--no-elements`, `--no-screenshot`, or `--path -`. |
 | `--mode screen|window|frontmost|multi|area` | Override the target picker. `multi` captures every screen; `area` uses `--region`. |
 | `--region x,y,width,height` | Capture a rectangular region (`area` mode is inferred). |
