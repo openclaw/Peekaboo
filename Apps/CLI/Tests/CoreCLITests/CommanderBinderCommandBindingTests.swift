@@ -655,6 +655,42 @@ struct CommanderBinderCommandBindingTests {
         #expect(SeeCommand.commanderSignature().flags.contains { $0.label == "allowDisplayFallback" })
     }
 
+    @MainActor
+    @Test
+    func `Display fallback eligibility keeps owner ROI and non-pixel requests untouched`() throws {
+        func command(
+            options: [String: [String]] = [:],
+            flags: Set<String> = ["allowDisplayFallback", "noElements"]) throws -> SeeCommand
+        {
+            try CommanderCLIBinder.instantiateCommand(
+                ofType: SeeCommand.self,
+                parsedValues: ParsedValues(positional: [], options: options, flags: flags))
+        }
+
+        var owner = try command(options: ["windowId": ["999999"], "app": ["Safari"]])
+        #expect(owner.applyDisplayFallbackIfNeeded() == nil)
+        #expect(owner.windowId == 999999)
+        #expect(owner.app == "Safari")
+
+        var roi = try command(options: ["windowId": ["999999"], "roi": ["1,2,30,40"]])
+        #expect(roi.applyDisplayFallbackIfNeeded() == nil)
+        #expect(roi.windowId == 999999)
+        #expect(roi.roi == "1,2,30,40")
+
+        var tree = try command(options: ["windowId": ["999999"]], flags: ["allowDisplayFallback", "tree", "noScreenshot"])
+        #expect(tree.applyDisplayFallbackIfNeeded() == nil)
+        #expect(tree.windowId == 999999)
+
+        var elements = try command(options: ["windowId": ["999999"]], flags: ["allowDisplayFallback"])
+        #expect(elements.applyDisplayFallbackIfNeeded() == nil)
+        #expect(elements.windowId == 999999)
+
+        var missing = try command(options: ["windowId": ["999999"]])
+        #expect(missing.applyDisplayFallbackIfNeeded() == nil)
+        #expect(missing.windowId == 999999)
+        #expect(missing.mode == nil)
+    }
+
     @Test
     func `Move command binding with --at`() throws {
         let parsed = ParsedValues(

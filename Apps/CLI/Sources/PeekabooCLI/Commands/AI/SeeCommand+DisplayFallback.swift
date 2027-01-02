@@ -7,48 +7,46 @@ import PeekabooFoundation
 @available(macOS 14.0, *)
 @MainActor
 extension SeeCommand {
-    /// For an explicit `--window-id` that ScreenCaptureKit cannot stream (non-shareable window),
-    /// `--allow-display-fallback` rewrites the request into an ordinary area capture of the
-    /// window's bounds. The result is labeled as an area capture; overlapping windows may be visible.
     mutating func applyDisplayFallbackIfNeeded() -> CGWindowID? {
         guard self.allowDisplayFallback,
+              self.windowId != nil,
+              self.app == nil,
+              self.pid == nil,
+              self.windowTitle == nil,
+              self.windowIndex == nil,
+              self.roi == nil,
+              self.screenIndex == nil,
+              !self.menubar,
+              self.mode == nil || self.mode == .window,
+              self.noElements || self.streamsImageToStdout,
+              !self.tree,
+              !self.noScreenshot,
+              !self.annotate,
+              !self.ocr,
+              !self.fresh,
               let windowId = self.windowId,
               let windowID = CGWindowID(exactly: windowId),
-              let window = Self.windowServerWindow(windowID: windowID),
+              let window = SystemIdentityResolver.windowIdentity(windowID),
               window.sharingState == WindowSharingState.none,
-              let bounds = window.bounds,
-              bounds.width > 0,
-              bounds.height > 0
+              window.bounds.width > 0,
+              window.bounds.height > 0,
+              Self.frameFitsSingleDisplay(window.bounds)
         else {
             return nil
         }
 
         self.windowId = nil
-        self.windowTitle = nil
-        self.windowIndex = nil
-        self.app = nil
-        self.pid = nil
-        self.roi = nil
         self.mode = .area
-        self.region = "\(bounds.origin.x),\(bounds.origin.y),\(bounds.width),\(bounds.height)"
+        self.region = "\(window.bounds.origin.x),\(window.bounds.origin.y)," +
+            "\(window.bounds.width),\(window.bounds.height)"
         return windowID
     }
 
-    private static func windowServerWindow(
-        windowID: CGWindowID) -> (sharingState: WindowSharingState?, bounds: CGRect?)?
-    {
-        guard let rows = CGWindowListCopyWindowInfo([.optionAll], kCGNullWindowID) as? [[String: Any]],
-              let row = rows.first(where: {
-                  ($0[kCGWindowNumber as String] as? Int).flatMap(CGWindowID.init(exactly:)) == windowID
-              })
-        else {
-            return nil
-        }
-
-        let sharingState = (row[kCGWindowSharingState as String] as? Int)
-            .flatMap(WindowSharingState.init(rawValue:))
-        let bounds = (row[kCGWindowBounds as String] as? [String: Any])
-            .flatMap { CGRect(dictionaryRepresentation: $0 as CFDictionary) }
-        return (sharingState, bounds)
+    private static func frameFitsSingleDisplay(_ frame: CGRect) -> Bool {
+        var count: UInt32 = 0
+        guard CGGetActiveDisplayList(0, nil, &count) == .success, count > 0 else { return false }
+        var displays = [CGDirectDisplayID](repeating: 0, count: Int(count))
+        guard CGGetActiveDisplayList(count, &displays, &count) == .success else { return false }
+        return displays.contains { CGDisplayBounds($0).contains(frame) }
     }
 }
