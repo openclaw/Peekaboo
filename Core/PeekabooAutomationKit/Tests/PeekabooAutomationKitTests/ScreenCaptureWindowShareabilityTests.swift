@@ -14,7 +14,8 @@ struct ScreenCaptureWindowShareabilityTests {
         let message = try #require(error.errorDescription)
 
         #expect(message.contains("42"))
-        #expect(message.contains("not shareable"))
+        #expect(message.contains("sharing disabled"))
+        #expect(message.contains("kCGWindowSharingState = 0"))
     }
 
     @Test(arguments: [WindowSharingState?.none, WindowSharingState.readOnly, WindowSharingState.readWrite])

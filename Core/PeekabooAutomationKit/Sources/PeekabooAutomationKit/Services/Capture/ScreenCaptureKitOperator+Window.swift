@@ -282,11 +282,9 @@ extension ScreenCaptureKitOperator {
     {
         guard sharingState == WindowSharingState.none else { return nil }
         return OperationError.captureFailed(
-            reason: "Window \(windowID) is not shareable (kCGWindowSharingState = 0), so ScreenCaptureKit " +
-                "cannot capture only this window. To capture the screen area where the window is shown, run: " +
-                "peekaboo see --window-id \(windowID) --no-elements --allow-display-fallback. That area " +
-                "capture includes whatever is visible there, including other apps' windows that overlap it, " +
-                "and requires the window to fit on one display.")
+            reason: "Window \(windowID) has screen sharing disabled (kCGWindowSharingState = 0), so " +
+                "ScreenCaptureKit cannot capture just this window. Capturing the screen area instead " +
+                "would include whatever is visible there, including other apps' windows that overlap it.")
     }
 
     private static func missingWindowCaptureError(windowID: CGWindowID) -> any Error {
